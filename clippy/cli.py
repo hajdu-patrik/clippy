@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__, evaluation, i18n
 from .captions import COLORS
 from .concurrency import GuardedLLM
+from .content import AVOIDABLE
 from .i18n import CAPTION_LANGUAGES
 from .llm import BACKENDS, create_llm
 from .pipeline import Options, Project
@@ -29,6 +30,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min", dest="min_len", type=float, default=20, help="minimum clip length in seconds (default: 20)")
     p.add_argument("--max", dest="max_len", type=float, default=90, help="maximum clip length in seconds; the topic sets the length up to it (default: 90)")
     p.add_argument("--wish", default="", help='what kind of moments to pick, e.g. "the funniest parts"')
+    p.add_argument("--avoid", nargs="+", default=[], choices=list(AVOIDABLE), metavar="TOPIC",
+                   help="topics no clip may contain: profanity, politics, sensitive (addiction, suicide, illness…); a "
+                        '--wish such as "no politics" or "trágár rész nélkül" does the same')
     p.add_argument("--lang", default=None, choices=CAPTION_LANGUAGES,
                    help="spoken language of the video (default: detected; hu or en forces it)")
     p.add_argument("--captions", default=None, choices=CAPTION_LANGUAGES,
@@ -139,7 +143,8 @@ def facecam_box(text: str | None) -> tuple[int, int, int, int] | None:
 def options_from_args(args) -> Options:
     facecam = facecam_box(args.facecam)
     return Options(
-        n=args.clips, min_len=args.min_len, max_len=args.max_len, instructions=args.wish, llm=args.llm,
+        n=args.clips, min_len=args.min_len, max_len=args.max_len, instructions=args.wish, avoid=tuple(args.avoid),
+        llm=args.llm,
         model=args.model, lang=args.lang, captions=args.captions, whisper=args.whisper, vocab=args.vocab,
         title_vocab=not args.no_title_vocab, device=args.device, isolate=args.isolate, align=not args.no_align,
         layout=args.layout, facecam=facecam, cta=args.cta, hook=args.hook, highlight=args.highlight,

@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import i18n, playbook
+from . import content, i18n, playbook
 from .boundaries import Boundaries, end_time, overflow, start_time
 from .llm import LLM, thinks
 from .signals import Signals
@@ -394,11 +394,14 @@ def _ask_windows(llm: LLM, system: str, wins: list[list[dict]], cache: PickCache
 
 
 def _fresh(raw: list[Clip], words: list[dict], min_len: float, max_len: float, exclude,
-           bounds: Boundaries | None = None) -> list[Clip]:
-    """Candidates snapped to whole thoughts, best first, overlapping neither each other nor existing clips."""
+           bounds: Boundaries | None = None, screen: content.Screen | None = None) -> list[Clip]:
+    """Candidates snapped to whole thoughts, best first, overlapping neither each other nor existing clips. One that
+    `screen` refuses goes first, so it never pushes out a good one it overlaps."""
     bounds = bounds or Boundaries(words)
     snapped = [c for c in (_snap(Clip(**asdict(c)), words, min_len, max_len, bounds)
                            or (Clip(**asdict(c)) if c.reason.startswith(PEAK_REASON) else None) for c in raw) if c]
+    if screen is not None:
+        snapped = [c for c in snapped if not screen.refused(c.start, c.end)]
     snapped.sort(key=lambda c: c.score, reverse=True)
     unique: list[Clip] = []
     for c in snapped:
@@ -550,6 +553,25 @@ def _check_endings(llm: LLM, clips: list[Clip], words: list[dict], bounds: Bound
         if v.move == "extend":
             extended.append(clip)
     return extended
+
+
+def _leave_out(screen: content.Screen, llm: LLM, clips: list[Clip], language: str) -> list[Clip]:
+    """The clips without an unwanted topic, as the LLM judges them by everything that is said in them."""
+    found = screen.unwanted(llm, {k: (c.start, c.end) for k, c in enumerate(clips)}, language)
+    for k, topics in found.items():
+        log(f"[hook] left out ({', '.join(topics)}): {fmt_ts(clips[k].start)}-{fmt_ts(clips[k].end)}")
+    return [c for k, c in enumerate(clips) if k not in found]
+
+
+def _undo_unwanted(screen: content.Screen, llm: LLM, clips: list[Clip], checked: dict[int, tuple[float, float]],
+                   language: str) -> None:
+    """A clip whose moved start or end took in something unwanted goes back to the span that was checked."""
+    moved = {k: c for k, c in enumerate(clips) if checked.get(id(c), (c.start, c.end)) != (c.start, c.end)}
+    bad = {k for k, c in moved.items() if screen.refused(c.start, c.end)}
+    bad |= set(screen.unwanted(llm, {k: (c.start, c.end) for k, c in moved.items() if k not in bad}, language))
+    for k in sorted(bad):
+        clips[k].start, clips[k].end = checked[id(clips[k])]
+        log(f"[hook] edges moved back: the longer clip had something unwanted ({fmt_ts(clips[k].start)})")
 
 
 TEXTS_PROMPT = """You are a native {text_language} social media editor. Write the post texts of short clips cut
@@ -763,7 +785,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
                     title: str = "", exclude: list[Clip] | tuple = (), instructions: str = "",
                     text_language: str | None = None, cache: PickCache | None = None,
                     signals: Signals | None = None, lessons: str = "", speakers=None,
-                    chapters: list[dict] = ()) -> list[Clip]:
+                    chapters: list[dict] = (), avoid: tuple[str, ...] = ()) -> list[Clip]:
     """`exclude`: clips that already exist (new picks must not overlap them).
     `instructions`: free-text wishes from the user ("the funniest parts", "only the parts about music"…).
     `cache`: earlier window answers for this video; when they no longer hold enough new moments, the windows are
@@ -771,7 +793,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     `signals`: the video's reactions (sound, picture, chat); they mark lines for the picker and add candidates.
     `lessons`: how the creator's posted clips did; they weigh in when the candidates are compared, not in the windows,
     so a new lesson keeps the cached window answers.
-    `chapters`: the video's own chapters (start_time); the transcript windows break where they start."""
+    `chapters`: the video's own chapters (start_time); the transcript windows break where they start.
+    `avoid`: topics no clip may contain (content.AVOIDABLE), on top of those `instructions` says to leave out."""
     words = [w for s in transcript["segments"] for w in s["words"]]
     signals = signals if signals is not None and signals.peaks(1) else None
     if not words and signals is None:
@@ -783,6 +806,10 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     language = LANG_NAMES.get(transcript.get("language") or "", transcript.get("language") or "the transcript's")
     text_language = LANG_NAMES.get(text_language or "", language)
 
+    avoid = content.wanted(avoid, instructions)
+    screen = content.Screen(words, avoid)
+    if avoid:
+        log(f"[hook] leaving out: {', '.join(avoid)}")
     per_window = max(2, min(5, max_clips))
     raw: list[Clip] = []
     if llm.backend == "none":
@@ -798,9 +825,10 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
         if instructions.strip():
             system += ("\n\nThe channel owner's specific wishes for THIS selection (follow them, they override "
                        f"the generic preferences above):\n{instructions.strip()}")
+        system += content.rule(avoid)
         wins = _windows(sents, window_sec, overlap_sec, [float(c["start_time"]) for c in chapters])
         raw, cached = _ask_windows(llm, system, wins, cache, signals)
-        if exclude and cached and len(_fresh(raw, words, min_len, max_len, exclude)) < max_clips:
+        if exclude and cached and len(_fresh(raw, words, min_len, max_len, exclude, screen=screen)) < max_clips:
             log("[hook] the earlier picks are used up: asking for new moments")
             raw += _ask_windows(llm, system + _avoiding(exclude), wins, cache, signals)[0]
     if signals is not None:
@@ -811,7 +839,9 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
         raw += peaks
 
     bounds = Boundaries(words)
-    unique = _fresh(raw, words, min_len, max_len, exclude, bounds)
+    unique = _fresh(raw, words, min_len, max_len, exclude, bounds, screen)
+    if llm.backend != "none":
+        unique = _leave_out(screen, llm, unique, language)
 
     if llm.backend != "none" and len(unique) > max_clips:
         log(f"[hook] globally re-ranking {len(unique)} candidates…")
@@ -819,6 +849,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             unique = _rerank(llm, unique, words, max_clips, title, language, text_language, signals, lessons)
 
     chosen = unique[:max_clips]
+    checked = {id(c): (c.start, c.end) for c in chosen}
     spoken = [c for c in chosen if _speaks(c, words)]
     if llm.backend != "none" and spoken:
         _check_starts(llm, spoken, words, bounds, min_len, max_len, language, chosen)
@@ -826,6 +857,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
         for _ in range(CHECK_ROUNDS):
             again = _check_endings(llm, again, words, bounds, min_len, max_len, language, chosen, floors) if again else []
             floors |= {id(c): c.end for c in again}
+        _undo_unwanted(screen, llm, spoken, checked, language)
     chosen = join_touching(chosen, max_len)
     untitled = [c for c in chosen if not c.description]
     if llm.backend != "none" and untitled:
@@ -836,6 +868,11 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     for c in untitled:
         c.title = c.title or title[:70]
     for c in chosen:
+        for name in (*PROOFREAD_FIELDS, "topic"):
+            if screen.rough(getattr(c, name)):
+                setattr(c, name, "")
+        c.title = c.title or ("" if screen.rough(title) else title[:70])
+        c.hashtags = [tag for tag in c.hashtags if not screen.rough(tag.lstrip("#"))]
         c.hook, c.title, c.alt_title, c.alt_hook, c.question, c.description, c.topic = (
             post_clean(x, text_language) for x in (c.hook, c.title, c.alt_title, c.alt_hook, c.question, c.description,
                                                    c.topic))

@@ -75,6 +75,7 @@ Every stage is cached, so re-runs are fast.
 | `-n 5` | number of clips |
 | `--min 20 --max 90` | clip length limits in seconds before the tight edit; inside them the topic sets the length (a clip ends where its story or rant is finished; TikTok Creator Rewards needs 60+) |
 | `--wish "..."` | what kind of moments to pick, e.g. "the funniest parts" |
+| `--avoid TOPIC...` | topics no clip may contain: `profanity`, `politics`, `sensitive` (addiction, suicide, illness…). A wish such as "no politics" or "trágár rész nélkül" does the same |
 | `--lang hu` | spoken language (default: detected, the video's own language) |
 | `--captions en` | language of the captions and the opening text; one different from the spoken language is translated |
 | `--vocab "DESH, Young Fly"` | names and slang to spell right; the video title is added automatically (`--no-title-vocab` leaves it out) |

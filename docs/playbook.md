@@ -43,6 +43,19 @@ after it), emotion 15, quotable 10, relevance 10. Risks lower the score: needs c
 108 000 Shorts found median views peaking at 11-20 s. Under 20 s the payoff may come first; longer narrative clips
 open on the tension and stop about 2 s after the payoff.
 
+**Left out on request:** "no politics", "trágár rész nélkül" in the request, or `--avoid`, is a rule and not a
+wish (`clippy/content.py`). Clips with rough words or the plainest words of a topic fall out before the comparison;
+the model then reads every other candidate for the topics that only the context shows. Politics is marked too
+easily (a musician who shares a name with a politician), so there the model reads a marked clip again, with
+reasoning, and has to quote the words that show it; plain political words within 30 seconds of a clip count too,
+because the passage goes on around them. When a start or end moves
+later, the longer clip is checked again, and goes back if it took in something unwanted. Without such a request
+nothing is left out, so a stream keeps its language.
+
+**Opening teasers:** podcasts often open with moments cut together from later on. In a video of at least ten
+minutes, words of the first three minutes that come back word for word at least two minutes later mark such a teaser, and it never becomes a clip: the moment
+is found where it is whole, so no clip starts before the teaser's end.
+
 **Clippy:** the rubric above, sentence-aligned cuts, a global re-rank that avoids duplicates and risky picks, and the
 risks shown on the card (*check before posting*).
 

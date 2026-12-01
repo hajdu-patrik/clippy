@@ -6,6 +6,12 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Topics can be kept out of the clips: profanity, politics and sensitive topics, with `--avoid` or in the request
+  ("no politics", "trágár rész nélkül"). Rough and plain words are checked in the transcript, the rest by the model
+  clip by clip, and again when a clip's start or end moves; marked politics has to be proven with words of the clip,
+  and rough titles, descriptions and hashtags are left out too.
+- No clip starts in the opening teaser of a podcast (moments that come again later, word for word; videos of at least
+  ten minutes).
 - `clippy eval`: scores the clip picker on a golden set of good moments from cached transcripts (recall@k, precision,
   sentence-start and complete-ending rates, mid-sentence cuts) and times every picking step with its LLM calls;
   `--bootstrap` makes the first set from the kept clips, `--compare` puts two reports side by side.

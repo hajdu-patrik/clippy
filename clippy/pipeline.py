@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import align, audio, audio_events, covers, i18n, separation, signals, speakers, vision
+from . import align, audio, audio_events, content, covers, i18n, separation, signals, speakers, vision
 from .boundaries import MAX_LANDING, SPEECH_WINDOW, Boundaries, landing
 from .analysis import ClipAnalysis
 from .analysis_cache import cached_analysis, keep, prepare
@@ -52,6 +52,7 @@ class Options:
     min_len: float = 20
     max_len: float = 90
     instructions: str = ""
+    avoid: tuple[str, ...] = ()
     llm: str | None = None
     model: str | None = None
     lang: str | None = None
@@ -91,6 +92,8 @@ class Options:
         d = {k: v for k, v in (d or {}).items() if k in names}
         if d.get("facecam"):
             d["facecam"] = tuple(d["facecam"])
+        if "avoid" in d:
+            d["avoid"] = content.wanted(d["avoid"], "")
         return cls(**d)
 
     def render_settings(self, hook: str, audio_src: Path | None, translate=None) -> RenderSettings:
@@ -310,15 +313,16 @@ class Project:
                 reactions = vision.look(reactions, self.video if ready else None, self.words, self.title)
         llm = GuardedLLM(create_llm(o.llm, o.model, self.storage))
         self.llm_desc = llm.describe()
+        wishes = o.instructions if instructions is None else instructions
+        avoid = content.wanted(o.avoid, wishes)
         clips = find_highlights(self.transcript, llm, max_clips=n, min_len=min_len, max_len=max_len,
                                 title=self.title, exclude=list(exclude), text_language=o.captions,
-                                instructions=o.instructions if instructions is None else instructions,
+                                instructions=wishes, avoid=avoid,
                                 cache=PickCache(self.storage.cache("picks"), self.video_stem) if self.video_stem else None,
                                 signals=reactions, lessons=lessons, speakers=self.speaker_turns,
                                 chapters=self.meta["chapters"])
-        if not clips and short and o.whole:
+        if not clips and short and o.whole and not avoid:
             log("[hook] the picker found nothing: the whole moment becomes the clip")
-            wishes = o.instructions if instructions is None else instructions
             clips = [self.whole_moment(llm, duration, o, re.findall(r"#\w+", wishes or "")[:5])]
         if not clips:
             raise ClippyError(key="error.no_suitable_clip")
