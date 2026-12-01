@@ -10,6 +10,8 @@ change, what changed rather than how; dates are ISO 8601.
   ("no politics", "trágár rész nélkül"). Rough and plain words are checked in the transcript, the rest by the model
   clip by clip, and again when a clip's start or end moves; marked politics has to be proven with words of the clip,
   and rough titles, descriptions and hashtags are left out too.
+- Clips under the minimum length, and interview clips where mostly the host speaks (told by how often each voice asks
+  a question), are only picked when nothing better is left.
 - No clip starts in the opening teaser of a podcast (moments that come again later, word for word; videos of at least
   ten minutes).
 - `clippy eval`: scores the clip picker on a golden set of good moments from cached transcripts (recall@k, precision,

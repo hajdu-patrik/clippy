@@ -161,6 +161,33 @@ def sentences(words: list[dict], max_len: float = 20.0) -> list[dict]:
     return [{"start": c[0]["start"], "end": c[-1]["end"], "text": " ".join(x["word"] for x in c)} for c in out]
 
 
+HOST_QUESTIONS, HOST_ASKS, HOST_RATIO, HOST_SHARE = 10, 0.2, 2.0, 0.7
+
+
+def host_of(sents: list[dict]) -> str:
+    """The interviewer among the speakers: the one whose sentences are clearly more often questions than anybody
+    else's; "" without speakers or when nobody stands out (a conversation, a panel)."""
+    said: dict[str, list[bool]] = {}
+    for s in sents:
+        if s.get("speaker"):
+            said.setdefault(s["speaker"], []).append(s["text"].rstrip().endswith("?"))
+    if len(said) < 2:
+        return ""
+    rates = {who: sum(asked) / len(asked) for who, asked in said.items()}
+    host = max(rates, key=rates.get)
+    others = max(rate for who, rate in rates.items() if who != host)
+    clear = sum(said[host]) >= HOST_QUESTIONS and rates[host] >= max(HOST_ASKS, HOST_RATIO * others)
+    return host if clear else ""
+
+
+def _mostly(who: str, c: Clip, sents: list[dict]) -> bool:
+    """Whether `who` speaks at least HOST_SHARE of the speech in a clip."""
+    spoken = [(s.get("speaker"), min(c.end, s["end"]) - max(c.start, s["start"])) for s in sents
+              if s["start"] < c.end and s["end"] > c.start]
+    total = sum(t for _, t in spoken)
+    return bool(who) and total > 0 and sum(t for speaker, t in spoken if speaker == who) >= HOST_SHARE * total
+
+
 def _windows(items: list[dict], window_sec: float, overlap_sec: float, cuts: list[float] = ()) -> list[list[dict]]:
     """Overlapping windows of the transcript; a chapter start (`cuts`) in a window's second half ends it there, and the
     next window starts with that chapter, so a topic is read whole."""
@@ -452,9 +479,10 @@ def _edge_verdicts(llm: LLM, prompt: str, lines: dict[int, str], what: str) -> l
 TOUCH = 1.0
 
 
-def join_touching(clips: list[Clip], max_len: float) -> list[Clip]:
+def join_touching(clips: list[Clip], max_len: float, last=lambda clip: False) -> list[Clip]:
     """Two picked clips that overlap or run straight into each other hold one thought cut in two: one clip of both
-    when that still fits the length (with the stronger one's texts), else only the stronger one."""
+    when that still fits the length (with the stronger one's texts), else only the stronger one. A clip that comes
+    `last` (the host's question next to the guest's answer) is the weaker one whatever its score."""
     kept = sorted(clips, key=lambda c: c.start)
     k = 0
     while k + 1 < len(kept):
@@ -462,7 +490,7 @@ def join_touching(clips: list[Clip], max_len: float) -> list[Clip]:
         if b.start >= a.end + TOUCH:
             k += 1
             continue
-        strong, weak = (a, b) if a.score >= b.score else (b, a)
+        strong, weak = (a, b) if (not last(a), a.score) >= (not last(b), b.score) else (b, a)
         if max(a.end, b.end) - a.start <= max_len + overflow(max_len):
             strong.start, strong.end = a.start, max(a.end, b.end)
             log(f"[hook] one thought in two clips: joined ({strong.start:.1f} s -> {strong.end:.1f} s)")
@@ -848,6 +876,12 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
         with report_span(0.8, 0.9):
             unique = _rerank(llm, unique, words, max_clips, title, language, text_language, signals, lessons)
 
+    host = host_of(sents)
+
+    def last(c: Clip) -> bool:
+        return c.duration < min_len or _mostly(host, c, sents)
+
+    unique.sort(key=last)
     chosen = unique[:max_clips]
     checked = {id(c): (c.start, c.end) for c in chosen}
     spoken = [c for c in chosen if _speaks(c, words)]
@@ -858,7 +892,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             again = _check_endings(llm, again, words, bounds, min_len, max_len, language, chosen, floors) if again else []
             floors |= {id(c): c.end for c in again}
         _undo_unwanted(screen, llm, spoken, checked, language)
-    chosen = join_touching(chosen, max_len)
+    chosen = join_touching(chosen, max_len, last)
     untitled = [c for c in chosen if not c.description]
     if llm.backend != "none" and untitled:
         try:

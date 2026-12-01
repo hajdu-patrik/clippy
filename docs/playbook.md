@@ -52,6 +52,10 @@ because the passage goes on around them. When a start or end moves
 later, the longer clip is checked again, and goes back if it took in something unwanted. Without such a request
 nothing is left out, so a stream keeps its language.
 
+**Last in line:** a clip under the asked minimum length, and in an interview one where the host speaks at least 70% of
+the time, only goes out when nothing better is left. The host is the speaker whose sentences are clearly more often
+questions than anybody else's; when nobody stands out, only the length counts.
+
 **Opening teasers:** podcasts often open with moments cut together from later on. In a video of at least ten
 minutes, words of the first three minutes that come back word for word at least two minutes later mark such a teaser, and it never becomes a clip: the moment
 is found where it is whole, so no clip starts before the teaser's end.
