@@ -146,7 +146,7 @@ def _smooth_series(vals: list[float], k: int) -> np.ndarray:
         return arr
     pad = k // 2
     padded = np.pad(arr, pad, mode="edge")
-    med = np.array([np.median(padded[i: i + k]) for i in range(len(arr))])
+    med = np.median(np.lib.stride_tricks.sliding_window_view(padded, k)[: len(arr)], axis=1)
     kernel = np.ones(k) / k
     return np.convolve(np.pad(med, pad, mode="edge"), kernel, mode="valid")[: len(arr)]
 
@@ -326,22 +326,30 @@ def guess_facecam(an: ClipAnalysis) -> tuple[float, float, float, float] | None:
     if len(flat) < max(3, an.n_frames * 0.3):
         return None
 
-    def near(f, c) -> bool:
-        return abs(f.cx - c.cx) <= FACECAM_DRIFT and abs(f.cy - c.cy) <= FACECAM_DRIFT
+    xs = np.array([f.x for f in flat])
+    ws = np.array([f.w for f in flat])
+    cxs = xs + ws / 2
+    cys = np.array([f.y for f in flat]) + np.array([f.h for f in flat]) / 2
+    lengths = np.array([len(fl) for fl in an.faces])
+    frame_starts = (np.cumsum(lengths) - lengths)[lengths > 0]
+
+    def near_mask(i: int) -> np.ndarray:
+        return (np.abs(cxs - cxs[i]) <= FACECAM_DRIFT) & (np.abs(cys - cys[i]) <= FACECAM_DRIFT)
 
     step = max(1, len(flat) // 200)
-    steadiness = {id(c): sum(any(near(f, c) for f in fl) for fl in an.faces) for c in flat[::step]}
+    anchors = list(range(0, len(flat), step))
+    steadiness = {i: int(np.logical_or.reduceat(near_mask(i), frame_starts).sum()) for i in anchors}
     tried, spots = [], []
-    for anchor in sorted(flat[::step], key=lambda c: -steadiness[id(c)]):
-        if steadiness[id(anchor)] < FACECAM_PRESENCE * an.n_frames:
+    for anchor in sorted(anchors, key=lambda i: -steadiness[i]):
+        if steadiness[anchor] < FACECAM_PRESENCE * an.n_frames:
             break
-        if any(near(anchor, t) for t in tried):
+        held = near_mask(anchor)
+        if any(held[t] for t in tried):
             continue
         tried.append(anchor)
-        held = [f for f in flat if near(f, anchor)]
-        cx = float(np.median([f.cx for f in held]))
-        cy = float(np.median([f.cy for f in held]))
-        fw = float(np.median([f.w for f in held]))
+        cx = float(np.median(cxs[held]))
+        cy = float(np.median(cys[held]))
+        fw = float(np.median(ws[held]))
         middle = FACECAM_CENTRE[0] < cx < FACECAM_CENTRE[1] and FACECAM_MIDDLE[0] < cy < FACECAM_MIDDLE[1]
         if fw <= FACECAM_MAX_WIDTH and not middle:
             spots.append((cx, cy, fw))

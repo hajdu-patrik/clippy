@@ -5,6 +5,8 @@ top of them is noise, so the renderer leaves its own out."""
 from __future__ import annotations
 
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -13,6 +15,7 @@ import numpy as np
 from .tools import ffmpeg_path, log, probe_video
 
 SAMPLES = 10
+GRAB_THREADS = 5
 WIDTH = 640
 ZONES = 24
 BRIGHT, DARK = 200, 50
@@ -82,7 +85,19 @@ def has_captions(video: Path, start: float, span: float) -> bool:
     meta = probe_video(video)
     height = max(2, round(WIDTH * meta["height"] / meta["width"] / 2) * 2)
     times = [start + span * (i + 0.5) / SAMPLES for i in range(SAMPLES)]
-    frames = [f for f in (_frame(video, t, height) for t in times) if f is not None]
+    failed = threading.Event()
+
+    def grab(at: float) -> np.ndarray | None:
+        if failed.is_set():
+            return None
+        try:
+            return _frame(video, at, height)
+        except BaseException:
+            failed.set()
+            raise
+
+    with ThreadPoolExecutor(GRAB_THREADS) as pool:
+        frames = [f for f in pool.map(grab, times) if f is not None]
     zone = caption_zone(frames)
     if zone is not None:
         log("[render] the video already has captions: no second set on top")

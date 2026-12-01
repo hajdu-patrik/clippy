@@ -16,7 +16,8 @@ from urllib.parse import urlsplit
 
 from . import align, audio, audio_events, covers, i18n, separation, signals, speakers, vision
 from .boundaries import MAX_LANDING, SPEECH_WINDOW, Boundaries, landing
-from .analysis import ClipAnalysis, analyze
+from .analysis import ClipAnalysis
+from .analysis_cache import cached_analysis, keep, prepare
 from .captions import CaptionStyle
 from .concurrency import GPU, SOURCE, GuardedLLM
 from .download import (Remote, cached_video, fetch, fetch_audio, fetch_chat, fetch_video, is_url, keep_meta, probe,
@@ -442,22 +443,30 @@ class Project:
             return None
         return CaptionTranslator(GuardedLLM(llm), target)
 
+    def analyze(self, video: Path, start: float, duration: float) -> ClipAnalysis:
+        return cached_analysis(self.storage, video, start, duration)
+
     def prefetch(self, clip: Clip) -> None:
-        """Start the face/shot analysis of the next clip while the current one encodes (same result, less waiting)."""
+        """Start the face/shot analysis of the next clip while the current one encodes (same result, less waiting).
+        The render that uses it stores it: this thread may outlive the job."""
         key = (round(clip.start, 3), round(clip.end, 3))
         if self.video is None or key in self._analyses:
             return
         if self._analyzer is None:
             self._analyzer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clippy-analysis")
-        self._analyses[key] = self._analyzer.submit(analyze, self.video, clip.start, clip.end - clip.start)
+        self._analyses[key] = self._analyzer.submit(prepare, self.storage, self.video, clip.start,
+                                                   clip.end - clip.start)
 
     def _prefetched(self, clip: Clip) -> ClipAnalysis | None:
         future = self._analyses.pop((round(clip.start, 3), round(clip.end, 3)), None)
+        if future is None:
+            return None
         try:
-            return future.result() if future else None
+            prepared = future.result()
         except Exception as exc:
             log(f"[render] prefetched analysis failed ({type(exc).__name__}); analysing again")
             return None
+        return keep(prepared, self.video)
 
     def render(self, clip: Clip, dest: Path, name: str, overrides: dict | None = None, keep_base: bool = False) -> dict:
         """dest/name.mp4 + .jpg cover + .txt post text; scratch files are removed afterwards. `keep_base`: the same
@@ -466,6 +475,7 @@ class Project:
         o = self.opts.merged(overrides)
         dest.mkdir(parents=True, exist_ok=True)
         settings = o.render_settings(clip.hook, self.audio_source(o.duck), self.caption_translator(o.captions, o))
+        settings = replace(settings, analyzer=self.analyze)
         if o.title_bar:
             settings = replace(settings, title_bar=clip.title)
         analysis = self._prefetched(clip)

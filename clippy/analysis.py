@@ -22,8 +22,9 @@ YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/face_detectio
 YUNET_PATH = ROOT / "models" / "face_detection_yunet_2023mar.onnx"
 YUNET_SHA256 = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 ANALYSIS_WIDTH = 640
-DETECT_WORKERS = min(8, os.cpu_count() or 4)
+DETECT_WORKERS = min(16, os.cpu_count() or 4)
 DETECT_AHEAD = 32
+cv2.setNumThreads(1)
 _local = threading.local()
 _yunet_ok: bool | None = None
 

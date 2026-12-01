@@ -263,6 +263,11 @@ change, what changed rather than how; dates are ISO 8601.
   of seconds away.
 
 ### Performance
+- The face and shot analysis of a clip is kept in `data/cache/analysis`, so a new cut or camera of the same span
+  reads it (0.06 s) instead of analysing again; it goes with its source, and a job of a deleted chat stores nothing.
+- Faster around each render, with the same analysis and the same video frames: OpenCV runs on one thread inside
+  Clippy's own pools and up to 16 threads look for faces (a 32 s clip: 15.6 s -> 10.3 s), the check for burned-in
+  captions reads its frames 5 at a time (4.4 s -> 1.3 s), and the facecam search and the camera smoothing use NumPy.
 - Raw frames move through 1 MB pipes in whole frames (Windows gave 4 KB pipes, ffmpeg wrote 32 KB pieces: a 30 s
   4K strip read in 5 s instead of 15 s) and one thread feeds the encoder while the decoder is read; NVDEC decodes
   a 4K source that is shrunk to half its height or less (a fitted clip: 62 s -> 41 s for 30 s) with the same

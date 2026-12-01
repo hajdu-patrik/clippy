@@ -10,13 +10,13 @@ def test_purge_chat_and_source(tmp_path):
     (st.chat_clips(3) / "clip_01_v1.mp4").write_bytes(b"x")
     (st.chat_work(3) / "tmp.ass").write_text("x")
     for kind, name in (("downloads", "abc.mkv"), ("audio", "abc.vocals.flac"), ("transcripts", "abc.large-v3.json"),
-                       ("downloads", "other.mkv")):
+                       ("downloads", "other.mkv"), ("analysis", "abc.0123.json"), ("analysis", "other.0123.json")):
         (st.cache(kind) / name).write_bytes(b"x")
     st.purge_chat(3)
     assert not (tmp_path / "data" / "chats" / "3").exists()
     removed = st.purge_source("abc")
-    assert sorted(p.name for p in removed) == ["abc.large-v3.json", "abc.mkv", "abc.vocals.flac"]
-    assert (st.cache("downloads") / "other.mkv").exists()
+    assert sorted(p.name for p in removed) == ["abc.0123.json", "abc.large-v3.json", "abc.mkv", "abc.vocals.flac"]
+    assert (st.cache("downloads") / "other.mkv").exists() and (st.cache("analysis") / "other.0123.json").exists()
 
 
 def test_scratch_folders_are_unique(tmp_path):

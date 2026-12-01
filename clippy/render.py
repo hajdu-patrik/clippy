@@ -56,6 +56,7 @@ class RenderSettings:
     reactions: bool = True
     skip_burned: bool = True
     title_bar: str = ""
+    analyzer: Callable[[Path, float, float], ClipAnalysis] | None = None
 
 
 TITLE_BAR_Y, TITLE_BAR_STREAM_Y = 250, 120
@@ -156,7 +157,7 @@ class ClipRenderer:
         edit = build_edit(self.words, self.start, self.end, self.fps, env=env, tighten=self.s.tighten,
                           exclude=self.s.exclude)
         with report_span(0.0, 0.3):
-            an = analysis or analyze(self.video, self.start, self.span)
+            an = analysis or (self.s.analyzer or analyze)(self.video, self.start, self.span)
         facecam = self._facecam(an) if self.s.layout == "stream" else None
         layout = self.s.layout if facecam or self.s.layout != "stream" else ("face" if mostly_faces(an) else "blur")
         reactions = reaction_windows(an, env, aud.HOP, facecam) if self.s.reactions else []

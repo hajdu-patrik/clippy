@@ -73,7 +73,7 @@ class BaseRenderer:
             layout=timeline.camera.layout, punch=timeline.camera.punch, tighten=timeline.camera.tighten,
             audio_mode=timeline.audio.mode, encoder=o.encoder, facecam=o.facecam,
             audio_src=p.audio_source(timeline.audio.source_music_duck_db),
-            exclude=tuple((r.start, r.end) for r in timeline.cut.removed), mezzanine=True)
+            exclude=tuple((r.start, r.end) for r in timeline.cut.removed), mezzanine=True, analyzer=p.analyze)
         out = work / "base.mkv"
         src = timeline.cut.source
         info = render_clip(p.video, p.words, src.start, src.end, out, work, prepare_fonts(p.storage.cache("fonts")),
