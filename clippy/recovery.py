@@ -19,6 +19,7 @@ FINAL = frozenset({
     "error.account_missing", "error.account_expired", "error.platform_not_configured", "error.platform_audit",
     "error.platform_rejected", "error.platform_slow", "error.clip_too_long_for", "error.no_platform",
     "error.unknown_platform", "error.bad_token", "error.platform_rate_limited", "error.posting_unsupported",
+    "error.post_unconfirmed", "error.already_posted",
     "error.no_page", "error.ffmpeg_missing", "error.ytdlp_missing", "error.no_file", "error.no_video_stream",
     "error.ollama_no_model", "error.llm_none", "error.llm_backend", "error.llm_base_url", "error.isolation_extras",
     "error.ducking_extras", "error.claude_missing", "error.claude_login", "error.codex_missing", "error.codex_login",

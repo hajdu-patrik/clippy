@@ -7,11 +7,10 @@ import time
 import traceback
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
-
-import requests
 
 from .. import covers, recovery
 from ..concurrency import RENDER, GuardedLLM
@@ -21,7 +20,7 @@ from ..highlights import Clip, text_language_name, write_texts
 from ..i18n import t
 from ..llm import create_llm
 from ..pipeline import Options, Project, post_text
-from ..publish import PostText, Upload
+from ..publish import PostText, Upload, unconfirmed
 from ..publish.registry import LABELS, POSTING
 from ..render import prepare_fonts
 from ..settings import Settings
@@ -288,18 +287,18 @@ class GenerateJob(JobHandler):
         self.apply_kit(ctx, proj, first)
         if p.get("autopost") and not p.get("planned"):
             numbers = [c["number"] for c in ctx.current_clips() if c["number"] >= first]
-            planned = schedule.plan_in_slots(ctx.db, chat["id"], numbers, p["autopost"])
             p["planned"] = True
             ctx.remember()
+            planned = schedule.plan_in_slots(ctx.db, ctx.runner, chat["id"], numbers, p["autopost"])
             for row in ctx.current_clips():
                 if row["number"] in numbers:
                     ctx.show(row)
             if planned:
                 return tx("done.generate_planned", n=n, title=proj.title, count=len(planned))
         if p.get("post") and not p.get("posted"):
-            self.post_new(ctx, first, p["post"])
             p["posted"] = True
             ctx.remember()
+            self.post_new(ctx, first, p["post"])
         if p.get("montage") and not p.get("montage_done"):
             self.build_montage(ctx, proj, first)
             p["montage_done"] = True
@@ -508,9 +507,13 @@ def problem_of(exc: Exception) -> dict:
     return tx("error.internal", kind=type(exc).__name__)
 
 
+REPEAT = 600.0
+
+
 class PublishJob(JobHandler):
     """Posts one clip to the chosen platforms one after the other. One platform failing does not stop the others,
-    and a platform that has the clip already is never posted to again by a retry or a restart (payload "done")."""
+    and a platform that has the clip already is never posted to again by a retry or a restart (payload "done"), nor
+    one that may have it (payload "sending": set right before the step that puts the post up)."""
 
     kind = "publish"
     stages = ("publish",)
@@ -527,22 +530,30 @@ class PublishJob(JobHandler):
         post, accounts = post_of(row, (p.get("options") or {}).get("variant", "a")), ctx.runner.accounts
         done, failed = p.setdefault("done", {}), p.setdefault("failed", {})
         network = []
+        interrupted = p.get("sending") or ""
+        if interrupted in platforms and interrupted not in done and interrupted not in failed:
+            self.fail(ctx, row, interrupted, unconfirmed(LABELS[interrupted]))
+            ctx.show(row)
         for i, name in enumerate(platforms):
             if name in done or name in failed:
+                continue
+            if ctx.db.posted_since(row["id"], name, time.time() - REPEAT):
+                failed[name] = tx("error.already_posted", platform=LABELS[name], minutes=int(REPEAT // 60))
+                ctx.remember()
                 continue
             log(f"[publish] {LABELS[name]}")
             with report_span(i / len(platforms), (i + 1) / len(platforms)):
                 try:
-                    result = accounts.platform(name).publish(accounts.http, accounts.tokens(name), upload, post,
-                                                             (p.get("options") or {}).get(name) or {})
-                except (ClippyError, requests.RequestException, OSError) as exc:
-                    error = exc if isinstance(exc, ClippyError) else ClippyError(key="error.platform_network",
-                                                                                 platform=LABELS[name])
-                    ctx.db.add_post(row, name, "failed", problem=problem_of(error))
+                    result = accounts.platform(name).publish(
+                        accounts.http, accounts.tokens(name), replace(upload, commit=partial(self.mark, ctx, name)),
+                        post, (p.get("options") or {}).get(name) or {})
+                except Exception as exc:
+                    error = self.error_of(exc, name, p.get("sending") == name)
                     if error.key == "error.platform_network":
+                        ctx.db.add_post(row, name, "failed", problem=problem_of(error))
                         network.append(LABELS[name])
                     else:
-                        failed[name] = problem_of(error)
+                        self.fail(ctx, row, name, error)
                 else:
                     if result.cover_pending:
                         log(f"[publish] {LABELS[name]} cover: trying again later")
@@ -551,6 +562,7 @@ class PublishJob(JobHandler):
                                     cover_due=cover_retry.first_try(time.time()) if result.cover_pending else 0.0,
                                     publish_at=float(at or 0.0) if result.state == "scheduled" else 0.0)
                     done[name] = result.state
+                    p.pop("sending", None)
                 ctx.remember()
             ctx.show(row)
         if network:
@@ -562,6 +574,32 @@ class PublishJob(JobHandler):
         if failed:
             return tx("done.publish_some", clip=number, ok=names, failed=", ".join(LABELS[n] for n in failed))
         return tx("done.publish", clip=number, platforms=names)
+
+    @staticmethod
+    def mark(ctx: JobContext, name: str) -> None:
+        ctx.job.payload["sending"] = name
+        ctx.remember()
+
+    @staticmethod
+    def error_of(exc: Exception, name: str, sent: bool) -> ClippyError:
+        """What went wrong, as a readable error. After the step that puts the post up, anything but the platform's
+        own answer leaves it unconfirmed; before it, a lost connection may be tried again."""
+        key = exc.key if isinstance(exc, ClippyError) else None
+        if key == "error.chat_deleted" or not (sent or isinstance(exc, (ClippyError, OSError))):
+            raise exc
+        if sent and (not isinstance(exc, ClippyError) or key == "error.platform_network"):
+            return unconfirmed(LABELS[name])
+        return exc if isinstance(exc, ClippyError) else ClippyError(key="error.platform_network", platform=LABELS[name])
+
+    @staticmethod
+    def fail(ctx: JobContext, row: dict, name: str, error: ClippyError) -> None:
+        """This platform is not tried again: the post failed, or only a look at the platform can tell."""
+        state = "unconfirmed" if error.key == "error.post_unconfirmed" else "failed"
+        ctx.db.add_post(row, name, state, problem=problem_of(error))
+        payload = ctx.job.payload
+        payload["failed"][name] = problem_of(error)
+        payload.pop("sending", None)
+        ctx.remember()
 
 
 HANDLERS: dict[str, JobHandler] = {h.kind: h for h in (GenerateJob(), MoreJob(), EditJob(), UndoJob(), TextsJob(),

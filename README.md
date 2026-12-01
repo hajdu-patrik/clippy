@@ -297,6 +297,8 @@ against your subscription's limits.
 **Where files go.** Finished clips: `<CLIPPY_LIBRARY>\<video title>\` (mp4 + cover jpg + post text), never removed
 automatically. Everything else lives in `data/`: the shared download / audio / transcript cache, one folder per
 chat (removed with the chat, together with any cache no other chat uses), command-line plans and the chat database.
+When a chat is deleted, the database keeps only how its posts did: the platform's video id, the numbers, and the
+clip's hook type, length and kind of moment, so Clippy keeps learning from them. No titles, texts or links stay.
 
 ## Guides
 

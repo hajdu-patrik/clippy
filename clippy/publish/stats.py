@@ -34,6 +34,7 @@ class Stats:
     watched: float | None = None
     hold: float | None = None
     curve: list | None = None
+    engaged: int | None = None
     published: float | None = field(default=None, compare=False)
 
     def to_json(self) -> dict:
@@ -110,7 +111,7 @@ def youtube_retention(http, tokens: Tokens, video_id: str) -> list[list[float]]:
 
 def youtube_stats(http, tokens: Tokens, ids: list[str], durations: dict[str, float] | None = None) -> dict[str, Stats]:
     """Counts and the time each video went up from the Data API; from YouTube Analytics, when the sign-in allows it,
-    the share watched and, for a video of known length, its retention curve with the viewers left after 3 seconds (an
+    the engaged views, the share watched and, for a video of known length, its retention curve with the viewers left after 3 seconds (an
     account connected before Clippy asked for analytics has to connect again for that)."""
     out: dict[str, Stats] = {}
     for start in range(0, len(ids), BATCH):
@@ -124,7 +125,7 @@ def youtube_stats(http, tokens: Tokens, ids: list[str], durations: dict[str, flo
         try:
             report = checked(http.get(YOUTUBE_ANALYTICS, headers=bearer(tokens.access_token), timeout=TIMEOUT, params={
                 "ids": "channel==MINE", "startDate": "2005-01-01", "endDate": dt.date.today().isoformat(),
-                "metrics": "averageViewPercentage,shares", "dimensions": "video", "filters": f"video=={','.join(part)}"}),
+                "metrics": "engagedViews,averageViewPercentage,shares", "dimensions": "video", "filters": f"video=={','.join(part)}"}),
                 "YouTube")
         except ClippyError:
             continue
@@ -135,6 +136,7 @@ def youtube_stats(http, tokens: Tokens, ids: list[str], durations: dict[str, flo
             if found is not None:
                 found.watched = round(min(1.0, float(values.get("averageViewPercentage") or 0) / 100), 3)
                 found.shares = _int(values.get("shares"))
+                found.engaged = _int(values["engagedViews"]) if values.get("engagedViews") is not None else None
         for video_id in part:
             length = float((durations or {}).get(video_id) or 0)
             if video_id not in out or length <= 0:

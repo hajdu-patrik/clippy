@@ -273,6 +273,8 @@ CATALOG: dict[str, str] = {
     "error.platform_rejected": "{platform} refused the post: {detail}",
     "error.platform_slow": "{platform} is still processing the video. Look in the app in a few minutes.",
     "error.platform_network": "Could not reach {platform}.",
+    "error.post_unconfirmed": "{platform} did not confirm the post, it may be up. Look there before you post it again.",
+    "error.already_posted": "This clip went to {platform} in the last {minutes} minutes, so it was not posted again.",
     "error.platform_rate_limited": "{platform} says there were too many requests. Try again later.",
     "error.posting_unsupported": "{platform} does not let apps upload videos, so Clippy cannot post there.",
     "error.no_page": "No {platform} Page was found for this account. Sign in with a person who manages a Page (docs/publishing.md).",

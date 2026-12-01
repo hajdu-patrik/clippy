@@ -18,13 +18,6 @@ def saved_slots(db, saved: list[str]) -> list[str]:
     return sorted({slot for w in db.list_watches() for slot in (w["settings"] or {}).get("slots") or []})
 
 
-def waiting_uploads(jobs) -> list[tuple]:
-    """(job, platform, time) of timed uploads that are still on their way to the platform."""
-    return [(job, name, at) for job in jobs for name in job.payload.get("platforms") or []
-            if name not in (job.payload.get("done") or {}) and name not in (job.payload.get("failed") or {})
-            and (at := ((job.payload.get("options") or {}).get(name) or {}).get("publish_at"))]
-
-
 def entries(db, media, jobs, now: float) -> list[dict]:
     """Planned posts, timed uploads and timed videos, soonest first; the ones without a known time come last."""
     titles: dict[int, str] = {}
@@ -42,7 +35,7 @@ def entries(db, media, jobs, now: float) -> list[dict]:
         if row is not None:
             out.append(make("plan", "planned", item["due"], item["chat_id"], item["number"], row["clip"], row["jpg"],
                             item["platforms"], id=item["id"]))
-    for job, name, at in waiting_uploads(jobs):
+    for job, name, at in schedule.waiting_uploads(jobs):
         row = db.current_clip(job.chat_id, int(job.payload.get("clip") or 0))
         if row is not None:
             out.append(make("platform", "uploading", at, job.chat_id, row["number"], row["clip"], row["jpg"], [name]))
@@ -68,4 +61,5 @@ def choices(db, media) -> list[dict]:
 def view(db, media, jobs, saved: list[str], now: float) -> dict:
     slots = saved_slots(db, saved)
     return {"items": entries(db, media, jobs, now), "choices": choices(db, media), "slots": slots,
-            "saved": bool(saved), "free": schedule.next_slots(slots, FREE_SLOTS, schedule.taken_times(db, now), now)}
+            "saved": bool(saved),
+            "free": schedule.next_slots(slots, FREE_SLOTS, schedule.taken_times(db, now, jobs), now)}

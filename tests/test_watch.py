@@ -168,11 +168,17 @@ def test_new_clips_of_a_watch_fill_the_free_slots(env, tmp_path):
     db = watcher.db
     first, second = db.create_chat("a"), db.create_chat("b")
     autopost = {"platforms": ["youtube"], "options": {}, "slots": ["18:00", "21:00"]}
-    assert [s["due"] for s in schedule.plan_in_slots(db, first["id"], [2, 1], autopost, now[0])] == [at(15, 18),
-                                                                                                     at(15, 21)]
-    planned = schedule.plan_in_slots(db, second["id"], [1], autopost, now[0])
+    made = schedule.plan_in_slots(db, watcher.runner, first["id"], [2, 1], autopost, now[0])
+    assert [s["due"] for s in made] == [at(15, 18), at(15, 21)]
+    planned = schedule.plan_in_slots(db, watcher.runner, second["id"], [1], autopost, now[0])
     assert [(s["number"], s["due"]) for s in planned] == [(1, at(16, 18))]
-    assert [s["number"] for s in db.planned(first["id"])] == [1, 2]
+    assert db.planned() == []
+    assert [(j.payload["clip"], j.payload["options"]["youtube"]["publish_at"]) for j in watcher.runner.pending] == [
+        (1, at(15, 18)), (2, at(15, 21)), (1, at(16, 18))]
+    both = {**autopost, "platforms": ["youtube", "tiktok"]}
+    schedule.plan_in_slots(db, watcher.runner, second["id"], [2], both, now[0])
+    assert [(s["platforms"], s["due"]) for s in db.planned()] == [(["tiktok"], at(16, 21))]
+    assert watcher.runner.pending[-1].payload["platforms"] == ["youtube"]
 
 
 @pytest.fixture

@@ -11,8 +11,9 @@ import requests
 
 from ..text import no_emoji
 from ..tools import ClippyError, log, report
-from . import TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Reader, Tokens, Upload, bearer, check_length, checked
-from .base import OAuthPlatform
+from . import (TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Reader, Tokens, Upload, bearer, check_length, checked,
+               unconfirmed)
+from .base import POLL_SECONDS, OAuthPlatform
 
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN = "https://oauth2.googleapis.com/token"
@@ -83,6 +84,8 @@ class YouTube(OAuthPlatform):
         if not session:
             raise ClippyError(key="error.platform_rejected", platform=self.label, detail="no upload session")
         video = self._send(http, tokens, session, upload, size)
+        if not video.get("id"):
+            raise unconfirmed(self.label)
         cover = upload.path.with_suffix(".jpg")
         pending = usable_cover(cover) and not self.set_cover(http, tokens, video["id"], cover)
         got = (video.get("status") or {}).get("privacyStatus") or privacy
@@ -104,9 +107,16 @@ class YouTube(OAuthPlatform):
         return True
 
     def _send(self, http, tokens: Tokens, session: str, upload: Upload, size: int) -> dict:
+        """The uploaded video's data. The last chunk makes the video, so when neither it nor the question how much
+        arrived gets an answer, the post is unconfirmed; before that nothing is up and a new try is safe."""
         offset, failures = 0, 0
         while True:
+            if offset >= size:
+                raise unconfirmed(self.label)
             length = min(CHUNK, size - offset)
+            last = offset + length >= size
+            if last:
+                upload.commit()
             try:
                 with Reader(upload.path, offset, length, size) as body:
                     answer = http.put(session, data=body, timeout=UPLOAD_TIMEOUT, headers={
@@ -123,13 +133,28 @@ class YouTube(OAuthPlatform):
             if answer is not None and answer.status_code < 500:
                 checked(answer, self.label)
             failures += 1
+            probe = self._arrived(http, tokens, session, size)
+            if probe is not None and probe.status_code in (200, 201):
+                return checked(probe, self.label)
+            if probe is None or probe.status_code != 308:
+                raise unconfirmed(self.label) if last else ClippyError(key="error.platform_network",
+                                                                       platform=self.label)
             if failures >= TRIES:
                 raise ClippyError(key="error.platform_rejected", platform=self.label, detail="upload failed")
-            probe = http.put(session, headers={**bearer(tokens.access_token), "Content-Range": f"bytes */{size}"},
-                             timeout=TIMEOUT)
-            if probe.status_code in (200, 201):
-                return checked(probe, self.label)
             offset = self._offset(probe)
+
+    def _arrived(self, http, tokens: Tokens, session: str, size: int):
+        """Google's answer to how much of the upload it has; None when it cannot be reached."""
+        for _ in range(TRIES):
+            try:
+                probe = http.put(session, headers={**bearer(tokens.access_token), "Content-Range": f"bytes */{size}"},
+                                 timeout=TIMEOUT)
+                if probe.status_code < 500:
+                    return probe
+            except OSError as exc:
+                log(f"[publish] YouTube upload state not read: {type(exc).__name__}")
+            self.sleep(POLL_SECONDS)
+        return None
 
     @staticmethod
     def _offset(answer) -> int:

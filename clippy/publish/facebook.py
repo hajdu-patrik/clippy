@@ -7,7 +7,8 @@ from __future__ import annotations
 import os
 
 from ..tools import ClippyError, report
-from . import TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Reader, Tokens, Upload, check_length, checked
+from . import (TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Reader, Tokens, Upload, check_length, checked,
+               send_once)
 from .base import OAuthPlatform
 
 VERSION = "v27.0"
@@ -66,17 +67,20 @@ class Facebook(OAuthPlatform):
             checked(http.post(video.get("upload_url") or f"{RUPLOAD}/{video_id}", data=body, timeout=UPLOAD_TIMEOUT,
                               headers={"Authorization": f"OAuth {tokens.access_token}", "offset": "0",
                                        "file_size": str(size)}), self.label)
-        checked(http.post(f"{GRAPH}/{page}/video_reels", timeout=TIMEOUT, params=auth, data={
-            "upload_phase": "finish", "video_id": video_id, "video_state": "PUBLISHED",
-            "description": post.caption}), self.label)
+        send_once(self.label, upload, lambda: http.post(
+            f"{GRAPH}/{page}/video_reels", timeout=TIMEOUT, params=auth, data={
+                "upload_phase": "finish", "video_id": video_id, "video_state": "PUBLISHED",
+                "description": post.caption}))
         self._wait(http, str(video_id), auth)
         report(1.0)
         return PostResult(url=f"https://www.facebook.com/reel/{video_id}", remote_id=str(video_id), state="public")
 
     def _wait(self, http, video_id: str, auth: dict) -> None:
-        def finished() -> bool:
-            status = checked(http.get(f"{GRAPH}/{video_id}", params={**auth, "fields": "status"}, timeout=TIMEOUT),
-                             self.label).get("status") or {}
+        def ask() -> dict:
+            return checked(http.get(f"{GRAPH}/{video_id}", params={**auth, "fields": "status"}, timeout=TIMEOUT),
+                           self.label).get("status") or {}
+
+        def finished(status: dict) -> bool:
             phase = status.get("publishing_phase") or {}
             if status.get("video_status") == "ready" or phase.get("status") in ("complete", "completed"):
                 return True
@@ -86,4 +90,4 @@ class Facebook(OAuthPlatform):
                                   detail=str(reason or status.get("video_status") or "error")[:200])
             return False
 
-        self.wait_for(finished)
+        self.wait_for(ask, finished, sent=True)

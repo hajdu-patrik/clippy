@@ -6,7 +6,8 @@ data/web/accounts.json and never reach the browser; every post is the user's own
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..tools import ClippyError, report
@@ -25,8 +26,12 @@ class PostText:
 
 @dataclass(frozen=True)
 class Upload:
+    """`commit` is called right before the step after which the post may be up: from there on nothing sends it
+    again."""
+
     path: Path
     duration: float
+    commit: Callable[[], None] = field(default=lambda: None, compare=False)
 
     @property
     def size(self) -> int:
@@ -80,6 +85,24 @@ def checked(response, label: str):
     if response.status_code == 429:
         raise ClippyError(key="error.platform_rate_limited", platform=label)
     raise ClippyError(key="error.platform_rejected", platform=label, detail=str(reason)[:200])
+
+
+def unconfirmed(label: str) -> ClippyError:
+    """The platform may have the post but did not say so: only a look at the platform can tell."""
+    return ClippyError(key="error.post_unconfirmed", platform=label)
+
+
+def send_once(label: str, upload: Upload, send: Callable):
+    """The answer to the request that puts the post up, sent a single time: no answer or a server error leaves open
+    whether it went through."""
+    upload.commit()
+    try:
+        answer = send()
+    except OSError as exc:
+        raise unconfirmed(label) from exc
+    if answer.status_code >= 500:
+        raise unconfirmed(label)
+    return checked(answer, label)
 
 
 class Reader:

@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..tools import ClippyError, report
-from . import TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Reader, Tokens, Upload, check_length, checked
+from ..tools import ClippyError, log, report
+from . import (TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Reader, Tokens, Upload, check_length, checked,
+               send_once, unconfirmed)
 from .base import OAuthPlatform
 
 VERSION = "v26.0"
@@ -77,21 +78,34 @@ class Instagram(OAuthPlatform):
             checked(http.post(f"{RUPLOAD}/{container}", data=body, timeout=UPLOAD_TIMEOUT, headers={
                 "Authorization": f"OAuth {tokens.access_token}", "offset": "0", "file_size": str(size)}), self.label)
         self._wait(http, container, auth)
-        media = checked(http.post(f"{GRAPH}/{owner}/media_publish", params=auth, data={"creation_id": container},
-                                  timeout=TIMEOUT), self.label)["id"]
-        link = checked(http.get(f"{GRAPH}/{media}", params={**auth, "fields": "permalink"}, timeout=TIMEOUT),
-                       self.label).get("permalink") or ""
+        media = send_once(self.label, upload, lambda: http.post(
+            f"{GRAPH}/{owner}/media_publish", params=auth, data={"creation_id": container},
+            timeout=TIMEOUT)).get("id")
+        if not media:
+            raise unconfirmed(self.label)
+        link = self._link(http, media, auth)
         report(1.0)
         return PostResult(url=link, remote_id=str(media), state="public")
 
+    def _link(self, http, media: str, auth: dict) -> str:
+        """The Reel's link; the Reel is up by now, so a failed lookup only leaves the link out."""
+        try:
+            return checked(http.get(f"{GRAPH}/{media}", params={**auth, "fields": "permalink"}, timeout=TIMEOUT),
+                           self.label).get("permalink") or ""
+        except (ClippyError, OSError) as exc:
+            log(f"[publish] Instagram link not read: {type(exc).__name__}")
+            return ""
+
     def _wait(self, http, container: str, auth: dict) -> None:
-        def finished() -> bool:
-            state = checked(http.get(f"{GRAPH}/{container}", params={**auth, "fields": "status_code,status"},
-                                     timeout=TIMEOUT), self.label)
+        def ask() -> dict:
+            return checked(http.get(f"{GRAPH}/{container}", params={**auth, "fields": "status_code,status"},
+                                    timeout=TIMEOUT), self.label)
+
+        def finished(state: dict) -> bool:
             code = state.get("status_code")
             if code in ("ERROR", "EXPIRED"):
                 raise ClippyError(key="error.platform_rejected", platform=self.label,
                                   detail=str(state.get("status") or code)[:200])
             return code == "FINISHED"
 
-        self.wait_for(finished)
+        self.wait_for(ask, finished)

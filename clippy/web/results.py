@@ -84,6 +84,27 @@ def length_of(post: dict) -> float:
     return float(info.get("duration_out") or (clip.get("end", 0) - clip.get("start", 0)))
 
 
+def kept(db, chat_id: int) -> list[dict]:
+    """What stays of a chat's posts when it is deleted: the platform's id and numbers, and the clip's hook type,
+    length and kind of moment, so Clippy keeps learning from them. No texts, links or files."""
+    out = []
+    for p in db.chat_results(chat_id):
+        clip = p.get("clip") or {}
+        reaction = str(clip.get("reason") or "").startswith(PEAK_REASON)
+        out.append({**{k: p[k] for k in ("platform", "state", "remote_id", "created", "stats", "stats_at")},
+                    "clip": {"hook_type": str(clip.get("hook_type") or ""), "reason": PEAK_REASON if reaction else ""},
+                    "info": {"duration_out": length_of(p)}})
+    return out
+
+
+def measures(posts: list[dict]) -> dict[str, str]:
+    """What each platform's posts are compared by: the engaged views when every one has them (a Short's plain views
+    also count each start and replay), else the views, never a mix."""
+    return {platform: "engaged" if all(p["stats"].get("engaged") is not None for p in posts
+                                       if p["platform"] == platform) else "views"
+            for platform in {p["platform"] for p in posts}}
+
+
 def features(post: dict) -> dict[str, str]:
     clip = post.get("clip") or {}
     hour = datetime.fromtimestamp(post["created"]).hour
@@ -128,11 +149,12 @@ def insights(db, now: float | None = None) -> dict:
     now = now or time.time()
     posts = [p for p in db.measured_posts() if p.get("stats")]
     ripe = [p for p in posts if now - p["created"] >= MIN_AGE]
-    medians = {platform: statistics.median([p["stats"].get("views", 0) for p in ripe if p["platform"] == platform])
-               for platform in {p["platform"] for p in ripe}}
+    measure = measures(ripe)
+    medians = {platform: statistics.median([p["stats"].get(name, 0) for p in ripe if p["platform"] == platform])
+               for platform, name in measure.items()}
     groups: dict[tuple[str, str], list[tuple[float, float | None]]] = defaultdict(list)
     for p in ripe:
-        effect = math.log2((p["stats"].get("views", 0) + 1) / (medians[p["platform"]] + 1))
+        effect = math.log2((p["stats"].get(measure[p["platform"]], 0) + 1) / (medians[p["platform"]] + 1))
         for dimension, value in features(p).items():
             groups[(dimension, value)].append((effect, p["stats"].get("watched")))
     findings = []

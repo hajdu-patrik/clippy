@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 
 from ..tools import ClippyError, report
-from . import TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Tokens, Upload, bearer, check_length, checked
+from . import (TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Tokens, Upload, bearer, check_length, checked,
+               send_once, unconfirmed)
 from .base import POLL_TRIES, OAuthPlatform
 
 AUTH = "https://x.com/i/oauth2/authorize"
@@ -67,8 +68,11 @@ class X(OAuthPlatform):
         done = checked(http.post(f"{API}/media/upload/{media}/finalize", headers=auth, timeout=TIMEOUT),
                        self.label).get("data") or {}
         self._wait(http, auth, media, done.get("processing_info"))
-        created = checked(http.post(f"{API}/tweets", headers=auth, timeout=TIMEOUT, json={
-            "text": fit(post.caption), "media": {"media_ids": [media]}}), self.label)["data"]["id"]
+        answer = send_once(self.label, upload, lambda: http.post(f"{API}/tweets", headers=auth, timeout=TIMEOUT, json={
+            "text": fit(post.caption), "media": {"media_ids": [media]}}))
+        created = (answer.get("data") or {}).get("id")
+        if not created:
+            raise unconfirmed(self.label)
         report(1.0)
         return PostResult(url=f"https://x.com/i/status/{created}", remote_id=str(created), state="public")
 

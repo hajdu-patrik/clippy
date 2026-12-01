@@ -20,7 +20,8 @@ belongs in `data/` (ignored) and `.env` (ignored).
   `clippy/web/static/js/i18n.js`. The server sends `{key, params}`; errors raise `ClippyError(key=..., **params)`.
 - Long-running steps report progress with `tools.report(fraction)` inside `tools.report_span(lo, hi)`; the web job runner
   turns it into the live progress card (`clippy/web/progress.py`, `Progress`).
-- Paths come from `clippy/storage.py` only. Deleting a chat must remove every file of it.
+- Paths come from `clippy/storage.py` only. Deleting a chat must remove every file of it; only how its
+  posts did stays, as numbers in the database without texts (`results.kept`).
 - Parallel work goes through `clippy/concurrency.py`: lock order source video → render slot → GPU (checked at
   runtime), one job per chat at a time, LLM calls of jobs through `GuardedLLM`. Files that others read are written
   all-or-nothing (`tools.atomic_path`, `write_json`, `move_atomic`); a clip version is committed by its DB row.

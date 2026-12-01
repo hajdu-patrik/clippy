@@ -22,6 +22,7 @@ DEFAULT_EVERY = 60
 LIST_LIMIT = 10
 NEW_PER_CHECK = 3
 SEEN_KEEP = 300
+LATE = LATE_GAP = 3600.0
 PRESET_KEYS = tuple(p.key for p in WATCH_PRESETS)
 
 
@@ -94,10 +95,18 @@ class Watcher:
             self.daily.tick()
 
     def post_due(self) -> int:
-        """Planned posts whose time has come start as posting jobs; a clip deleted since then is dropped."""
-        started = 0
-        for item in self.db.due_posts(self.clock()):
+        """Planned posts whose time has come start as posting jobs; a clip deleted since then is dropped. Of the posts
+        more than an hour late (the computer was off), one starts now and the others follow an hour apart."""
+        started = late = 0
+        now = self.clock()
+        for item in self.db.due_posts(now):
             alive = self.db.current_clip(item["chat_id"], item["number"]) is not None
+            if alive and now - item["due"] > LATE:
+                late += 1
+                if late > 1:
+                    self.db.reschedule(item["id"], now + (late - 1) * LATE_GAP)
+                    self.refresh_clip(item["chat_id"], item["number"])
+                    continue
             if not self.db.set_scheduled_state(item["id"], "started" if alive else "dropped"):
                 continue
             if alive:

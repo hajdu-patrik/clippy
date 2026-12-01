@@ -55,9 +55,9 @@ class ChatService:
 
     def delete(self, chat_id: int) -> None:
         """The chat, its versions, scratch files and its copies in the video library go; the source cache goes too
-        unless another chat uses it."""
+        unless another chat uses it. How its posts did stays (results.kept)."""
         chat = self.get(chat_id)
-        self.db.delete_chat(chat_id)
+        self.db.delete_chat(chat_id, results.kept(self.db, chat_id))
         self.hub.publish(chat_id, {"type": "chat_deleted"})
         self.runner.forget(chat_id)
         self.library.remove_chat(chat_id)

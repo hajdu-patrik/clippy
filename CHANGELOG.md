@@ -307,6 +307,16 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- A clip is not posted twice when the connection is lost or Clippy stops after the platform may already have it
+  (YouTube, Instagram, Facebook, TikTok and X): the post is marked as not confirmed, to be checked on the platform,
+  and only a failure before the last step is tried again.
+- The same version of a clip does not go to the same platform twice within 10 minutes.
+- A YouTube time less than 10 minutes ahead no longer makes the video public early: it waits in Clippy's plan.
+- Planned posts more than an hour late (the computer was off) go out an hour apart instead of all at once.
+- A watched channel's YouTube posts use YouTube's own schedule, so they go out while the computer is off.
+- The risk penalty of a clip's score is kept when the candidates are re-ranked.
+- How posted clips did is kept when their chat is deleted (numbers and clip features only), and YouTube clips are
+  compared by engaged views when every compared video has them.
 - The biggest stream reaction is picked the same way on every system when several moments are equally loud.
 - Pages no longer scroll past the window: a stray closing tag had moved the chat composer below it.
 

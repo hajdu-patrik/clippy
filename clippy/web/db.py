@@ -110,6 +110,18 @@ CREATE TABLE IF NOT EXISTS campaign_posts (
     problem TEXT NOT NULL DEFAULT '{}',
     created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kept_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    platform TEXT NOT NULL,
+    state TEXT NOT NULL,
+    remote_id TEXT NOT NULL,
+    clip TEXT NOT NULL DEFAULT '{}',
+    info TEXT NOT NULL DEFAULT '{}',
+    created REAL NOT NULL,
+    stats TEXT NOT NULL DEFAULT '{}',
+    stats_at REAL NOT NULL DEFAULT 0,
+    UNIQUE (platform, remote_id)
+);
 CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled(state, due);
 CREATE INDEX IF NOT EXISTS idx_campaign_posts ON campaign_posts(campaign_id, id);
 CREATE INDEX IF NOT EXISTS idx_post_clip ON posts(chat_id, number, platform, id);
@@ -119,6 +131,15 @@ CREATE INDEX IF NOT EXISTS idx_clip_chat ON clips(chat_id, number, version);
 
 _JSON_COLS = {"options", "data", "clip", "overrides", "info", "problem", "settings", "seen", "platforms", "stats",
               "picks", "sources", "chat_ids"}
+
+
+KEPT = ("SELECT -id AS id, platform, state, remote_id, clip, info, created, stats, stats_at FROM kept_results k "
+        "WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.platform = k.platform AND p.remote_id = k.remote_id)")
+
+
+def _post_table(post_id: int) -> tuple[str, int]:
+    """Where a post's results are: a kept result of a deleted chat carries its id as a negative number."""
+    return ("posts", post_id) if post_id > 0 else ("kept_results", -post_id)
 
 
 def _row(r: sqlite3.Row | None) -> dict | None:
@@ -204,8 +225,23 @@ class DB:
     def touch(self, chat_id: int) -> None:
         self._exec("UPDATE chats SET updated = ? WHERE id = ?", (time.time(), chat_id))
 
-    def delete_chat(self, chat_id: int) -> None:
-        self._exec("DELETE FROM chats WHERE id = ?", (chat_id,))
+    def delete_chat(self, chat_id: int, kept: list[dict] | tuple = ()) -> None:
+        """The chat with everything in it; `kept` (results.kept) is stored in the same transaction."""
+        with self.lock, self.conn:
+            for k in kept:
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO kept_results (platform, state, remote_id, clip, info, created, stats, "
+                    "stats_at) VALUES (?,?,?,?,?,?,?,?)",
+                    (k["platform"], k["state"], k["remote_id"], json.dumps(k["clip"]), json.dumps(k["info"]),
+                     k["created"], json.dumps(k["stats"]), k["stats_at"]))
+            self.conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+
+    def chat_results(self, chat_id: int) -> list[dict]:
+        """A chat's posts whose results can be read back, with their clips."""
+        return self._all(
+            "SELECT p.*, c.clip AS clip, c.info AS info FROM posts p JOIN clips c ON c.id = p.clip_id "
+            "WHERE p.chat_id = ? AND p.state NOT IN ('failed', 'unconfirmed') AND p.remote_id != '' "
+            "AND p.platform IN ('youtube', 'instagram') ORDER BY p.id", (chat_id,))
 
     def video_in_use(self, video_id: str) -> bool:
         return self._one("SELECT 1 AS used FROM chats WHERE video_id = ? LIMIT 1", (video_id,)) is not None
@@ -295,6 +331,12 @@ class DB:
             (clip["chat_id"], clip["id"], clip["number"], platform, state, url, remote_id,
              json.dumps(problem or {}, ensure_ascii=False), time.time(), cover_due, publish_at))
         return self._one("SELECT * FROM posts WHERE id = ?", (cur.lastrowid,))
+
+    def posted_since(self, clip_id: int, platform: str, since: float) -> bool:
+        """Whether Clippy posted this clip version to the platform since then."""
+        return self._one("SELECT id FROM posts WHERE clip_id = ? AND platform = ? AND created > ? AND "
+                         "state NOT IN ('failed', 'unconfirmed', 'linked') LIMIT 1",
+                         (clip_id, platform, since)) is not None
 
     def covers_due(self, now: float) -> list[dict]:
         return self._all(
@@ -425,10 +467,13 @@ class DB:
             "SELECT p.*, c.info AS info FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.state != 'failed' "
             "AND p.remote_id != '' AND p.platform IN ('youtube', 'instagram') AND (p.created > ? OR "
             "(p.state = 'linked' AND p.stats_at = 0)) AND p.stats_at < ? ORDER BY p.stats_at, p.id",
+            (now - max_age, now - every)) + self._all(
+            f"{KEPT} AND (created > ? OR (state = 'linked' AND stats_at = 0)) AND stats_at < ? ORDER BY stats_at, k.id",
             (now - max_age, now - every))
 
     def set_post_stats(self, post_id: int, stats: dict, at: float) -> None:
-        self._exec("UPDATE posts SET stats = ?, stats_at = ? WHERE id = ?", (json.dumps(stats), at, post_id))
+        table, row_id = _post_table(post_id)
+        self._exec(f"UPDATE {table} SET stats = ?, stats_at = ? WHERE id = ?", (json.dumps(stats), at, row_id))
 
     def linked_post(self, platform: str, url: str, remote_id: str = "") -> dict | None:
         """The post (not failed) already known under this link or platform id."""
@@ -443,15 +488,16 @@ class DB:
 
     def set_post_found(self, post_id: int, remote_id: str, created: float | None) -> None:
         """A post linked by hand gets its id on the platform and the time it really went up."""
-        self._exec("UPDATE posts SET remote_id = ?, created = COALESCE(?, created) WHERE id = ? AND state = 'linked'",
-                   (remote_id, created, post_id))
+        table, row_id = _post_table(post_id)
+        self._exec(f"UPDATE {table} SET remote_id = ?, created = COALESCE(?, created) WHERE id = ? AND state = 'linked'",
+                   (remote_id, created, row_id))
 
     def unlink_post(self, chat_id: int, number: int, post_id: int) -> bool:
         return self._exec("DELETE FROM posts WHERE id = ? AND chat_id = ? AND number = ? AND state = 'linked'",
                           (post_id, chat_id, number)).rowcount > 0
 
     def measured_posts(self) -> list[dict]:
-        """Every post with stats, with its clip: what was posted and how it did."""
+        """Every post with stats, with its clip: what was posted and how it did, those of deleted chats too."""
         return self._all(
             "SELECT p.*, c.clip AS clip, c.info AS info FROM posts p JOIN clips c ON c.id = p.clip_id "
-            "WHERE p.stats_at > 0 ORDER BY p.id")
+            "WHERE p.stats_at > 0 ORDER BY p.id") + self._all(f"{KEPT} AND stats_at > 0 ORDER BY k.id")

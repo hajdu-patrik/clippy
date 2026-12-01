@@ -58,8 +58,8 @@ export function postsHtml(c) {
   if (!posts.length && !planned) return "";
   const items = posts.map((p) => {
     const label = platformLabel(p.platform);
-    if (p.state === "failed") {
-      return `<li class="post failed"><b>${label}</b> ${esc(tx(p.error_t, t("publish.state.failed")))}</li>`;
+    if (p.state === "failed" || p.state === "unconfirmed") {
+      return `<li class="post failed"><b>${label}</b> ${esc(tx(p.error_t, t(`publish.state.${p.state}`)))}</li>`;
     }
     const what = esc(t(`publish.state.${p.state}`));
     const link = p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(t("publish.open"))}</a>` : "";

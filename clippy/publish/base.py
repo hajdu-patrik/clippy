@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from ..tools import ClippyError
-from . import TIMEOUT, PostResult, PostText, Tokens, Upload, checked
+from . import TIMEOUT, PostResult, PostText, Tokens, Upload, checked, unconfirmed
 from .oauth import s256_challenge
 
 REFRESH_WHEN_LEFT = 300
@@ -36,13 +36,21 @@ class Platform:
     def __init__(self, sleep=time.sleep):
         self.sleep = sleep
 
-    def wait_for(self, finished) -> None:
-        """Asks `finished()` every few seconds until it says yes; a platform that never gets there is too slow."""
+    def wait_for(self, ask, finished, sent: bool = False) -> None:
+        """Asks for the status every few seconds until `finished(status)` says yes (it raises when the platform says
+        the post failed). `sent`: the post may be up already, so a status that cannot be read is asked again, and one
+        that never comes leaves the post unconfirmed instead of failed."""
         for _ in range(POLL_TRIES):
-            if finished():
-                return
+            try:
+                status = ask()
+            except (ClippyError, OSError):
+                if not sent:
+                    raise
+            else:
+                if finished(status):
+                    return
             self.sleep(POLL_SECONDS)
-        raise ClippyError(key="error.platform_slow", platform=self.label)
+        raise unconfirmed(self.label) if sent else ClippyError(key="error.platform_slow", platform=self.label)
 
     def key(self, field: str, env_name: str) -> str:
         stored = self.keys.get(self.name) if self.keys is not None else {}

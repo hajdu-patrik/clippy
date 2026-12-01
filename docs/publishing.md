@@ -275,7 +275,8 @@ platform tells, how much of the clip people watch (YouTube Analytics, Instagram'
 show under each post on the clip card. TikTok drafts have no public video yet, and Facebook and X posts are not read
 back yet, so only YouTube and Instagram posts are measured.
 
-*Results* compares the clips with your own usual (the median views on the same platform), from 5 clips
+*Results* compares the clips with your own usual (the median on the same platform: YouTube's engaged views when
+every compared video has them, because a Short's plain views also count each start and replay; else the views), from 5 clips
 that are at least two days old: which openings, lengths, kinds of moment and posting times do clearly better or
 worse. The clear patterns go to the clip picker as a soft preference (a clearly better moment still wins), and the
 chat can answer *"mi működik a legjobban?"* with your own numbers. An account connected to YouTube before this
@@ -285,7 +286,13 @@ needs to be connected again once for the watch share.
 
 The clip card shows each platform's result: a link to the post, or what went wrong and what to do. Posting one
 platform never stops the others, and a platform that already has the clip is not posted to again when the job is
-retried or Clippy restarts.
+retried or Clippy restarts. When the connection is lost or Clippy stops in the last step, the post may be up without
+Clippy knowing: the card then says it is not confirmed and Clippy never sends it again by itself. Look at the
+platform first, and post again only if the clip is not there. The same version of a clip does not go to the same
+platform twice within 10 minutes.
+
+A YouTube time less than 10 minutes ahead waits in Clippy's plan, so the computer has to stay on for it. When the
+computer was off at the time of several planned posts, the ones more than an hour late go out an hour apart.
 
 | Message | What to do |
 | --- | --- |

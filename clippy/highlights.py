@@ -293,7 +293,8 @@ def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, 
             continue
         if c in picked:
             continue
-        c.score = float(item.get("score", c.score))
+        if "score" in item:
+            c.score = playbook.adjusted_score(float(item["score"]), c.risks)
         c.hook = playbook.tidy_hook(str(item.get("hook") or c.hook))
         c.title = str(item.get("title") or c.title).strip()
         picked.append(c)

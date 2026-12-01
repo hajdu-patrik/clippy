@@ -5,7 +5,7 @@ straight away but only visible to the user, which is all TikTok allows before it
 
 from __future__ import annotations
 
-from ..tools import ClippyError, report
+from ..tools import ClippyError, log, report
 from . import (TIMEOUT, UPLOAD_TIMEOUT, PostResult, PostText, Reader, Tokens, Upload, bearer, check_length, checked)
 from .base import OAuthPlatform
 from .oauth import hex_challenge
@@ -70,9 +70,20 @@ class TikTok(OAuthPlatform):
         for index in range(count):
             start = index * chunk
             length = size - start if index == count - 1 else chunk
-            with Reader(upload.path, start, length, size) as body:
-                answer = http.put(target, data=body, timeout=UPLOAD_TIMEOUT, headers={
-                    "Content-Type": "video/mp4", "Content-Range": f"bytes {start}-{start + length - 1}/{size}"})
+            last = index == count - 1
+            if last:
+                upload.commit()
+            try:
+                with Reader(upload.path, start, length, size) as body:
+                    answer = http.put(target, data=body, timeout=UPLOAD_TIMEOUT, headers={
+                        "Content-Type": "video/mp4", "Content-Range": f"bytes {start}-{start + length - 1}/{size}"})
+            except OSError:
+                if not last:
+                    raise
+                log("[publish] TikTok did not answer the last part: its status tells whether the video arrived")
+                break
+            if last and answer.status_code >= 500:
+                break
             if answer.status_code not in (200, 201, 206):
                 checked(answer, self.label)
                 raise ClippyError(key="error.platform_rejected", platform=self.label, detail=str(answer.status_code))
@@ -81,12 +92,14 @@ class TikTok(OAuthPlatform):
         return PostResult(url="", remote_id=str(publish_id), state=mode)
 
     def _wait(self, http, tokens: Tokens, publish_id: str, done: set[str]) -> None:
-        def finished() -> bool:
-            state = self._call(http, tokens, "/post/publish/status/fetch/", {"publish_id": publish_id})
+        def ask() -> dict:
+            return self._call(http, tokens, "/post/publish/status/fetch/", {"publish_id": publish_id})
+
+        def finished(state: dict) -> bool:
             status = state.get("status")
             if status == "FAILED":
                 raise ClippyError(key="error.platform_rejected", platform=self.label,
                                   detail=str(state.get("fail_reason") or status)[:200])
             return status in done
 
-        self.wait_for(finished)
+        self.wait_for(ask, finished, sent=True)

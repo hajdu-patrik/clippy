@@ -225,6 +225,7 @@ const UI = {
   "publish.state.private_until_audit": "posted as private (YouTube keeps it private until the API review)",
   "publish.state.draft": "in your TikTok drafts, finish it in the app",
   "publish.state.failed": "did not work",
+  "publish.state.unconfirmed": "not confirmed, check the platform",
   "publish.state.linked": "posted by you",
   "publish.unlink": "Remove link",
   "publish.unlinked": "Post link removed.",
