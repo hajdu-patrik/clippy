@@ -31,8 +31,8 @@ SYSTEM_FONTS = ("ariblk.ttf", "impact.ttf", "arialbd.ttf", "arial.ttf")
 VIDEO_TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
 
 
-INFLIGHT = 16
-WORKERS = min(8, os.cpu_count() or 4)
+WORKERS = min(16, os.cpu_count() or 4)
+INFLIGHT = 2 * WORKERS
 
 
 DECODE_HEADROOM = 1.25

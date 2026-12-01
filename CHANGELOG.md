@@ -271,6 +271,10 @@ change, what changed rather than how; dates are ISO 8601.
   of seconds away.
 
 ### Performance
+- Frames are composed on up to 16 threads instead of 8, with the same frames bit for bit: a whole NVENC render of a
+  32 s clip with the automatic layout took 49 s instead of 63 s on 32 logical processors, and three at once are not
+  slower. The frames kept in memory follow the thread count: with 16 threads a render holds about twice as many
+  (0.3 GB for 1080p, 1.2 GB for 4K), with fewer processors fewer.
 - The face and shot analysis of a clip is kept in `data/cache/analysis`, so a new cut or camera of the same span
   reads it (0.06 s) instead of analysing again; it goes with its source, and a job of a deleted chat stores nothing.
 - Faster around each render, with the same analysis and the same video frames: OpenCV runs on one thread inside
