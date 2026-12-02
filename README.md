@@ -280,7 +280,7 @@ against your subscription's limits.
 | `CLIPPY_LLM_THINK` | `rerank` | where the model reasons when picking clips: `all`, `windows` (reading the transcript), `rerank` (the final reading of the best candidates and their post texts; `all` also reasons in the many short group comparisons) or `off` (`1` and `0` still mean all and off) |
 | `CLIPPY_LLM_THINK_BUDGET` | `0` | about how many tokens one reasoning answer may think before it answers from what it has (0: no cap) |
 | `CLIPPY_LLM_PARALLEL` | `2` | transcript windows the local model reads at once (2 or more needs `OLLAMA_NUM_PARALLEL` of 2 or more on the server, which `clippy start` sets) |
-| `CLIPPY_PICK_SPLITS`, `CLIPPY_PICK_TOPICS` | `2`, `on` | window splits the picker reads and merges (1 to 3), and whether it finds topic borders and keeps clips inside one topic (`off`) |
+| `CLIPPY_PICK_SPLITS`, `CLIPPY_PICK_TOPICS`, `CLIPPY_PICK_COMPARE` | `1`, `off`, `off` | window splits the picker reads and merges (1 to 3), whether it finds topic borders and keeps clips inside one topic (`on`), and whether the candidates meet in the tournament of small groups (`on`) |
 | `CLIPPY_LLM_CTX`, `CLIPPY_LLM_KEEP_ALIVE` | `16384`, `30m` | context size and how long the model stays in VRAM |
 | `CLIPPY_LIBRARY` | `~/Videos/Clippy` | where finished clips are copied |
 | `CLIPPY_PORT` | `7860` | web app port |

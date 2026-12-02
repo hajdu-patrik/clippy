@@ -125,11 +125,13 @@ diarisation error rate here, only these readings.
 
 ## Choosing among the candidates
 
-- **Two window splits:** the transcript is read twice, the second time with its window borders half a window away
-  (`CLIPPY_PICK_SPLITS`, 1 to 3, default 2; a transcript of one window is read once). A moment both splits find is one
+- **A second window split (optional):** with `CLIPPY_PICK_SPLITS=2` the transcript is read twice, the second time
+  with its window borders half a window away (1 to 3, default 1: the window calls are the slowest step, and a second
+  split more than doubled the picking time of a podcast; the steadiness comes mostly from the tournament below; a
+  transcript of one window is read once). A moment both splits find is one
   candidate: the better-scored one's span and texts, the mean of both scores plus 5 points. Only the window answers
   are asked again: the cache holds them like the first split's.
-- **Tournament instead of one long list** (`clippy/tournament.py`): a pool of candidates (at least 12, six times the
+- **Tournament instead of one long list** (`clippy/tournament.py`, `CLIPPY_PICK_COMPARE=on`; off by default): a pool of candidates (at least 12, six times the
   number of clips asked: the best of each topic first, then the second best of each, since the window scores of a long
   video crowd near the top) meets in groups of 3-4, in two rounds (the second round deals them out across the first
   round's groups, so all of them are connected). Every group is shown twice, in opposite orders, because a model
@@ -162,8 +164,9 @@ A clip starts where a sentence starts and ends where a thought is complete (`cli
   answers need no matching; topics under a minute join a neighbour, topics over eight minutes are cut at their longest
   pause). A candidate that runs across a border (by more than a second) keeps the side that holds most of it, then
   starts at a sentence start and ends on a complete thought again, grown back to the minimum length inside its topic
-  when it can; when no side holds a clip it is dropped. The answers are cached per transcript (`data/cache/picks`),
-  `CLIPPY_PICK_TOPICS=off` turns it off.
+  when it can; when no side holds a clip it is dropped. The answers are cached per transcript (`data/cache/picks`).
+  Off by default, `CLIPPY_PICK_TOPICS=on` turns it on. Measured on five podcasts (two picks each, against the old picker): the picks were no closer to the creator's own and picking took about 50% longer, so topics and the tournament
+  are switches.
 - **Payoff check:** an LLM check then looks at each chosen clip's last sentences and what follows. While the same
   topic still goes on, the end moves on by whole sentences (up to 4, in two rounds), never into the middle of one.
   When the recording itself is cut off mid-sentence, the unfinished words at the end are dropped.

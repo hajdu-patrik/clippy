@@ -3,7 +3,9 @@ step costs, so a faster picker can be checked against the one before it. The for
 
 from __future__ import annotations
 
+import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -48,22 +50,36 @@ def step_of(system: str, schema) -> str:
 class MeteredLLM:
     """An LLM that counts its calls and their seconds per picking step; everything else goes to the real one."""
 
-    def __init__(self, llm):
+    def __init__(self, llm, steps: dict | None = None, lock=None):
         self._llm = llm
-        self.steps: dict[str, dict] = {}
+        self.steps: dict[str, dict] = {} if steps is None else steps
+        self._lock = lock or threading.Lock()
 
     def chat_json(self, system: str, user: str, *args, **kwargs):
         schema = kwargs.get("schema", args[1] if len(args) > 1 else None)
-        step = self.steps.setdefault(step_of(system, schema), {"calls": 0, "seconds": 0.0, "failed": 0})
         t0 = time.perf_counter()
+        failed = False
         try:
             return self._llm.chat_json(system, user, *args, **kwargs)
         except Exception:
-            step["failed"] += 1
+            failed = True
             raise
         finally:
-            step["calls"] += 1
-            step["seconds"] = round(step["seconds"] + time.perf_counter() - t0, 3)
+            with self._lock:
+                step = self.steps.setdefault(step_of(system, schema), {"calls": 0, "seconds": 0.0, "failed": 0})
+                step["calls"] += 1
+                step["failed"] += failed
+                step["seconds"] = round(step["seconds"] + time.perf_counter() - t0, 3)
+
+    @contextmanager
+    def together(self):
+        """The wrapped LLM's batch of side-by-side calls, still counted: the bare model it yields is metered too."""
+        inner = getattr(self._llm, "together", None)
+        if not callable(inner):
+            yield self
+            return
+        with inner() as model:
+            yield MeteredLLM(model, self.steps, self._lock)
 
     def __getattr__(self, name: str):
         return getattr(self._llm, name)

@@ -181,3 +181,25 @@ def test_a_failed_picker_keeps_its_failed_calls_in_the_summary(storage):
     assert "did not answer" in report["videos"][0]["error"] and report["summary"]["skipped"] == 1
     assert report["summary"]["steps"]["windows"] == {"calls": 1, "seconds": report["summary"]["steps"]["windows"]["seconds"],
                                                      "failed": 1}
+
+
+def test_calls_made_inside_a_batch_are_counted_too():
+    from contextlib import contextmanager
+
+    from clippy.evaluation import MeteredLLM
+
+    class Bare:
+        def chat_json(self, system, user, think=False, schema=None):
+            return {}
+
+    class Guarded(Bare):
+        @contextmanager
+        def together(self):
+            yield Bare()
+
+    meter = MeteredLLM(Guarded())
+    meter.chat_json("s", "u")
+    with meter.together() as model:
+        model.chat_json("s", "u")
+        model.chat_json("s", "u")
+    assert sum(s["calls"] for s in meter.steps.values()) == 3

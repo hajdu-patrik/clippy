@@ -24,6 +24,7 @@ MIN_WORDS = 12
 MIN_QUOTE = 2
 QUOTE_SHARE = 0.8
 QUESTION_ECHO = 0.8
+UNPROVEN_RISK = "misquote"
 TITLE_CHARS, DESCRIPTION_CHARS = 100, 300
 
 CLAIMS_PROMPT = """You are the fact checker of a {text_language} creator's short video posts. Each clip comes with
@@ -164,13 +165,11 @@ def _apply(clip, texts: list, speech: str, title: str, text_language: str, accep
         new = post_clean(fixed, text_language)
         if _usable(field, new, old, f"{speech} {title}", accept):
             log(f"[hook] claim not supported ({field}): {old!r} -> {new!r} ({unproven[0].get('claim', '')!r})")
-        elif field in OPTIONAL:
-            new = ""
-            log(f"[hook] claim not supported ({field}): {old!r} left out ({unproven[0].get('claim', '')!r})")
-        elif title.strip() and accept(title):
-            new = post_clean(title, text_language)[:70]
-            log(f"[hook] claim not supported (title): {old!r} -> the video's title")
         else:
+            if UNPROVEN_RISK not in clip.risks:
+                clip.risks.append(UNPROVEN_RISK)
+            log(f"[hook] claim not supported ({field}): {old!r} kept, marked to check "
+                f"({unproven[0].get('claim', '')!r})")
             continue
         setattr(clip, field, new)
         changed += 1

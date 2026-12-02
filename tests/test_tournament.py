@@ -23,6 +23,13 @@ def test_groups_hold_three_or_four_and_the_two_rounds_connect_every_candidate(n)
     assert seen == set(range(n))
 
 
+
+@pytest.fixture(autouse=True)
+def groups_on(monkeypatch):
+    """The tournament is opt-in (CLIPPY_PICK_COMPARE); these tests are about it, so it is on."""
+    monkeypatch.setenv("CLIPPY_PICK_COMPARE", "on")
+
+
 def test_the_strengths_follow_the_wins_and_a_prior_never_beats_them():
     rankings = [[0, 1, 2, 3], [0, 2, 1, 3], [1, 0, 2, 3], [0, 1, 3, 2]]
     found = strengths(4, rankings, [0.5] * 4)

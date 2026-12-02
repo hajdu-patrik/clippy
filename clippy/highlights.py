@@ -335,7 +335,7 @@ def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, 
     outside = [c for c in cands if id(c) not in kept]
     finalists = n + FINALISTS_EXTRA
     think = thinks("rerank")
-    if len(pool) > finalists:
+    if len(pool) > finalists and group_compare():
         system = tournament.GROUP_PROMPT.format(title=title.replace('"', "'"), language=language)
         system += LESSONS_RULE + lessons if lessons else ""
         found = tournament.compare(llm, system, [facts(c) for c in pool], [c.start for c in pool],
@@ -443,7 +443,7 @@ def _ask_windows(llm: LLM, system: str, wins: list[list[dict]], cache: PickCache
 
 
 SAME_MOMENT, AGREE_BONUS = 0.5, 5.0
-WINDOW_SPLITS, SPLIT_MIN_WINDOWS = 2, 2
+WINDOW_SPLITS, SPLIT_MIN_WINDOWS = 1, 2
 
 
 def _merge_passes(first: list[Clip], second: list[Clip]) -> list[Clip]:
@@ -949,7 +949,7 @@ def pick_setting(name: str, default: str) -> str:
 
 
 def window_splits() -> int:
-    """How many window splits the picker reads (CLIPPY_PICK_SPLITS, 1 to 3, default 2): each further split shifts the
+    """How many window splits the picker reads (CLIPPY_PICK_SPLITS, 1 to 3, default 1): each further split shifts the
     windows' borders, and the candidates the splits find together count for more."""
     try:
         return max(1, min(3, int(pick_setting("SPLITS", str(WINDOW_SPLITS)))))
@@ -957,9 +957,20 @@ def window_splits() -> int:
         return WINDOW_SPLITS
 
 
+def _on(value: str) -> bool:
+    return value not in ("0", "off", "no", "false")
+
+
 def topic_borders() -> bool:
-    """Whether the picker finds topic borders and keeps clips inside one topic (CLIPPY_PICK_TOPICS=off turns it off)."""
-    return pick_setting("TOPICS", "on") not in ("0", "off", "no", "false")
+    """Whether the picker finds topic borders and keeps clips inside one topic (CLIPPY_PICK_TOPICS=on; off by default:
+    measured on five podcasts it found no more of the creator's own picks and made picking slower)."""
+    return _on(pick_setting("TOPICS", "off"))
+
+
+def group_compare() -> bool:
+    """Whether the candidates meet in the tournament of small groups before the final list (CLIPPY_PICK_COMPARE=on;
+    off by default for the same reason: steadier in one test, but no better picks and about a minute more)."""
+    return _on(pick_setting("COMPARE", "off"))
 
 
 def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: float = 20,
@@ -1079,9 +1090,9 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     one_topic(chosen)
     if llm.backend != "none":
         with report_span(0.9, 1.0):
+            _polish_hooks(llm, chosen, text_language)
             claims.check_claims(llm, chosen, words, title, text_language, language,
                                 lambda text: not screen.rough(text))
-            _polish_hooks(llm, chosen, text_language)
             if text_language == "Hungarian" and chosen:
                 proofread(llm, chosen, text_language)
     log(f"[hook] {len(raw)} candidates -> {len(chosen)} clips selected")

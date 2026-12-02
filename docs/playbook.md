@@ -77,22 +77,26 @@ not list Hungarian among its 23 languages, so it is not used.
 step per video (three clips a call, with reasoning) lists the factual claims of every title, B title, description,
 opening text, B opening text and question, and for each claim has to quote the supporting words of the clip, word for
 word. A claim whose quote is missing or not in the clip is unsupported, and its text is rewritten from the supported
-content only (changed as little as possible, within the same limits, adding no new number), or left out when no usable
-rewrite comes; an unsupported title becomes the video's title. It exists for the failures measured on every model: a
+content only (changed as little as possible, within the same limits, adding no new number). When no usable rewrite
+comes the text stays as it was and the clip is marked *check before posting* (nothing is left out or replaced: the
+model also flags true claims whose quote it copies loosely). It exists for the failures measured on every model: a
 statement turned round, a line given to the wrong person, two events added into one number, an invented record or
 "last time". Questions that state nothing are left alone, and a clip with hardly any speech is not checked.
 
-**Topic borders:** a clip is one complete idea, so it never runs across a change of subject. Clippy has the model mark
+**Topic borders (`CLIPPY_PICK_TOPICS=on`, off by default):** a clip is one complete idea, so it should not run across a
+change of subject. Clippy can have the model mark
 where a new topic starts in the transcript (a minute to eight minutes each, with a short label), and a candidate that
 crosses such a border keeps the side that holds most of it and starts and ends on a whole thought again. The topic's
 label goes into the comparison as context.
 
-**A steadier choice:** the model scores each transcript window once, so a moment that a window border cuts in two may be
+**A steadier choice (`CLIPPY_PICK_COMPARE=on` and `CLIPPY_PICK_SPLITS=2`, off by default):** the model scores each
+transcript window once, so a moment that a window border cuts in two may be
 missed, and one long list of candidates is read with a bias for its first and last entries. Clippy reads the windows
 twice (the second split's borders half a window away; moments both find count for more) and compares the candidates
 in small groups of 3-4, each group twice in opposite orders, and fits one strength per candidate from those answers
 (Bradley-Terry). The risk penalty is applied to that strength, and the best few are then read side by side once to
-drop duplicates and polish the hooks.
+drop duplicates and polish the hooks. Measured on five podcasts (two picks each, against the old picker): the picks were no closer to the creator's own and picking took about 50% longer, so both stay switches. Off, the window scores lead
+into the one side-by-side list as before.
 
 **Clippy:** the rubric above, sentence-aligned cuts, a global re-rank that avoids duplicates and risky picks, and the
 risks shown on the card (*check before posting*).

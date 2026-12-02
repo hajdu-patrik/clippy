@@ -284,10 +284,10 @@ def test_texts_whose_claims_the_speech_does_not_hold_are_rewritten_from_what_it_
     }
     llm = Checker(plan)
     changed = claims.check_claims(llm, [clip], words, "Interjú", "Hungarian", "Hungarian")
-    assert changed == 3 and len(llm.calls) == 1 and llm.calls[0][1] is True
+    assert changed == 2 and len(llm.calls) == 1 and llm.calls[0][1] is True
     assert clip.title == "Hiányzik neki valaki"
     assert clip.description == "Két koncert, mindkettő tele volt."
-    assert clip.hook == ""
+    assert clip.hook == "Az utolsó koncertje volt" and claims.UNPROVEN_RISK in clip.risks
     assert clip.alt_hook == "Két koncert, tele nézőtér" and clip.alt_title == "Aki mellett nincs senki"
     assert clip.question == "Neked mi hiányzik?"
 
@@ -320,8 +320,8 @@ def test_a_rewrite_that_breaks_the_limits_or_adds_a_number_is_not_taken():
         "description": ("c", "", False, "Az első emlékezés volt a barátunkra" + ", szó" * 80),
     }
     claims.check_claims(Checker(plan), [clip], words, "Interjú a zenésszel", "Hungarian")
-    assert clip.title == "Interjú a zenésszel"
-    assert clip.hook == "" and clip.description == ""
+    assert clip.title == "Rossz cím" and clip.hook == "Rossz hook"
+    assert clip.description == "Rossz leírás." and clip.risks == [claims.UNPROVEN_RISK]
     assert clip.question == "Neked mi hiányzik?"
 
 
@@ -354,7 +354,7 @@ def test_the_claim_check_is_one_call_for_up_to_three_clips_and_keeps_rough_words
     clip = talk_clip(title="Cím", hook="Szép hook")
     plan = {"hook": ("c", "x", False, "Rossz szó van benne")}
     claims.check_claims(Checker(plan), [clip], words, "x", "Hungarian", accept=lambda text: "rossz" not in text.lower())
-    assert clip.hook == ""
+    assert clip.hook == "Szép hook" and clip.risks == [claims.UNPROVEN_RISK]
 
 
 class TextsAndClaims:

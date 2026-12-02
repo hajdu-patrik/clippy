@@ -20,11 +20,12 @@ change, what changed rather than how; dates are ISO 8601.
   the letters swapped; the end both runs agree on is taken, else the one both accept, else the clip keeps its end. An
   end on a question moves on to its answer, and a sign-off line (thanks, "follow me", "ennyi volt") is cut off.
 - A claim check for the post texts: every factual claim of a title, description, opening text or question needs a word
-  for word quote from the clip, and unsupported ones are rewritten from the supported content or left out.
+  for word quote from the clip; unsupported ones are rewritten from the supported content, or kept and marked
+  *check before posting* when no usable rewrite comes.
 - The picking rubric (still 100 points) rewards a known person honestly telling something hard, vulnerable or
   surprising, and rules out a sign-off or outro line as an ending.
-- Topic borders: the model splits the transcript into topics (a minute to eight minutes, with a short label), cached per transcript; a candidate clip never runs across a border, it keeps the side that holds most of it and starts and ends on a whole thought again, and the topic's label goes into the comparison. `CLIPPY_PICK_TOPICS=off` turns it off.
-- Steadier picks: the transcript is read in two window splits (the second one's borders half a window away) and a moment both find counts for more (`CLIPPY_PICK_SPLITS`, 1 to 3); the candidates meet in small groups that are each ranked twice in opposite orders and fitted into one strength per candidate (Bradley-Terry), instead of one long list; `clippy eval` counts the topic and group calls as steps of their own.
+- Topic borders: the model splits the transcript into topics (a minute to eight minutes, with a short label), cached per transcript; a candidate clip never runs across a border, it keeps the side that holds most of it and starts and ends on a whole thought again, and the topic's label goes into the comparison; off by default, `CLIPPY_PICK_TOPICS=on`.
+- Steadier picks: on request (`CLIPPY_PICK_SPLITS=2` or 3; one by default, since it doubles the slowest step) the transcript is read in more window splits (their borders half a window apart) and a moment both find counts for more; the candidates meet in small groups that are each ranked twice in opposite orders and fitted into one strength per candidate (Bradley-Terry), instead of one long list (`CLIPPY_PICK_COMPARE=on`, off by default: no better picks in a measurement, and slower); `clippy eval` counts the topic and group calls as steps of their own.
 - Topics can be kept out of the clips: profanity, politics and sensitive topics, with `--avoid` or in the request
   ("no politics", "trágár rész nélkül"). Rough and plain words are checked in the transcript, the rest by the model
   clip by clip, and again when a clip's start or end moves; marked politics has to be proven with words of the clip,
@@ -338,6 +339,11 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- "No rough words" also leaves out the double-s forms of the rough verb ("basszák", "bassza"), which slipped
+  through; the bass ("basszus", "basszista", "basszusgitár") stays.
+- `clippy eval` counts the LLM calls a picking step makes side by side too (the window picks were not counted).
+- The claim check reads the hooks after they are polished, so a polished hook cannot bring back a claim the clip
+  does not make.
 - A clip is not posted twice when the connection is lost or Clippy stops after the platform may already have it
   (YouTube, Instagram, Facebook, TikTok and X): the post is marked as not confirmed, to be checked on the platform,
   and only a failure before the last step is tried again.

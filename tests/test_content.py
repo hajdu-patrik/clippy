@@ -296,3 +296,11 @@ def test_the_option_comes_from_the_command_line_and_survives_storage():
     stored = Options(avoid=("politics",)).to_dict() | {"avoid": ["politics", "weather"]}
     assert Options.from_dict(stored).avoid == ("politics",)
     assert Options.from_dict({}).avoid == ()
+
+
+def test_the_double_s_forms_of_the_rough_verb_are_rough_and_the_bass_is_not():
+    words = [{"word": w, "start": i, "end": i + 0.5} for i, w in enumerate("nem basszák otthon egymást".split())]
+    screen = content.Screen(words, ("profanity",))
+    assert screen.refused(0, 4) == "profanity"
+    assert all(screen.rough(w) for w in ("basszák", "bassza", "basszátok", "kibasszák", "megbasszuk"))
+    assert not any(screen.rough(w) for w in ("basszus", "basszusgitár", "basszista", "basszgitáros", "baszk"))

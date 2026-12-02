@@ -22,7 +22,7 @@ AVOIDABLE = {
 }
 PLAIN = {
     "profanity": re.compile(
-        r"fasz(?!l|agyulladas)|(?:le|meg|ki|el|be|szet|at|fel|ossze|ra)?ba(?:sz(?!k|t(?:er|ion))|zd|zm)|"
+        r"fasz(?!l|agyulladas)|(?:le|meg|ki|el|be|szet|at|fel|ossze|ra)?ba(?:s?sz(?!k|t(?:er|ion)|us|ist|gitar)|zd|zm)|"
         r"pics[aa]|geci|kurv|pina(?:$|k$|ja|t$|ba)|seggfej|buzi|(?:le|be|el|meg|ki|fel|ossze)?szar(?!v|m|k|d|ac|ny|az|ad|it|u(?!l|nk))|any(?:jaba|adba)$|"
         r"(?:mother)?fuck|(?:bull)?shit(?!ak)|bitch|asshole|cunt"),
     "politics": re.compile(
