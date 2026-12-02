@@ -95,7 +95,9 @@ def selection_rules(min_len: int, max_len: int) -> str:
 - STANDALONE (20): a new viewer understands it without the rest of the video; no unresolved "he/that/it".
 - PAYOFF (20): a complete arc (setup -> tension -> payoff, punchline or insight) that ends once the payoff has
   landed: the speaker has said it all and the laugh or reaction to it is over, never on a pause mid-thought.
-- EMOTION (15): strong emotion, humour, conflict, vulnerability or a surprising twist.
+- EMOTION (15): strong emotion, humour, conflict, vulnerability or a surprising twist. Score highest a known person
+  (an artist, a guest, an expert) honestly telling something hard, vulnerable or surprising: a confession, a failure,
+  a loss, a truth they rarely say. These clips travelled furthest on the channels this tool serves.
 - QUOTABLE (10): a line people would share, comment on or stitch.
 - RELEVANCE (10): matters to the people who watch this kind of video; one sharp idea, not a summary.
 
@@ -109,8 +111,9 @@ Rules:
   "ugye", "és"), start or end mid-sentence, need earlier context, or whose payoff falls after the cut.
 - Never pick a moment only because it is loud; the promise of the opening must be paid off inside the clip.
 - The clip ENDS on the punchline, the conclusion or the answer, at the end of a sentence. Never end on a sentence
-  that sets up, lists or asks something that comes after it. A transcript line may be only part of a long sentence:
-  then the clip ends where that sentence ends, not where the line ends."""
+  that sets up, lists or asks something that comes after it, nor on a sign-off or outro line (thanks, "follow me",
+  "that's it", goodbye, "köszönöm", "ennyi volt"). A transcript line may be only part of a long sentence: then the
+  clip ends where that sentence ends, not where the line ends."""
 
 
 TITLE_RULE = """- "title": the post title, max 70 characters: a curiosity-gap headline people must click (honest clickbait: a

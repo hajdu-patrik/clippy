@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import highlights, i18n
+from . import claims, highlights, i18n
 from .boundaries import COMPLETE_PAUSE, NONE, Boundaries
 from .highlights import Clip, find_highlights
 from .llm import think_mode
@@ -23,9 +23,10 @@ RECALL_AT = (1, 3, 5)
 OVERLAP = 0.5
 WORD_SLACK = 0.1
 DEFAULTS = {"clips": 5, "min_len": 20.0, "max_len": 90.0}
-STEPS = ("windows", "rerank", "starts", "ends", "texts", "polish", "proofread", "other")
-STEP_SCHEMAS = {"CLIPS_SCHEMA": "windows", "RERANK_SCHEMA": "rerank", "TEXTS_SCHEMA": "texts",
-                "POLISH_SCHEMA": "polish", "PROOFREAD_SCHEMA": "proofread"}
+STEPS = ("windows", "rerank", "starts", "ends", "texts", "claims", "polish", "proofread", "other")
+STEP_SCHEMAS = {"CLIPS_SCHEMA": "windows", "RERANK_SCHEMA": "rerank", "EDGES_SCHEMA": "starts",
+                "ENDINGS_SCHEMA": "ends", "TEXTS_SCHEMA": "texts", "POLISH_SCHEMA": "polish",
+                "PROOFREAD_SCHEMA": "proofread"}
 SIGNAL_KINDS = ("vc", "v", "c", "")
 RATES = ("recall@1", "recall@3", "recall@5", "recall", "recall_graded", "precision", "start_ok", "end_ok", "mid_cut")
 
@@ -35,10 +36,7 @@ def step_of(system: str, schema) -> str:
     for name, step in STEP_SCHEMAS.items():
         if schema is not None and schema is getattr(highlights, name, None):
             return step
-    if schema is not None and schema is getattr(highlights, "EDGES_SCHEMA", None):
-        starts = getattr(highlights, "STARTS_PROMPT", "").split("\n", 1)[0]
-        return "starts" if starts and system.split("\n", 1)[0] == starts else "ends"
-    return "other"
+    return "claims" if schema is not None and schema is claims.CLAIMS_SCHEMA else "other"
 
 
 class MeteredLLM:

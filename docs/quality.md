@@ -212,7 +212,7 @@ The tests use a tiny synthetic set in `tests/fixtures/eval/`.
 | **start ok** | share of the picks that start where a sentence starts (`boundaries.py`) |
 | **end ok** | share of the picks that end where a thought is complete (a complete sentence or a clear pause) |
 | **mid-cut** | share of the picks with an edge inside a sentence or inside a word |
-| **steps** | LLM calls, seconds and failed calls of the window picks, the re-rank, the start and end checks, the post texts, the hook polish and the proofreading, and the seconds spent without the LLM |
+| **steps** | LLM calls, seconds and failed calls of the window picks, the re-rank, the start and end checks, the post texts, the claim check, the hook polish and the proofreading, and the seconds spent without the LLM |
 
 A pick matches a moment when they share at least half of the shorter of the two (`--overlap` changes it). The
 total row pools every video, so each label and each pick weighs the same. The rates leave out the landing after the

@@ -385,6 +385,7 @@ CATALOG: dict[str, str] = {
     "cli.eval_step_starts": "start check",
     "cli.eval_step_ends": "end check",
     "cli.eval_step_texts": "post texts",
+    "cli.eval_step_claims": "claim check",
     "cli.eval_step_polish": "hook polish",
     "cli.eval_step_proofread": "proofreading",
     "cli.eval_step_other": "other LLM",
