@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import content, i18n, playbook
+from . import claims, content, i18n, playbook
 from .boundaries import Boundaries, end_time, overflow, start_time
 from .llm import LLM, thinks
 from .signals import Signals
@@ -331,23 +331,19 @@ def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, 
     return picked + sorted(rest, key=lambda c: c.score, reverse=True)
 
 
-ENDINGS_PROMPT = """You check where short video clips END. For each clip you get its last sentences and, after
-"NEXT:", what is said right after it in the video ({language}).
-A good ending is where the clip's topic is finished: the punchline, the conclusion, the answer, the end of the
-story or the rant. A bad ending stops while the same topic, story, argument or rant still goes on, on a set-up, a
-list that goes on, a promise or a question that the next sentences answer, or it adds the first sentence of a new
-topic. It is also a bad ending when the speaker only paused and NEXT carries the same sentence or thought on, or
-when NEXT is the quick reaction to the clip's last line (a laugh, a comeback, "no way", the answer to its question):
-that reaction belongs to the moment. A short line in NEXT that sums up, judges or answers what the clip just told
-("So the answer: just ship it.", "Worst idea I ever had.", "And that's why it works.") is its payoff, never a new
-topic: answer "extend" so the clip ends on it. The length does not matter here: never end a topic early to keep a
-clip short. When NEXT says the video ends and the clip's last words are an unfinished sentence (the recording was cut off mid-sentence), that is a bad
-ending too: answer "trim" with "words": how many of the clip's last words belong to that unfinished sentence.
-For each clip answer:
-- "ok": the topic is finished;
-- "extend" with "sentences" 1 to {max_steps}: the next sentence(s) still belong to this topic and finish it;
-- "trim": the clip's last sentence already starts something new that the clip does not need.
-Return ONLY JSON: {{"clips": [{{"id": <id>, "verdict": "ok" | "extend" | "trim", "sentences": 1, "words": 0}}]}}"""
+ENDINGS_PROMPT = """You choose where short video clips END ({language}). For each clip you get the text around its end
+with letters in brackets right after the words where the clip could end, and after "NEXT:" what is said after the
+last of them. The letters carry no order.
+The right end is where the clip's thought is complete: the punchline, the conclusion, the answer, the end of the
+story, rant or argument, with the reaction that belongs to it (a laugh, "no way", the answer to a question the clip
+asked). A bad end stops while the same topic still goes on (a set-up, a list that goes on, a promise or a question
+that the next sentences answer), stops on a host's question, adds the first words of a new topic, or is a sign-off
+(thanks, "follow me", "that's it", goodbye). When several ends are complete, take the one that holds the whole payoff
+and its reaction but nothing of the next topic. The length does not matter here: never end a topic early to keep a
+clip short.
+For each clip answer "best": the letter of the end where the thought is complete (an empty string when none is),
+and "ok": the other letters that would also be a complete end (none when only one is).
+Return ONLY JSON: {{"clips": [{{"id": <id>, "best": "<letter>", "ok": ["<letter>"]}}]}}"""
 
 STARTS_PROMPT = """You check where short video clips START. For each clip you get the sentences said right BEFORE
 it, numbered backwards from the clip ([-1] is the one just before it), then its first sentences after "CLIP:"
@@ -360,7 +356,7 @@ For each clip answer:
 - "extend" with "sentences" 1 to {max_steps}: the topic starts that many sentences earlier ([-1] = 1);
 - "trim" with "sentences" 1 or 2: the clip's first sentence(s) are filler or still the previous topic.
 Return ONLY JSON: {{"clips": [{{"id": <id>, "verdict": "ok" | "extend" | "trim", "sentences": 1}}]}}"""
-MAX_STEPS, CHECK_ROUNDS, HEAD_WORDS, MAX_CUT_WORDS = 4, 2, 40, 15
+MAX_STEPS, CHECK_ROUNDS, HEAD_WORDS = 4, 2, 40
 OVERLAP = 0.15
 
 EDGES_SCHEMA = {
@@ -368,11 +364,20 @@ EDGES_SCHEMA = {
     "properties": {"clips": {"type": "array", "items": {
         "type": "object", "properties": {"id": {"type": "integer"},
                                          "verdict": {"type": "string", "enum": ["ok", "extend", "trim"]},
-                                         "sentences": {"type": "integer"}, "words": {"type": "integer"}},
+                                         "sentences": {"type": "integer"}},
         "required": ["id", "verdict"]}}},
     "required": ["clips"],
 }
+ENDINGS_SCHEMA = {
+    "type": "object",
+    "properties": {"clips": {"type": "array", "items": {
+        "type": "object", "properties": {"id": {"type": "integer"}, "best": {"type": "string"},
+                                         "ok": {"type": "array", "items": {"type": "string"}}},
+        "required": ["id", "best", "ok"]}}},
+    "required": ["clips"],
+}
 TAIL_WORDS, NEXT_WORDS = 45, 40
+LETTERS = "CAB"
 
 
 def _words_text(words: list[dict]) -> str:
@@ -439,13 +444,11 @@ def _fresh(raw: list[Clip], words: list[dict], min_len: float, max_len: float, e
 
 @dataclass(frozen=True)
 class EdgeVerdict:
-    """One clip's answer from an edge check: move the edge ("extend" outward, "trim" inward) by whole sentences, or
-    drop the last `words` of a recording that was cut off mid-sentence."""
+    """One clip's answer from the start check: move the start ("extend" outward, "trim" inward) by whole sentences."""
 
     clip: int
     move: str
     sentences: int = 1
-    words: int = 0
 
 
 def _clip_span(bounds: Boundaries, c: Clip) -> tuple[int, int] | None:
@@ -468,11 +471,11 @@ def _edge_verdicts(llm: LLM, prompt: str, lines: dict[int, str], what: str) -> l
     for item in reply.get("clips", []) if isinstance(reply, dict) else []:
         try:
             k, move = int(item["id"]), str(item["verdict"])
-            sentences, words = int(item.get("sentences") or 1), int(item.get("words") or 0)
+            sentences = int(item.get("sentences") or 1)
         except (KeyError, ValueError, TypeError):
             continue
         if k in lines and move in ("extend", "trim"):
-            verdicts.append(EdgeVerdict(k, move, max(1, min(MAX_STEPS, sentences)), max(0, words)))
+            verdicts.append(EdgeVerdict(k, move, max(1, min(MAX_STEPS, sentences))))
     return verdicts
 
 
@@ -542,43 +545,105 @@ def _check_starts(llm: LLM, clips: list[Clip], words: list[dict], bounds: Bounda
         log(f"[hook] start fixed: {v.move} ({was:.1f} s -> {clip.start:.1f} s)")
 
 
+def _marked(words: list[dict], first: int, marks: dict[int, str], last: int) -> str:
+    """Words `first`..`last` as text with " [X]" after each word that is a candidate end (`marks`: word -> letter)."""
+    return " ".join(w["word"] + (f" [{marks[i]}]" if i in marks else "")
+                    for i, w in enumerate(words[first:last + 1], first))
+
+
+def _asked_ends(llm: LLM, words: list[dict], options: dict[int, list[int]], first: dict[int, int], language: str,
+                swapped: bool) -> dict[int, tuple[int | None, set[int]]]:
+    """One ending-choice call for every clip in `options` (clip index: candidate end words in time order), numbering
+    the letters C, A, B (the order is no hint: a model leans on the first or the "A") or, swapped, the same letters
+    the other way round. Per clip the word picked as the right end (None: none, or an unknown
+    letter) and every word the answer accepts; a broken or missing answer leaves the clip out."""
+    if not options:
+        return {}
+    marks = {k: {j: (LETTERS[:len(found)][::-1] if swapped else LETTERS)[n] for n, j in enumerate(found)}
+             for k, found in options.items()}
+    lines = {k: (f"id={k}\n{_marked(words, first[k], marks[k], found[-1])}\nNEXT: "
+                 f"{_words_text(words[found[-1] + 1:found[-1] + 1 + NEXT_WORDS]) or '(the video ends)'}")
+             for k, found in options.items()}
+    try:
+        reply = llm.chat_json(ENDINGS_PROMPT.format(language=language), "\n\n".join(lines.values()), think=False,
+                              schema=ENDINGS_SCHEMA)
+    except Exception as exc:
+        log(f"[hook] ending check skipped: {exc}")
+        return {}
+    asked = {}
+    for item in reply.get("clips", []) if isinstance(reply, dict) else []:
+        try:
+            k, best = int(item["id"]), str(item["best"]).strip().upper()[:1]
+            accepted = {str(n).strip().upper()[:1] for n in item.get("ok") or ()} | {best}
+        except (KeyError, ValueError, TypeError):
+            continue
+        if k in lines:
+            word = {n: j for j, n in marks[k].items()}
+            asked[k] = (word.get(best), {word[n] for n in accepted if n in word})
+    return asked
+
+
+def _turn_ends(sents: list[dict]) -> list[float]:
+    """The times where one speaker's sentence is followed by another voice."""
+    return [a["end"] for a, b in zip(sents, sents[1:])
+            if a.get("speaker") and b.get("speaker") and a["speaker"] != b["speaker"]]
+
+
 def _check_endings(llm: LLM, clips: list[Clip], words: list[dict], bounds: Boundaries, min_len: float,
                    max_len: float, language: str, neighbours: list[Clip] | None = None,
-                   floors: dict[int, float] | None = None) -> list[Clip]:
-    """The picker's last word on each ending: an end moves by whole sentences (to another complete boundary within
-    the length limit) until the clip's topic is finished, never into the middle of one. `floors` (by id of the clip)
-    are ends an earlier round already found part of the moment: a later round may go on from there, never back.
-    Returns the clips whose end moved later, which may still need more."""
-    spans = {k: span for k, c in enumerate(clips) if (span := _clip_span(bounds, c))}
-    lines = {k: f"id={k}\n{_words_text(words[max(i0, i1 - TAIL_WORDS + 1):i1 + 1])}\nNEXT: "
-                f"{_words_text(words[i1 + 1:i1 + 1 + NEXT_WORDS]) or '(the video ends)'}"
-             for k, (i0, i1) in spans.items()}
-    extended: list[Clip] = []
-    prompt = ENDINGS_PROMPT.format(language=language, max_steps=MAX_STEPS)
-    for v in _edge_verdicts(llm, prompt, lines, "ending"):
-        clip, (i0, i1) = clips[v.clip], spans[v.clip]
-        ends = bounds.complete_ends(i0, max_len + overflow(max_len))
-        if v.move == "extend":
-            later = [j for j in ends if j > i1]
-            target = later[min(v.sentences, len(later)) - 1] if later else None
-        elif i1 == len(words) - 1 and 0 < v.words:
-            cut_off = v.words <= MAX_CUT_WORDS and not ends_sentence(words[i1]["word"])
-            target = i1 - v.words if cut_off else None
-        else:
-            earlier = [j for j in ends if j < i1 and bounds.duration(i0, j) >= min_len]
-            target = earlier[-1] if earlier else None
-        if target is None or bounds.duration(i0, target) < 0.6 * min_len:
+                   floors: dict[int, float] | None = None, turns: list[float] = ()) -> list[Clip]:
+    """The picker's last word on each ending, a choice and not a yes or no: up to three complete ends (the present
+    one, the next sentence end, the end of the speaker's turn or the next long pause, the one before) are put to
+    the model twice with the numbers swapped. Both runs choosing the same end moves it there; when they differ, the
+    end both accept stays or is taken (never a question), else the clip keeps its end. An end on a question gives
+    way to the next candidate that is not one: its answer follows. A sign-off line at the end goes first, without
+    the model. `floors` (by id of the clip) are ends an earlier round already found part of the moment: a later round
+    may go on from there, never back. Returns the clips whose end moved later, which may still need more."""
+    spans, options = {}, {}
+    for k, c in enumerate(clips):
+        if not (span := _clip_span(bounds, c)):
             continue
-        if v.move != "extend" and end_time(words, target) < (floors or {}).get(id(clip), 0.0) - 0.01:
+        i0, i1 = span
+        trimmed = bounds.without_sign_off(i0, i1, 0.6 * min_len)
+        if trimmed != i1 and end_time(words, trimmed) >= (floors or {}).get(id(c), 0.0) - 0.01:
+            was = c.end
+            _place(c, words, i0, trimmed)
+            log(f"[hook] end fixed: sign-off cut ({was:.1f} s -> {c.end:.1f} s)")
+            i1 = trimmed
+        spans[k] = (i0, i1)
+        found = bounds.end_candidates(i0, i1, min_len, max_len, turns)
+        if len(found) > 1:
+            options[k] = found
+    first = {k: max(spans[k][0], found[0] - TAIL_WORDS // 2) for k, found in options.items()}
+    runs = [_asked_ends(llm, words, options, first, language, swapped) for swapped in (False, True)]
+    extended: list[Clip] = []
+    for k in options:
+        if k not in runs[0] or k not in runs[1]:
+            continue
+        (best_a, ok_a), (best_b, ok_b) = runs[0][k], runs[1][k]
+        i0, i1 = spans[k]
+        shared = {j for j in ok_a & ok_b if not bounds.asks(j)}
+        if best_a is not None and best_a == best_b:
+            target = best_a
+        elif shared:
+            target = i1 if i1 in shared else min(shared, key=lambda j: abs(j - i1))
+        else:
+            target = i1
+        if bounds.asks(target):
+            target = next((j for j in options[k] if j > target and not bounds.asks(j)), target)
+        clip = clips[k]
+        if target == i1 or bounds.duration(i0, target) < 0.6 * min_len:
+            continue
+        if target < i1 and end_time(words, target) < (floors or {}).get(id(clip), 0.0) - 0.01:
             log(f"[hook] end kept: an earlier check found the moment goes on to {clip.end:.1f} s")
             continue
-        if v.move == "extend" and _collides(Clip(clip.start, end_time(words, target), clip.score), clip, neighbours or clips):
+        if target > i1 and _collides(Clip(clip.start, end_time(words, target), clip.score), clip, neighbours or clips):
             log(f"[hook] end kept: extending would run into another clip ({clip.end:.1f} s)")
             continue
         was = clip.end
         _place(clip, words, i0, target)
-        log(f"[hook] end fixed: {v.move} ({was:.1f} s -> {clip.end:.1f} s)")
-        if v.move == "extend":
+        log(f"[hook] end chosen: {'later' if target > i1 else 'earlier'} ({was:.1f} s -> {clip.end:.1f} s)")
+        if target > i1:
             extended.append(clip)
     return extended
 
@@ -630,9 +695,10 @@ TEXTS_SCHEMA = {
 
 
 def write_texts(llm: LLM, clips: list[Clip], words: list[dict], title: str, text_language: str,
-                signals: Signals | None = None) -> int:
+                signals: Signals | None = None, check: bool = True) -> int:
     """New title and description for clips that already exist (made before these texts, or to try other ones), or
-    for moments picked by their reactions. Returns how many clips got new texts."""
+    for moments picked by their reactions, checked against what the clips say (`check`; the picker checks every
+    clip's texts once at the end instead). Returns how many clips got new texts."""
     def about(c: Clip) -> str:
         found = signals.describe(c.start, c.end) if signals else ""
         return (_clip_text(c, words) or "(no speech)") + (f"\nREACTIONS: {found}" if found else "")
@@ -658,6 +724,8 @@ def write_texts(llm: LLM, clips: list[Clip], words: list[dict], title: str, text
             c.alt_title = post_clean(str(item.get("alt_title") or c.alt_title))[:100]
             changed += 1
     one_topic(clips)
+    if check and changed:
+        claims.check_claims(llm, clips, words, title, text_language)
     if text_language == "Hungarian" and changed:
         proofread(llm, clips, text_language)
     return changed
@@ -887,16 +955,17 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     spoken = [c for c in chosen if _speaks(c, words)]
     if llm.backend != "none" and spoken:
         _check_starts(llm, spoken, words, bounds, min_len, max_len, language, chosen)
-        again, floors = spoken, {}
+        again, floors, turns = spoken, {}, _turn_ends(sents)
         for _ in range(CHECK_ROUNDS):
-            again = _check_endings(llm, again, words, bounds, min_len, max_len, language, chosen, floors) if again else []
+            again = _check_endings(llm, again, words, bounds, min_len, max_len, language, chosen, floors,
+                                   turns) if again else []
             floors |= {id(c): c.end for c in again}
         _undo_unwanted(screen, llm, spoken, checked, language)
     chosen = join_touching(chosen, max_len, last)
     untitled = [c for c in chosen if not c.description]
     if llm.backend != "none" and untitled:
         try:
-            write_texts(llm, untitled, words, title, text_language, signals)
+            write_texts(llm, untitled, words, title, text_language, signals, check=False)
         except ClippyError as exc:
             log(f"[hook] texts of the reaction clips skipped: {exc}")
     for c in untitled:
@@ -913,6 +982,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     one_topic(chosen)
     if llm.backend != "none":
         with report_span(0.9, 1.0):
+            claims.check_claims(llm, chosen, words, title, text_language, language,
+                                lambda text: not screen.rough(text))
             _polish_hooks(llm, chosen, text_language)
             if text_language == "Hungarian" and chosen:
                 proofread(llm, chosen, text_language)

@@ -4,7 +4,9 @@ it just asked, what a colon announces). Streams and music often come without pun
 too, a little lower, unless it is a pause inside a sentence: the word before it cannot end one ("the", "and", "a")
 or, in a cased transcript, the words after it go on in lower case. Nothing here guesses with an LLM; the clip
 picker's payoff check only moves between these. After the last word the moment may still sound (laughter, a shout,
-the reaction to a punchline): `landing` keeps the clip open until it has died down."""
+the reaction to a punchline): `landing` keeps the clip open until it has died down. A sign-off line (thanks, "follow
+me", "that's it", goodbye) is never where a clip ends, and the candidate ends for the picker's ending choice come
+from here too."""
 
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from typing import Sequence
 import numpy as np
 
 from .playbook import CONNECTORS
-from .text import ends_sentence
+from .text import ends_sentence, fold
 
 PAUSE = 0.7
 HELD_PAUSE = 2.0
@@ -41,6 +43,26 @@ END_OVERFLOW = 12.0
 OVERFLOW_SHARE, MIN_OVERFLOW = 0.25, 3.0
 SNAP_REACH = 6.0
 STRETCHED = 0.8
+LONG_PAUSE = 1.0
+SIGN_OFF_WORDS = 12
+SIGN_OFFS = re.compile("|".join((
+    r"(?:(?:ok|okay|so|well|and|right) )*thank(?: you|s)(?: (?:so|very))?(?: much)?"
+    r"(?: (?:everyone|everybody|guys|all|again|for (?:watching|listening|having me|coming|joining us|your time|tuning in)))*",
+    r"(?:(?:ok|okay|so|well|and|right) )*that(?: is| s|s) (?:it|all)(?: for (?:today|now|this one|this video|this episode))?",
+    r"(?:see|catch) you (?:all )?(?:next time|in the next (?:one|video|episode)|soon|later|tomorrow)",
+    r"(?:please )?(?:like and subscribe|like and follow|subscribe|follow (?:me|us|the channel|for more)(?: \w+){0,4})",
+    r"don t forget to (?:like|subscribe|follow)(?: \w+){0,6}",
+    r"(?:bye|goodbye|take care|see you|until next time|stay tuned|cheers)(?: (?:bye|everyone|guys|all))*",
+    r"(?:(?:szoval|hat|na|akkor) )*(?:nagyon )?(?:koszonom|koszi|koszonjuk)"
+    r"(?: (?:szepen|nagyon|mindenkinek|hogy (?:megneztetek|megnezted|itt voltatok|itt voltal|meghallgattatok|velem voltatok|"
+    r"velunk voltatok|meghivtatok)|a figyelmet|a meghivast|a beszelgetest))*",
+    r"(?:(?:szoval|hat|na|akkor) )*ennyi (?:volt|lett volna|mara)(?: (?:a|ez a) (?:mai )?(?:video|adas|resz|beszelgetes))?",
+    r"(?:szia|szevasz|sziasztok|szervusztok|viszlat|viszontlatasra|pa|csao)(?: (?:mindenkinek|sziasztok|szia|pa|csao))*",
+    r"(?:legkozelebb )?(?:talalkozunk|latjuk egymast|folytatjuk)(?: (?:legkozelebb|jovo heten|hamarosan|holnap))?",
+    r"(?:kovess|kovessetek|iratkozz fel|iratkozzatok fel|nyomj egy lajkot|nyomjatok egy lajkot)(?: (?:engem|minket|ha tetszett))*",
+    r"ha tetszett(?: \w+){0,8}",
+    r"(?:jo ejszakat|szep napot|jo szorakozast|vigyazzatok magatokra|vigyazz magadra)(?: \w+){0,3}",
+)))
 
 COMPLETE_SENTENCE, COMPLETE_PAUSE, OPEN_SENTENCE, OPEN_PAUSE, NONE = 3, 2, 1, 0, -1
 _CLOSERS = "\"”»)'"
@@ -72,6 +94,12 @@ def end_time(words: Sequence[dict], i: int) -> float:
 
 def _plain(word: str) -> str:
     return re.sub(r"[^\wáéíóöőúüű]", "", word.lower())
+
+
+def is_sign_off(sentence: str) -> bool:
+    """Whether a whole sentence is a farewell, a thank-you or a "follow me" line, in English or Hungarian."""
+    plain = " ".join(re.sub(r"[^a-z0-9]+", " ", fold(sentence)).split())
+    return 0 < len(plain.split()) <= SIGN_OFF_WORDS and SIGN_OFFS.fullmatch(plain) is not None
 
 
 def _cased(words: Sequence[dict]) -> bool:
@@ -236,6 +264,50 @@ class Boundaries:
             return min(loose, key=lambda j: (-self.level[j], abs(self.words[j]["end"] - t)))
         tail = [j for j in span if self.duration(i0, j) >= 0.6 * min_len]
         return max(tail, key=self._gap_after) if tail else None
+
+    def asks(self, j: int) -> bool:
+        """Whether word j ends a question."""
+        return self.words[j]["word"].rstrip(_CLOSERS).endswith("?")
+
+    def sentence_start(self, j: int) -> int:
+        """The first word of the sentence that ends at word j."""
+        k = bisect_right(self.open_at, j) - 1
+        return self.open_at[k] if k >= 0 else 0
+
+    def signs_off(self, j: int) -> bool:
+        """Whether the sentence ending at word j is a farewell or a "follow me" line."""
+        first = self.sentence_start(j)
+        return j - first < SIGN_OFF_WORDS and is_sign_off(" ".join(w["word"] for w in self.words[first:j + 1]))
+
+    def without_sign_off(self, i0: int, i1: int, min_dur: float) -> int:
+        """The end of a clip (word i1) moved back over the sign-off sentences it ends on, as long as `min_dur` of
+        the clip is left."""
+        while i1 > i0 and self.level[i1] >= OPEN_SENTENCE and self.signs_off(i1):
+            first = self.sentence_start(i1)
+            if first <= i0 or self.duration(i0, first - 1) < min_dur:
+                break
+            i1 = first - 1
+        return i1
+
+    def end_candidates(self, i0: int, i1: int, min_len: float, max_len: float, turns: Sequence[float] = (),
+                       limit: int = 3) -> list[int]:
+        """Up to `limit` words where the clip from word i0 could end, in time order: its present end (word i1), the
+        next complete end after it, the end of the speaker's turn or the next long pause after it, and the last
+        complete end before it (first when the clip ends on a question or in somebody else's turn). Complete
+        ends only, within the length limits, never a sign-off. `turns` are the times where a speaker's sentence is
+        followed by another voice."""
+        ends = [j for j in self.complete_ends(i0, max_len + overflow(max_len)) if not self.signs_off(j)]
+        later = [j for j in ends if j > i1]
+        turn_ends = {self.index_at_end(t) for t in turns}
+        structural = next((j for j in later[1:] if j in turn_ends or (
+            j + 1 < len(self.words) and self._gap_after(j) >= LONG_PAUSE)), None)
+        before = [j for j in ends if j < i1 and self.duration(i0, j) >= min_len]
+        back = before[-1] if before else None
+        tail = self.asks(i1) or any(
+            i1 - 15 <= j < i1 for j in turn_ends if j is not None and j >= i0)
+        nxt = later[0] if later else None
+        wanted = [i1, nxt, back, structural] if tail else [i1, nxt, structural, back]
+        return sorted(list(dict.fromkeys(j for j in wanted if j is not None))[:limit])
 
     def complete_ends(self, i0: int, max_dur: float) -> list[int]:
         """Every complete end after word i0 up to a duration, in order (for moving an end by whole sentences)."""

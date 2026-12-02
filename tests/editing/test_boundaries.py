@@ -1,7 +1,7 @@
 import dataclasses
 
 from clippy.boundaries import COMPLETE_SENTENCE, END_OVERFLOW, OPEN_SENTENCE, Boundaries, end_time
-from clippy.highlights import Clip, _check_endings, _check_starts, _snap
+from clippy.highlights import Clip, _check_starts, _snap
 
 
 def speech(text: str, start: float = 0.0, step: float = 0.5, pause_after: dict | None = None) -> list[dict]:
@@ -87,20 +87,6 @@ class Reply:
         return self.reply
 
 
-def test_the_payoff_check_moves_endings_only_by_whole_sentences():
-    words = speech(GTA)
-    bounds = Boundaries(words)
-    clips = [_snap(Clip(0.0, 6.0, 50), words, 2, 30, bounds), _snap(Clip(14.0, 22.0, 50), words, 2, 30, bounds)]
-    first, second = clips[0].end, clips[1].end
-    _check_endings(Reply({"clips": [{"id": 0, "verdict": "extend", "sentences": 1},
-                                    {"id": 1, "verdict": "trim"}]}), clips, words, bounds, 2, 30, "English")
-    assert clips[0].end > first and ending(clips[0], words)[0].endswith(".")
-    assert clips[1].end < second and ending(clips[1], words)[0].endswith(".")
-    before = [(c.start, c.end) for c in clips]
-    for garbage in ({"clips": [{"id": 7, "verdict": "extend"}, {"id": "x"}, {"verdict": "trim"}]}, "nonsense",
-                    RuntimeError("model gone")):
-        _check_endings(Reply(garbage), clips, words, bounds, 2, 30, "English")
-    assert [(c.start, c.end) for c in clips] == before
 
 
 class WindowLLM:
@@ -160,15 +146,6 @@ def test_texts_for_existing_clips_take_only_valid_answers():
         "old", "Senki nem számított erre", "A vihar mindent átír.")
 
 
-def test_an_ending_never_grows_into_another_picked_clip():
-    words = speech(GTA)
-    bounds = Boundaries(words)
-    first = _snap(Clip(0.0, 6.0, 50), words, 2, 30, bounds)
-    neighbour = Clip(first.end + 0.5, first.end + 20.0, 50)
-    before = first.end
-    _check_endings(Reply({"clips": [{"id": 0, "verdict": "extend", "sentences": 2}]}), [first, neighbour], words,
-                   bounds, 2, 30, "English")
-    assert first.end == before
 
 
 RANT = ("this is a joke you guys are all going into five man groups getting to level sixty in one week and you farm "
@@ -202,25 +179,8 @@ def test_a_clip_that_drops_into_a_story_moves_its_start_to_where_the_story_begin
     assert clip.start == start
 
 
-def test_an_ending_runs_on_while_the_topic_goes_on():
-    words = speech(GTA)
-    bounds = Boundaries(words)
-    clip = _snap(Clip(0.0, 6.0, 50), words, 2, 60, bounds)
-    before = clip.end
-    moved = _check_endings(Reply({"clips": [{"id": 0, "verdict": "extend", "sentences": 4}]}), [clip], words,
-                           bounds, 2, 60, "English")
-    assert moved == [clip] and clip.end > before
-    sentences = sum(1 for w in words if before < w["end"] <= clip.end and w["word"].endswith("."))
-    assert sentences >= 3
 
 
-def test_a_recording_cut_off_mid_sentence_loses_the_unfinished_words():
-    words = speech("it just makes me sick i am not gonna lie makes me", step=0.4)
-    bounds = Boundaries(words)
-    clip = Clip(0.0, words[-1]["end"] + 0.4, 50)
-    _check_endings(Reply({"clips": [{"id": 0, "verdict": "trim", "words": 2}]}), [clip], words, bounds, 2, 60,
-                   "English")
-    assert ending(clip, words) == ("not gonna lie", "makes")
 
 
 def test_the_end_gets_its_air_when_the_next_word_swallowed_a_silence():
@@ -230,13 +190,6 @@ def test_the_end_gets_its_air_when_the_next_word_swallowed_a_silence():
     assert end_time(words, 0) == 10.3
 
 
-def test_a_recording_that_ends_on_a_finished_sentence_keeps_it():
-    words = speech("you have got to be kidding me. it is going to start me from all the way back.", step=0.4)
-    bounds = Boundaries(words)
-    clip = Clip(0.0, words[-1]["end"] + 0.4, 50)
-    _check_endings(Reply({"clips": [{"id": 0, "verdict": "trim", "words": 3}]}), [clip], words, bounds, 2, 60,
-                   "English")
-    assert ending(clip, words) == ("the way back.", "")
 
 
 def test_a_pause_inside_a_sentence_is_no_place_to_end_or_start():
@@ -280,18 +233,6 @@ def test_a_clip_stays_open_until_the_laugh_has_died_down():
     assert landing(np.concatenate([talk, laugh]), hop, speech_s, room=0.3) == 0.3
 
 
-def test_a_second_check_never_takes_back_what_the_first_found_part_of_the_moment():
-    words = speech(GTA)
-    bounds = Boundaries(words)
-    clip = _snap(Clip(0.0, 6.0, 50), words, 2, 60, bounds)
-    floors = {}
-    moved = _check_endings(Reply({"clips": [{"id": 0, "verdict": "extend", "sentences": 1}]}), [clip], words,
-                           bounds, 2, 60, "English", floors=floors)
-    floors |= {id(c): c.end for c in moved}
-    extended = clip.end
-    _check_endings(Reply({"clips": [{"id": 0, "verdict": "trim", "sentences": 1}]}), moved, words, bounds, 2, 60,
-                   "English", floors=floors)
-    assert clip.end == extended
 
 
 def test_an_abbreviation_or_an_initial_is_no_sentence_end():

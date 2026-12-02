@@ -36,7 +36,9 @@ opening text with the hook's type, keeps it to 7 words, and writes a **B opening
 ## Picking the moment
 
 Score 0-100: hook 25, standalone 20 (no unresolved "he / that / it"), payoff 20 (setup → tension → payoff, ends right
-after it), emotion 15, quotable 10, relevance 10. Risks lower the score: needs context (−10), could be misquoted
+after it), emotion 15, quotable 10, relevance 10. Emotion scores highest for a known person (an artist, a guest) honestly
+telling something hard, vulnerable or surprising: on the owner's own channels such interview clips had a median of 3507
+TikTok views against 740 for the account's other posts (one account, so a hint and not a law). Risks lower the score: needs context (−10), could be misquoted
 (−20), claims about a real person or company (−30), spoiler (−10), copyrighted music in the background (−10).
 
 **Length:** the shortest cut that delivers one complete idea. Test 20-45 s; a story may run 60-90 s. One study of
@@ -59,6 +61,26 @@ questions than anybody else's; when nobody stands out, only the length counts.
 **Opening teasers:** podcasts often open with moments cut together from later on. In a video of at least ten
 minutes, words of the first three minutes that come back word for word at least two minutes later mark such a teaser, and it never becomes a clip: the moment
 is found where it is whole, so no clip starts before the teaser's end.
+
+**Where a clip ends:** a clip ends on a complete thought, never on a sign-off line (thanks, "follow me", "that's it",
+goodbye; in Hungarian "köszönöm", "ennyi volt", "sziasztok", "kövess"). Sign-offs at the end are cut off without the
+model (`clippy/boundaries.py`). For every ending the model then chooses, it does not answer yes or no: up to three
+complete ends are numbered with letters (the present end, the next sentence end, the end of the speaker's turn or the
+next long pause, the one before) and the model picks the one where the thought or payoff is complete. It is asked twice
+with the letters the other way round, because small models lean on the first or the "A". Both runs choosing the same end
+moves it there; when they differ the end both accept stays or is taken (never a question), else the clip keeps its end.
+An end on a question gives way to the next end that is not one: the answer follows. Pause length comes free from the
+word timings; a pitch-fall feature was not added (no labelled endings to show it helps). Pipecat's Smart Turn model does
+not list Hungarian among its 23 languages, so it is not used.
+
+**Post texts must not claim more than the clip says** (`clippy/claims.py`). After the texts are written, one batched
+step per video (three clips a call, with reasoning) lists the factual claims of every title, B title, description,
+opening text, B opening text and question, and for each claim has to quote the supporting words of the clip, word for
+word. A claim whose quote is missing or not in the clip is unsupported, and its text is rewritten from the supported
+content only (changed as little as possible, within the same limits, adding no new number), or left out when no usable
+rewrite comes; an unsupported title becomes the video's title. It exists for the failures measured on every model: a
+statement turned round, a line given to the wrong person, two events added into one number, an invented record or
+"last time". Questions that state nothing are left alone, and a clip with hardly any speech is not checked.
 
 **Clippy:** the rubric above, sentence-aligned cuts, a global re-rank that avoids duplicates and risky picks, and the
 risks shown on the card (*check before posting*).

@@ -6,6 +6,14 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Better endings: for each clip the model chooses between up to three complete ends (the present one, the next sentence
+  end, the end of the speaker's turn or the next long pause, the one before) instead of answering yes or no, twice with
+  the letters swapped; the end both runs agree on is taken, else the one both accept, else the clip keeps its end. An
+  end on a question moves on to its answer, and a sign-off line (thanks, "follow me", "ennyi volt") is cut off.
+- A claim check for the post texts: every factual claim of a title, description, opening text or question needs a word
+  for word quote from the clip, and unsupported ones are rewritten from the supported content or left out.
+- The picking rubric (still 100 points) rewards a known person honestly telling something hard, vulnerable or
+  surprising, and rules out a sign-off or outro line as an ending.
 - Topics can be kept out of the clips: profanity, politics and sensitive topics, with `--avoid` or in the request
   ("no politics", "trágár rész nélkül"). Rough and plain words are checked in the transcript, the rest by the model
   clip by clip, and again when a clip's start or end moves; marked politics has to be proven with words of the clip,
