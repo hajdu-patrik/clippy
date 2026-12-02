@@ -8,6 +8,7 @@ import pytest
 from clippy import llm
 from clippy.concurrency import GPU, GuardedLLM
 from clippy.highlights import RERANK_SCHEMA, PickCache, find_highlights
+from clippy.tournament import GROUP_PROMPT, GROUP_SCHEMA
 from clippy.tools import log_sink
 
 LESSON = "- hook type 'question': 2.0x the usual views (6 clips)"
@@ -41,6 +42,9 @@ class Picker:
                                    "risks": [], "reason": "r"}]}
             if schema is RERANK_SCHEMA:
                 return {"clips": [{"id": 1, "score": 90, "hook": "h", "title": "t"}]}
+            if schema is GROUP_SCHEMA:
+                labels = re.findall(r"^([A-F])\)$", user, re.M)
+                return {"ranking": labels}
             return {}
         finally:
             if window:
@@ -51,7 +55,11 @@ class Picker:
         return [c for c in self.calls if c[1].startswith("TRANSCRIPT:")]
 
     def reranks(self):
-        return [c for c in self.calls if c[0].startswith("You are the head editor")]
+        return [c for c in self.calls if c[0].startswith("You are the head editor")
+                and not c[0].startswith(GROUP_PROMPT[:80])]
+
+    def groups(self):
+        return [c for c in self.calls if c[0].startswith(GROUP_PROMPT[:80])]
 
 
 def transcript(seconds=200):
@@ -98,7 +106,7 @@ def test_windows_are_asked_side_by_side_under_one_hold_of_the_gpu(monkeypatch, g
     windows = picker.windows()
     assert len(windows) >= 5 and picker.peak == 2 and clips
     assert all(think for _, _, think in windows) and not any(think for _, _, think in picker.reranks())
-    assert len(gpu_holds) == 1 + len(picker.calls) - len(windows)
+    assert len(gpu_holds) == 2 + 1 + len(picker.calls) - len(windows) - len(picker.groups())
     assert reports == sorted(reports) and reports[-1] == 1.0
     assert any(abs(r - 0.8) < 1e-9 for r in reports)
 
@@ -129,7 +137,7 @@ def test_a_new_lesson_keeps_the_cached_window_answers_and_reaches_the_rerank(tmp
     learned = Picker()
     pick(GuardedLLM(learned), cache=cache, lessons=LESSON)
     assert not learned.windows() and LESSON in learned.reranks()[0][0]
-    assert len(gpu_holds) == len(learned.calls)
+    assert len(gpu_holds) == len(learned.calls) - len(learned.groups()) + 1
     wished = Picker()
     pick(wished, cache=cache, lessons=LESSON, instructions="only the funny parts")
     assert wished.windows() and all(LESSON not in system for system, _, _ in wished.windows())

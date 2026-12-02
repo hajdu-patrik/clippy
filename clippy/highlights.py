@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import claims, content, i18n, playbook
+from . import claims, content, i18n, playbook, tournament
+from .asking import ask_cached
 from .boundaries import Boundaries, end_time, overflow, start_time
 from .llm import LLM, thinks
 from .signals import Signals
 from .text import ends_sentence, post_clean
-from .tools import ClippyError, SharedProgress, fmt_ts, log, report, report_span, write_json
+from .topics import Topics, find_topics
+from .tools import ClippyError, fmt_ts, log, report_span, write_json
 
 LANG_NAMES = i18n.LANGUAGES
 
@@ -188,16 +189,19 @@ def _mostly(who: str, c: Clip, sents: list[dict]) -> bool:
     return bool(who) and total > 0 and sum(t for speaker, t in spoken if speaker == who) >= HOST_SHARE * total
 
 
-def _windows(items: list[dict], window_sec: float, overlap_sec: float, cuts: list[float] = ()) -> list[list[dict]]:
+def _windows(items: list[dict], window_sec: float, overlap_sec: float, cuts: list[float] = (),
+             shift: float = 0.0) -> list[list[dict]]:
     """Overlapping windows of the transcript; a chapter start (`cuts`) in a window's second half ends it there, and the
-    next window starts with that chapter, so a topic is read whole."""
+    next window starts with that chapter, so a topic is read whole. `shift` (0-1) shortens the first window by that
+    share, so every border after it falls that much of a window earlier than in the unshifted split."""
     if not items:
         return []
     total = items[-1]["end"]
     out, start = [], items[0]["start"]
+    length = window_sec * (1.0 - shift)
     while start < total:
-        end = start + window_sec
-        cut = max((t for t in cuts if start + window_sec / 2 < t < end), default=None)
+        end = start + length
+        cut = max((t for t in cuts if start + length / 2 < t < end), default=None)
         end = cut or end
         win = [s for s in items if s["start"] >= start - 0.01 and s["start"] < end]
         if win:
@@ -205,6 +209,7 @@ def _windows(items: list[dict], window_sec: float, overlap_sec: float, cuts: lis
         if end >= total:
             break
         start = end if cut else end - overlap_sec
+        length = window_sec
     return out
 
 
@@ -290,32 +295,69 @@ def _clip_text(c: Clip, words: list[dict], limit: int = 700) -> str:
     return text[:limit] + ("…" if len(text) > limit else "")
 
 
+FINALISTS_EXTRA = 2
+
+
+def _pool(cands: list[Clip], size: int, topics: Topics | None) -> list[Clip]:
+    """The candidates that meet in the tournament: the best of each topic first, then the second best of each, and so
+    on (the window scores of a long video crowd near the top, and one subject would fill the pool); by score alone
+    without topics."""
+    ranked = sorted(cands, key=lambda c: c.score, reverse=True)
+    seen: dict[float, int] = {}
+    place = {}
+    for c in ranked:
+        topic = topics.main(c.start, c.end) if topics else None
+        key = topic.start if topic else 0.0
+        place[id(c)] = seen[key] = seen.get(key, -1) + 1
+    return sorted(ranked, key=lambda c: place[id(c)])[:size]
+
+
 def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, language: str,
-            text_language: str, signals: Signals | None = None, lessons: str = "") -> list[Clip]:
+            text_language: str, signals: Signals | None = None, lessons: str = "", topics: Topics | None = None,
+            cache: PickCache | None = None) -> list[Clip]:
+    """The best `n` of the candidates, first. Many candidates meet in a tournament of small groups (see
+    tournament), each ranked twice in opposite orders, and the risk penalty lowers the strength it ends with; the
+    best few are then read side by side once, which drops a moment that tells what an earlier pick told and may
+    improve the hooks and titles. When the groups cannot be ranked the candidates keep their window scores."""
     def reactions(c: Clip) -> str:
         found = signals.describe(c.start, c.end) if signals else ""
         return f" | reactions: {found}" if found else ""
 
-    lines = [
-        f"id={i} | {c.duration:.0f}s | first score {c.score:.0f} | hook{f' ({c.hook_type})' if c.hook_type else ''}: "
-        f"{c.hook}"
-        f"{' | risks: ' + ', '.join(c.risks) if c.risks else ''}{reactions(c)}\n"
-        f"{_clip_text(c, words) or '(no speech)'}"
-        for i, c in enumerate(cands)
-    ]
+    def facts(c: Clip) -> str:
+        label = topics.label_of(c.start, c.end) if topics else ""
+        return (f"{c.duration:.0f}s | hook{f' ({c.hook_type})' if c.hook_type else ''}: {c.hook}"
+                f"{' | topic: ' + label if label else ''}"
+                f"{' | risks: ' + ', '.join(c.risks) if c.risks else ''}{reactions(c)}\n"
+                f"{_clip_text(c, words) or '(no speech)'}")
+
+    pool = _pool(cands, max(tournament.MIN_POOL, tournament.POOL_PER_CLIP * n), topics)
+    kept = {id(c) for c in pool}
+    outside = [c for c in cands if id(c) not in kept]
+    finalists = n + FINALISTS_EXTRA
+    think = thinks("rerank")
+    if len(pool) > finalists:
+        system = tournament.GROUP_PROMPT.format(title=title.replace('"', "'"), language=language)
+        system += LESSONS_RULE + lessons if lessons else ""
+        found = tournament.compare(llm, system, [facts(c) for c in pool], [c.start for c in pool],
+                                   [c.score / 100 for c in pool], cache, thinks("compare"))
+        if found:
+            for c, strength in zip(pool, found):
+                c.score = playbook.adjusted_score(strength, c.risks)
+            pool.sort(key=lambda c: c.score, reverse=True)
+    ordered = pool + outside
+    shortlist = pool[:finalists]
+    lines = [f"id={i} | score so far {c.score:.0f} | {facts(c)}" for i, c in enumerate(shortlist)]
     try:
-        prompt = RERANK_PROMPT.format(title=title, language=language, text_language=text_language, n=n,
-                                      max_words=playbook.HOOK_MAX_WORDS) + (LESSONS_RULE + lessons if lessons else "")
-        reply = llm.chat_json(prompt,
-                              "\n\n".join(lines),
-                              think=thinks("rerank"), schema=RERANK_SCHEMA)
+        prompt = RERANK_PROMPT.format(title=title.replace('"', "'"), language=language, text_language=text_language,
+                                      n=n, max_words=playbook.HOOK_MAX_WORDS) + (LESSONS_RULE + lessons if lessons else "")
+        reply = llm.chat_json(prompt, "\n\n".join(lines), think=think, schema=RERANK_SCHEMA)
     except ClippyError as exc:
         log(f"[hook] re-ranking skipped: {exc}")
-        return cands
+        return ordered
     picked: list[Clip] = []
     for item in reply.get("clips", []) if isinstance(reply, dict) else []:
         try:
-            c = cands[int(item["id"])]
+            c = shortlist[int(item["id"])]
         except (KeyError, ValueError, IndexError, TypeError):
             continue
         if c in picked:
@@ -326,9 +368,8 @@ def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, 
         c.title = str(item.get("title") or c.title).strip()
         picked.append(c)
     if not picked:
-        return cands
-    rest = [c for c in cands if c not in picked]
-    return picked + sorted(rest, key=lambda c: c.score, reverse=True)
+        return ordered
+    return picked + [c for c in ordered if c not in picked]
 
 
 ENDINGS_PROMPT = """You choose where short video clips END ({language}). For each clip you get the text around its end
@@ -384,54 +425,80 @@ def _words_text(words: list[dict]) -> str:
     return " ".join(w["word"] for w in words)
 
 
-def _together(llm: LLM):
-    together = getattr(llm, "together", None)
-    return together() if callable(together) else nullcontext(llm)
-
-
 def _ask_windows(llm: LLM, system: str, wins: list[list[dict]], cache: PickCache | None,
-                 signals: Signals | None = None) -> tuple[list[Clip], bool]:
+                 signals: Signals | None = None, span: tuple[float, float] = (0.0, 0.8)) -> tuple[list[Clip], bool]:
     """Every window's candidates in window order, and whether all of them came from the cache. The windows the cache
     does not hold are asked `llm.parallel` at a time, under one hold of the GPU for all of them."""
-    think = thinks("windows")
     texts = ["TRANSCRIPT:\n" + _format_window(win, signals) for win in wins]
-    replies = [cache.get(llm, system, text, think) if cache else None for text in texts]
-    missing = [n for n, reply in enumerate(replies) if reply is None]
-    if missing:
-        with report_span(0.0, 0.8), _together(llm) as model:
-            progress = SharedProgress(len(missing))
-
-            def ask(n: int) -> dict:
-                win = wins[n]
-                log(f"[hook] window {n + 1}/{len(wins)}  ({fmt_ts(win[0]['start'])}-{fmt_ts(win[-1]['end'])})  "
-                    f"{llm.describe()}")
-                reply = model.chat_json(system, texts[n], think=think, schema=CLIPS_SCHEMA)
-                if cache is not None:
-                    cache.put(llm, system, texts[n], think, reply)
-                report(1.0)
-                return reply
-
-            workers = max(1, min(len(missing), int(getattr(llm, "parallel", 1) or 1)))
-            with ThreadPoolExecutor(workers, thread_name_prefix="clippy-window") as pool:
-                for n, reply in zip(missing, pool.map(lambda k: progress.wrap(k, ask)(missing[k]),
-                                                      range(len(missing)))):
-                    replies[n] = reply
+    replies, cached = ask_cached(
+        llm, system, texts, cache, thinks("windows"), CLIPS_SCHEMA, span,
+        note=lambda n: f"window {n + 1}/{len(wins)}  ({fmt_ts(wins[n][0]['start'])}-{fmt_ts(wins[n][-1]['end'])})")
     raw = []
     for reply in replies:
         for c in reply.get("clips", []) if isinstance(reply, dict) else []:
             clip = parse_clip(c)
             if clip and clip.end > clip.start:
                 raw.append(clip)
-    return raw, not missing
+    return raw, cached
+
+
+SAME_MOMENT, AGREE_BONUS = 0.5, 5.0
+WINDOW_SPLITS, SPLIT_MIN_WINDOWS = 2, 2
+
+
+def _merge_passes(first: list[Clip], second: list[Clip]) -> list[Clip]:
+    """The candidates of two window splits as one list: a moment both found (an overlap of at least half of the
+    shorter one) is one candidate, with the better-scored one's span and texts, the mean of the two scores and a few
+    points for the agreement; the others stay as they are."""
+    pairs = sorted(((_overlap(a, b), i, j) for i, a in enumerate(first) for j, b in enumerate(second)), reverse=True)
+    used_a, used_b, merged = set(), set(), []
+    for share, i, j in pairs:
+        if share < SAME_MOMENT:
+            break
+        if i in used_a or j in used_b:
+            continue
+        used_a.add(i), used_b.add(j)
+        best = max(first[i], second[j], key=lambda c: c.score)
+        best.score = round(min(100.0, (first[i].score + second[j].score) / 2 + AGREE_BONUS), 1)
+        merged.append(best)
+    return merged + [c for i, c in enumerate(first) if i not in used_a] + [c for j, c in enumerate(second)
+                                                                          if j not in used_b]
+
+
+def _read_windows(llm: LLM, system: str, sents: list[dict], cache: PickCache | None, signals: Signals | None,
+                  window_sec: float, overlap_sec: float, cuts: list[float], splits: int,
+                  span: tuple[float, float]) -> tuple[list[Clip], bool]:
+    """The window pass, once per split: the second split's borders lie half a window away from the first's, so a
+    moment the first one cuts in two sits whole in the other one, and what both find counts for more. A transcript
+    of one window is read once."""
+    splits = splits if len(_windows(sents, window_sec, overlap_sec, cuts)) >= SPLIT_MIN_WINDOWS else 1
+    found, cached = [], True
+    for k in range(splits):
+        wins = _windows(sents, window_sec, overlap_sec, cuts, shift=k / splits)
+        lo, hi = span[0] + (span[1] - span[0]) * k / splits, span[0] + (span[1] - span[0]) * (k + 1) / splits
+        clips, hit = _ask_windows(llm, system, wins, cache, signals, (lo, hi))
+        found.append(clips)
+        cached = cached and hit
+    merged = found[0]
+    for later in found[1:]:
+        merged = _merge_passes(merged, later)
+    return merged, cached
 
 
 def _fresh(raw: list[Clip], words: list[dict], min_len: float, max_len: float, exclude,
-           bounds: Boundaries | None = None, screen: content.Screen | None = None) -> list[Clip]:
-    """Candidates snapped to whole thoughts, best first, overlapping neither each other nor existing clips. One that
-    `screen` refuses goes first, so it never pushes out a good one it overlaps."""
+           bounds: Boundaries | None = None, screen: content.Screen | None = None,
+           topics: Topics | None = None) -> list[Clip]:
+    """Candidates snapped to whole thoughts and kept inside one topic, best first, overlapping neither each other nor
+    existing clips. One that `screen` refuses goes first, so it never pushes out a good one it overlaps."""
     bounds = bounds or Boundaries(words)
-    snapped = [c for c in (_snap(Clip(**asdict(c)), words, min_len, max_len, bounds)
-                           or (Clip(**asdict(c)) if c.reason.startswith(PEAK_REASON) else None) for c in raw) if c]
+
+    def place(c: Clip) -> Clip | None:
+        clip = _snap(Clip(**asdict(c)), words, min_len, max_len, bounds)
+        if clip is not None and topics:
+            clip = topics.confine(clip, bounds, min_len, max_len)
+        return clip or (Clip(**asdict(c)) if c.reason.startswith(PEAK_REASON) else None)
+
+    snapped = [c for c in map(place, raw) if c]
     if screen is not None:
         snapped = [c for c in snapped if not screen.refused(c.start, c.end)]
     snapped.sort(key=lambda c: c.score, reverse=True)
@@ -845,9 +912,9 @@ def parse_clip(c: dict) -> Clip | None:
 
 @dataclass(frozen=True)
 class PickCache:
-    """The picker's answer for one transcript window, kept per video (data/cache/picks/<video>.<key>.json). The
-    same window, prompt and model give the same answer, so "more clips" reads instead of asking the LLM again; a
-    new model, prompt, wish or transcript is a new key."""
+    """The picker's answer for one question (a transcript window, a stretch of topics, a group of candidates), kept
+    per video (data/cache/picks/<video>.<key>.json). The same text, prompt and model give the same answer, so "more
+    clips" reads instead of asking the LLM again; a new model, prompt, wish or transcript is a new key."""
 
     folder: Path
     stem: str
@@ -866,7 +933,8 @@ class PickCache:
         return reply if isinstance(reply, dict) else None
 
     def put(self, llm: LLM, system: str, text: str, think: bool, reply) -> None:
-        if isinstance(reply, dict) and reply.get("clips"):
+        """Only an answer that holds something is kept: an empty list is more often a failure than a verdict."""
+        if isinstance(reply, dict) and any(isinstance(v, list) and v for v in reply.values()):
             write_json(self._path(llm, system, text, think), reply)
 
 
@@ -876,12 +944,31 @@ def _avoiding(exclude) -> str:
             if spans else "")
 
 
+def pick_setting(name: str, default: str) -> str:
+    return os.environ.get(f"CLIPPY_PICK_{name}", "").strip().lower() or default
+
+
+def window_splits() -> int:
+    """How many window splits the picker reads (CLIPPY_PICK_SPLITS, 1 to 3, default 2): each further split shifts the
+    windows' borders, and the candidates the splits find together count for more."""
+    try:
+        return max(1, min(3, int(pick_setting("SPLITS", str(WINDOW_SPLITS)))))
+    except ValueError:
+        return WINDOW_SPLITS
+
+
+def topic_borders() -> bool:
+    """Whether the picker finds topic borders and keeps clips inside one topic (CLIPPY_PICK_TOPICS=off turns it off)."""
+    return pick_setting("TOPICS", "on") not in ("0", "off", "no", "false")
+
+
 def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: float = 20,
                     max_len: float = 60, window_sec: float = 480, overlap_sec: float = 60,
                     title: str = "", exclude: list[Clip] | tuple = (), instructions: str = "",
                     text_language: str | None = None, cache: PickCache | None = None,
                     signals: Signals | None = None, lessons: str = "", speakers=None,
-                    chapters: list[dict] = (), avoid: tuple[str, ...] = ()) -> list[Clip]:
+                    chapters: list[dict] = (), avoid: tuple[str, ...] = (), splits: int | None = None,
+                    borders: bool | None = None) -> list[Clip]:
     """`exclude`: clips that already exist (new picks must not overlap them).
     `instructions`: free-text wishes from the user ("the funniest parts", "only the parts about music"…).
     `cache`: earlier window answers for this video; when they no longer hold enough new moments, the windows are
@@ -890,7 +977,9 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     `lessons`: how the creator's posted clips did; they weigh in when the candidates are compared, not in the windows,
     so a new lesson keeps the cached window answers.
     `chapters`: the video's own chapters (start_time); the transcript windows break where they start.
-    `avoid`: topics no clip may contain (content.AVOIDABLE), on top of those `instructions` says to leave out."""
+    `avoid`: topics no clip may contain (content.AVOIDABLE), on top of those `instructions` says to leave out.
+    `splits`: how many window splits are read and merged (default `window_splits()`); `borders`: whether topic borders
+    are found and kept (default `topic_borders()`)."""
     words = [w for s in transcript["segments"] for w in s["words"]]
     signals = signals if signals is not None and signals.peaks(1) else None
     if not words and signals is None:
@@ -908,6 +997,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
         log(f"[hook] leaving out: {', '.join(avoid)}")
     per_window = max(2, min(5, max_clips))
     raw: list[Clip] = []
+    topics = Topics()
     if llm.backend == "none":
         raw = _heuristic(sents, min_len, max_len, signals)
     else:
@@ -922,11 +1012,17 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             system += ("\n\nThe channel owner's specific wishes for THIS selection (follow them, they override "
                        f"the generic preferences above):\n{instructions.strip()}")
         system += content.rule(avoid)
-        wins = _windows(sents, window_sec, overlap_sec, [float(c["start_time"]) for c in chapters])
-        raw, cached = _ask_windows(llm, system, wins, cache, signals)
-        if exclude and cached and len(_fresh(raw, words, min_len, max_len, exclude, screen=screen)) < max_clips:
+        cuts = [float(c["start_time"]) for c in chapters]
+        splits = window_splits() if splits is None else max(1, splits)
+        if topic_borders() if borders is None else borders:
+            topics = find_topics(llm, sents, title, language, cache, span=(0.0, 0.1))
+        span = (0.1, 0.8) if topics else (0.0, 0.8)
+        raw, cached = _read_windows(llm, system, sents, cache, signals, window_sec, overlap_sec, cuts, splits, span)
+        if exclude and cached and len(_fresh(raw, words, min_len, max_len, exclude, screen=screen,
+                                             topics=topics)) < max_clips:
             log("[hook] the earlier picks are used up: asking for new moments")
-            raw += _ask_windows(llm, system + _avoiding(exclude), wins, cache, signals)[0]
+            raw += _read_windows(llm, system + _avoiding(exclude), sents, cache, signals, window_sec, overlap_sec, cuts,
+                                 splits, span)[0]
     if signals is not None:
         duration = float(transcript.get("duration") or signals.length * signals.hop)
         peaks = _peak_clips(signals, raw, min_len, max_len, duration, 3 * max_clips)
@@ -935,14 +1031,15 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
         raw += peaks
 
     bounds = Boundaries(words)
-    unique = _fresh(raw, words, min_len, max_len, exclude, bounds, screen)
+    unique = _fresh(raw, words, min_len, max_len, exclude, bounds, screen, topics)
     if llm.backend != "none":
         unique = _leave_out(screen, llm, unique, language)
 
     if llm.backend != "none" and len(unique) > max_clips:
         log(f"[hook] globally re-ranking {len(unique)} candidates…")
         with report_span(0.8, 0.9):
-            unique = _rerank(llm, unique, words, max_clips, title, language, text_language, signals, lessons)
+            unique = _rerank(llm, unique, words, max_clips, title, language, text_language, signals, lessons, topics,
+                             cache)
 
     host = host_of(sents)
 

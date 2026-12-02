@@ -126,7 +126,7 @@ def test_the_rerank_sees_what_is_on_screen_next_to_the_reactions(video):
     llm = RerankLLM()
     transcript = {"segments": [], "language": "en", "duration": 200.0}
     find_highlights(transcript, llm, max_clips=1, min_len=10, max_len=30, title="Stream", signals=seen)
-    [rerank] = [p for p in llm.prompts if "first score" in p]
+    [rerank] = [p for p in llm.prompts if "score so far" in p]
     assert "reactions: loud; on screen 9/10: boss falls" in rerank
     assert rerank.count("on screen 2/10: a quiet menu screen") == 2
 
