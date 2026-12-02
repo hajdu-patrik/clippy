@@ -50,6 +50,10 @@ class Storage:
         return self.web / "apps.json"
 
     @property
+    def outside_results(self) -> Path:
+        return self._dir("results") / "outside.json"
+
+    @property
     def golden_file(self) -> Path:
         return self._dir("eval") / "golden.json"
 

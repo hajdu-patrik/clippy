@@ -16,6 +16,7 @@ clippy clip <link>    :: make clips from the command line (clippy clip -h: every
 clippy llm            :: the AI in use and whether each mode is ready
 clippy llm claude     :: use your Claude subscription (also: ollama, openrouter, codex, none)
 clippy eval           :: score the clip picks on your golden set of good moments (--bootstrap, --compare A B)
+clippy results        :: how the clips you posted yourself did (import --clips DIR --posts FILE, golden)
 clippy install        :: set up the command and tab completion (PATH, PowerShell profile, Clink)
 ```
 
@@ -41,6 +42,31 @@ recall, precision, how the clips start and end and the time of every picking ste
 `data/projects/`; `clippy eval --compare A.json B.json` puts two reports side by side. `--video <id>` runs one video,
 `--llm`/`--model` pick the AI, `--data` reads another data folder's cache. The golden set format and the metrics are in
 [quality.md](quality.md#measuring-the-picks-clippy-eval).
+
+## Clips you post yourself: `clippy results`
+
+When the clips go out by hand or through your own scripts, Clippy cannot read the numbers from a connected account.
+Keep two logs instead and let Clippy read them (it never writes them):
+
+```bat
+clippy results import --clips <clip folder> --clips <clips.json> --posts <posts.json>
+clippy results          :: every clip against your usual, and the lessons the picker gets
+clippy results golden   :: add the posted clips to the golden set of clippy eval
+```
+
+- `--clips`: a folder with a `klip.json` per clip (searched in subfolders), or one JSON list of clips. A clip needs the
+  source link (`source.url` or `forras`) and, for the golden set, `start` and `end` in seconds; `caption`, `ytTitle`,
+  `artist`, `seconds` and a date (`datum`, or a `YYYY-MM-DD` folder) help matching. Repeatable.
+- `--posts`: one JSON list of posts, one snapshot each: `id` (`platform:id`), `platform`, `ts` (posting time, Unix),
+  `szoveg` (the post text), `nezes` (views), `like`, `komment`, `mert` (when it was measured), `podcast` (false leaves a
+  post out) and `eloado` (the acts). A post belongs to the clip whose caption or title its text matches (a shortened
+  caption is fine); a log line without texts matches the only clip of that day with one of the post's acts.
+- Clippy keeps every snapshot it reads in `data/results/outside.json` and remembers the paths: before each pick the
+  logs are read again when they changed, so a post log that only holds the latest numbers still builds a history.
+- Each clip is compared at two days after posting (between two snapshots on a log scale; with only later snapshots the
+  first one stands in and is marked `~`) against the median of your clips on the same platform. With few clips the
+  effect is pulled toward "usual" (`n / (n + 4)` of it), so one lucky post does not set the rules. From four clips on,
+  the clearest winners and losers go to the picker's comparison of candidates as a soft preference.
 
 ## Clipping: `clippy clip`
 
@@ -101,6 +127,7 @@ Every stage is cached, so re-runs are fast.
 | `data/work/` | render scratch of the command line | after every render |
 | `data/projects/<video title>/` | `clips.json` plans and render reports of the command line | by hand |
 | `data/eval/` | the golden set of good moments and the `clippy eval` reports | by hand |
+| `data/results/` | the snapshots of your posted clips' numbers (`clippy results`) | by hand |
 | `data/web/` | chat database, server log | by hand |
 
 Web clips are named `chat<id>_clip_<nn>_<title>.mp4` in the library, so two chats on the same video never collide.

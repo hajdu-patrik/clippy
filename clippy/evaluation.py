@@ -343,6 +343,35 @@ def _stems(plan: dict, folder: Path) -> list[str]:
     return [s for s in dict.fromkeys((tail, folder.name, str(plan.get("title") or ""))) if s]
 
 
+def from_results(storage: Storage, golden_path: Path) -> dict:
+    """Adds the posted clips of `clippy results import` as labelled moments: a new video when its transcript is
+    cached, else it is listed as missing; to a video already in the set only moments it does not have yet are added
+    (half of the shorter span shared counts as the same), so hand edits stay."""
+    from . import feedback
+
+    golden = load_golden(golden_path) if golden_path.is_file() else {"format": FORMAT, "videos": []}
+    by_id = {str(v["id"]): v for v in golden["videos"]}
+    added_videos, added_moments, missing = 0, 0, []
+    for stem, moments in sorted(feedback.golden_moments(storage).items()):
+        video = by_id.get(stem)
+        if video is None:
+            inputs = cached_inputs(storage, stem)
+            if inputs is None:
+                missing.append(stem)
+                continue
+            video = {"id": stem, "title": stem, **inputs, "clips": DEFAULTS["clips"], "min_len": DEFAULTS["min_len"],
+                     "max_len": DEFAULTS["max_len"], "from": "results", "moments": []}
+            golden["videos"].append(video)
+            by_id[stem] = video
+            added_videos += 1
+        for m in moments:
+            if not any(overlap((m["start"], m["end"]), (o["start"], o["end"])) >= OVERLAP for o in video["moments"]):
+                video["moments"].append(m)
+                added_moments += 1
+    write_json(golden_path, golden)
+    return {"videos": added_videos, "moments": added_moments, "missing": missing, "path": golden_path}
+
+
 def bootstrap(storage: Storage, golden_path: Path) -> dict:
     """Adds every video with kept clips (data/projects/*/clips.json) and a cached transcript to the golden set, its
     clips as the labelled moments; videos already in it stay as they are, so hand edits are never lost."""

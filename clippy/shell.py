@@ -32,6 +32,8 @@ COMMANDS: dict[str, tuple[str, dict[str, str]]] = {
     "clip": ("Make clips from the command line: clippy clip <link> [options]", {}),
     "eval": ("Measure the clip picks on your golden set of good moments: clippy eval [--bootstrap | --compare A B]",
              {}),
+    "results": ("How the clips you posted yourself did: clippy results [import --clips DIR --posts FILE | golden]",
+                {}),
     "llm": ("Choose the AI: ollama, openrouter, claude, codex or none (clippy llm <mode>)",
             {"--model": "Model name for that mode (empty: its default)",
              "--test": "Do one tiny round trip to check that the AI answers"}),
@@ -69,6 +71,10 @@ def flags_of(cmd: str) -> list[tuple[str, str, list[str]]]:
         from .cli import build_eval_parser
 
         return parser_flags(build_eval_parser())
+    if cmd == "results":
+        from .cli import build_results_parser
+
+        return parser_flags(build_results_parser())
     return [(f, d, []) for f, d in COMMANDS[cmd][1].items()]
 
 
@@ -128,7 +134,7 @@ def clink_script() -> str:
         parser = "p()"
         if entries:
             parser += ":addflags({" + ", ".join(entries) + "}):adddescriptions({" + ", ".join(docs) + "})"
-        if c not in ("clip", "eval"):
+        if c not in ("clip", "eval", "results"):
             parser += ":nofiles()"
         out.append(f"local k_{c} = {parser}")
         args.append(f"{_lq(c)} .. k_{c}")

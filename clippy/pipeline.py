@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import align, audio, audio_events, content, covers, i18n, separation, signals, speakers, vision
+from . import align, audio, audio_events, content, covers, feedback, i18n, separation, signals, speakers, vision
 from .boundaries import MAX_LANDING, SPEECH_WINDOW, Boundaries, landing
 from .analysis import ClipAnalysis
 from .analysis_cache import cached_analysis, keep, prepare
@@ -315,6 +315,8 @@ class Project:
         self.llm_desc = llm.describe()
         wishes = o.instructions if instructions is None else instructions
         avoid = content.wanted(o.avoid, wishes)
+        feedback.refresh(self.storage)
+        lessons = "\n".join(x for x in (lessons, feedback.lessons(self.storage)) if x)
         clips = find_highlights(self.transcript, llm, max_clips=n, min_len=min_len, max_len=max_len,
                                 title=self.title, exclude=list(exclude), text_language=o.captions,
                                 instructions=wishes, avoid=avoid,

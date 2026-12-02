@@ -6,6 +6,10 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- `clippy results import` reads the clip log and the post log of clips posted outside Clippy (read-only), keeps every
+  snapshot of the numbers, compares each clip at two days against the usual of your clips on the same platform (pulled
+  toward usual while there are few) and gives the clearest winners and losers to the picker; `clippy results golden`
+  adds the posted clips to the golden set of `clippy eval`.
 - Topics can be kept out of the clips: profanity, politics and sensitive topics, with `--avoid` or in the request
   ("no politics", "trágár rész nélkül"). Rough and plain words are checked in the transcript, the rest by the model
   clip by clip, and again when a clip's start or end moves; marked politics has to be proven with words of the clip,

@@ -127,6 +127,58 @@ def eval_main(argv: list[str] | None = None) -> int:
         return 130
 
 
+def build_results_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="clippy results",
+        description="How the clips you posted outside Clippy did: reads your clip log and your post log (never writes "
+                    "them), keeps every snapshot of the numbers and lets the picker learn from them. See docs/cli.md.",
+    )
+    p.add_argument("action", nargs="?", default="show", choices=("show", "import", "golden"),
+                   help="show the scores (default), import the logs, or add the posted clips to the golden set")
+    p.add_argument("--clips", action="append", default=None, metavar="PATH",
+                   help="import: a folder of klip.json files or one JSON list of clips (repeatable)")
+    p.add_argument("--posts", default=None, metavar="FILE", help="import: the JSON list of posts with their numbers")
+    p.add_argument("--golden", default=None, help="golden: the golden set file (default: data/eval/golden.json)")
+    p.add_argument("--data", default=None, help="data folder (default: this checkout's data)")
+    return p
+
+
+def results_main(argv: list[str] | None = None) -> int:
+    from . import feedback
+
+    args = build_results_parser().parse_args(argv)
+    storage = Storage(data=args.data) if args.data else Storage()
+    try:
+        if args.action == "import":
+            if not args.clips or not args.posts:
+                log(i18n.t("cli.results_needs"))
+                return 2
+            done = feedback.import_logs(storage, [Path(c) for c in args.clips], Path(args.posts))
+            log(i18n.t("cli.results_import", **done))
+        elif args.action == "golden":
+            feedback.refresh(storage)
+            golden = Path(args.golden) if args.golden else storage.golden_file
+            done = evaluation.from_results(storage, golden)
+            log(i18n.t("cli.results_golden", videos=done["videos"], moments=done["moments"],
+                       missing=len(done["missing"]), path=done["path"]))
+            return 0
+        else:
+            feedback.refresh(storage)
+        found = feedback.scores(feedback.load(storage))
+        if not found:
+            log(i18n.t("cli.results_none"))
+            return 0
+        for s in found:
+            where = ", ".join(s["platforms"]) + ("" if s["exact"] else " ~")
+            print(f"{s['factor']:>6.2f}x  {where:<28} {(s['artist'] or '-')[:24]:<24} {s['title'][:60]}")
+        lessons = feedback.lessons(storage)
+        print("\n" + (lessons or i18n.t("cli.results_few", need=feedback.MIN_CLIPS)))
+        return 0
+    except (OSError, ValueError, TypeError) as exc:
+        log(f"\nERROR: {exc}")
+        return 1
+
+
 def facecam_box(text: str | None) -> tuple[int, int, int, int] | None:
     """The --facecam value as (x, y, w, h) source pixels."""
     if not text:

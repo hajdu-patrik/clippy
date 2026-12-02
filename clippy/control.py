@@ -470,6 +470,12 @@ def _eval(args: list[str]) -> int:
     return eval_main(args)
 
 
+def _results(args: list[str]) -> int:
+    from .cli import results_main
+
+    return results_main(args)
+
+
 def _install(args: list[str]) -> int:
     from .llm_setup import first_run
     from .shell import install
@@ -501,6 +507,7 @@ ACTIONS: dict[str, Callable[[list[str]], int]] = {
     "logs": _logs,
     "clip": _clip,
     "eval": _eval,
+    "results": _results,
     "llm": _llm,
     "install": _install,
     "help": _help,

@@ -154,6 +154,9 @@ relative to `data/cache/transcripts` and `data/cache/signals` (an absolute path 
 - `clips`, `min_len`, `max_len`: what the picker is asked for (defaults 5, 20, 90).
 - `moments`: the good moments, in seconds. `grade` is optional: 3 = must find, 2 = good (the default), 1 = fine.
   The list does not have to be complete, but a pick that matches no label counts against precision.
+- `clippy results golden` adds the clips you posted yourself (see [cli.md](cli.md#clips-you-post-yourself-clippy-results)):
+  a new video when its transcript is cached, and to a video already in the set only the moments it does not have
+  yet. A clip that did clearly better than your usual becomes a must-find (grade 3), the rest grade 2.
 - `--bootstrap` adds every video of `data/projects/*/clips.json` that has a cached transcript (its newest aligned
   one), with its clips as moments of grade 2. Videos already in the file are never changed, so run it again after
   new projects. Then edit the file: delete the weak moments, grade the rest and add the ones the picker missed.
