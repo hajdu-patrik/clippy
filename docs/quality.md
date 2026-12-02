@@ -84,6 +84,45 @@ How the picker uses them:
 - The video's own chapters are topic boundaries: a chapter start in the second half of a transcript window ends the
   window there, and the next window opens with that chapter, so the picker reads a topic whole.
 
+## Who speaks when
+
+Interviews and podcasts are picked and cut by who speaks (`clippy/speakers.py`): the picker sees `A:` / `B:` in front of
+the sentences, a clip where the host speaks at least 70% of the time is only taken when nothing better is left, and the
+turns say where one person's answer ends and the next question starts. Every sentence of 0.6 s or more gets a voice
+print: the [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34 speaker embedding (VoxCeleb2, 256 numbers, code
+Apache-2.0, the weights on Hugging Face under CC-BY-4.0) run as ONNX on the CPU through onnxruntime on the voice stem
+(8 threads, the middle 8 s of a longer sentence). The model (~26 MB) is downloaded on first use into `models/` and only
+loaded when its SHA-256 matches the pinned one; without it or onnxruntime the earlier MFCC prints decide.
+
+The prints of the sentences of 1.5 s or more are centred on the video's mean voice and grouped by average-linkage
+clustering on cosine distance, stopped at 1.0; groups under 5% of the speech are dropped and at most four voices
+are kept. It says nothing unless the groups are clearly apart (cosine silhouette of at least 0.3; the real splits
+below measured 0.38 to 0.71, one person cut into pieces at most 0.17). Each sentence then gets the closest voice by a
+Viterbi pass: the score of a sentence counts for its length (up to 4 s) and every change of speaker costs, so a lone
+unsure sentence takes its neighbours' voice while a clear short question or answer keeps its own; sentences too short
+for a print carry on the speaker before.
+
+Five podcasts of 56 to 158 minutes (Hungarian, voice stem), MFCC against the voice model. "Host" is `highlights.host_of`
+with the share of the host's sentences that are questions; "changes" are the handovers between speakers. CPU seconds
+are process time of the whole speaker step on a 32-thread desktop CPU (the MFCC step is one thread, the model step
+runs 8 threads, which is why its CPU seconds are about 8 times its wall time):
+
+| Podcast (min) | MFCC: voices, host, changes, CPU | Voice model: voices, host, changes, CPU / wall |
+| --- | --- | --- |
+| 1 (71) | 2, B 28%, 195, 13 s | 2, B 27%, 163, 1092 s / 140 s |
+| 2 (83) | 2, B 32%, 175, 16 s | 2, B 34%, 159, 1083 s / 139 s |
+| 3 (77, host and a band) | 3, B 33%, 141, 14 s | 3, A 34%, 117, 990 s / 135 s |
+| 4 (158, a guest who talks) | 2, none, 114, 28 s | 2, none, 102, 1842 s / 237 s |
+| 5 (56) | none, none, 0, 11 s | 2, B 46%, 102, 790 s / 104 s |
+
+Both label every sentence once they find voices (a short one takes the speaker before). The voice model finds the voices
+in the podcast where MFCC found none, and its hand-overs are fewer and cleaner: reading about 20 handovers of each
+podcast, nearly all fall where a question ends and an answer starts, or the other way round, while most of the
+hand-overs only the MFCC path makes (67 of 175 on podcast 2; most of those read) are flips inside one person's talk or in a sponsor's read. Costs: the model's
+hand-overs miss some one-word replies (a lone sentence shorter than about 0.6 s has no print), and it needs about two
+minutes of CPU per ten minutes of audio against two seconds. Hosts and guests were not labelled by hand, so there is no
+diarisation error rate here, only these readings.
+
 ## Where a clip starts and ends
 
 A clip starts where a sentence starts and ends where a thought is complete (`clippy/boundaries.py`):
