@@ -404,7 +404,9 @@ class Project:
         if not self.video_stem or voice is None or not Path(voice).is_file():
             return []
         try:
-            path = self.storage.cache("signals") / f"{self.video_stem}.speakers.{len(sentences)}.json"
+            tag = speakers.method()
+            name = f"{self.video_stem}.speakers.{len(sentences)}{'.' + tag if tag else ''}.json"
+            path = self.storage.cache("signals") / name
             turns = speakers.cached(path, lambda: speakers.speaker_turns(Path(voice), sentences))
             return turns if len(turns) == len(sentences) else []
         except Exception as exc:

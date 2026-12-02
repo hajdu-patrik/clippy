@@ -6,6 +6,11 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Who speaks when is told by a voice model (WeSpeaker ResNet34 on the CPU, ~26 MB, downloaded once with a pinned
+  SHA-256) instead of a light spectrum print: on podcasts the hosts and guests are found reliably, the turns change
+  where a question ends and an answer starts, and the picker's host check and speaker labels in the transcript
+  follow; without the model or onnxruntime the earlier MFCC voices are used, and nothing is labelled when the
+  voices do not clearly differ.
 - Topics can be kept out of the clips: profanity, politics and sensitive topics, with `--avoid` or in the request
   ("no politics", "trágár rész nélkül"). Rough and plain words are checked in the transcript, the rest by the model
   clip by clip, and again when a clip's start or end moves; marked politics has to be proven with words of the clip,

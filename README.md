@@ -82,8 +82,8 @@ forgets every paired device.
 
 Tab completion works in PowerShell and in cmd through [Clink](https://chrisant996.github.io/clink/)
 (`winget install chrisant996.Clink`, then `clippy install` again). The first run downloads the Whisper model
-(≈ 3 GB), the YuNet face model (~230 KB) and the YAMNet sound event model (~16 MB), both checked against a pinned
-SHA-256.
+(≈ 3 GB), the YuNet face model (~230 KB), the YAMNet sound event model (~16 MB) and the WeSpeaker voice model
+(~26 MB), each checked against a pinned SHA-256.
 
 ## How it works
 
@@ -350,7 +350,8 @@ Conventions: [CLAUDE.md](CLAUDE.md). Release history: [CHANGELOG.md](CHANGELOG.m
   in CI on both, `install.sh`, bash completion); there the encoder falls back to x264 unless NVENC is available, and
   captions use the system's fonts (DejaVu or Liberation on Linux).
 * The camera follows the active speaker by mouth motion; the voices are told apart only for picking (who says
-  what), by a light voice print that labels speakers only when their voices clearly differ.
+  what, and where one person's answer ends), by voice prints (WeSpeaker on the CPU, a light MFCC print without the
+  model) that label speakers only when their voices clearly differ.
 * The interface is in English. Videos are transcribed and captioned in their own language; caption translation
   works between English and Hungarian, and words in non-Latin scripts keep Whisper's timing.
 * Post and monetise only your own footage, footage you have permission for, or content from an official clipping

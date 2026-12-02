@@ -1,6 +1,7 @@
-"""Who speaks when, from the voice alone: every sentence gets a voice print (the average spectrum shape, as MFCCs)
-and the prints are grouped into speakers. Light and local, no model to download; it only labels the speakers when
-the voices clearly differ (a podcast host and a guest), otherwise it says nothing."""
+"""Who speaks when, from the voice alone: every sentence gets a voice print and the prints are grouped into speakers.
+The prints are WeSpeaker embeddings (voiceprint.py, on the CPU); without that optional model they are the average
+spectrum shape of the sentence, as MFCCs. It only labels the speakers when the voices clearly differ (a podcast host
+and a guest), otherwise it says nothing."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import voiceprint
 from .tools import ffmpeg_path, json_cache, log
 
 RATE = 16000
@@ -23,6 +25,14 @@ MIN_SHARE = 0.08
 SAMPLE = 700
 LABELS = "ABCD"
 VOICED_DB = 30.0
+MIN_VOICE = 0.6
+ANCHOR = 1.5
+MIN_ANCHORS = 12
+STOP = 1.0
+MIN_VOICE_SHARE = 0.05
+MIN_COSINE_SILHOUETTE = 0.3
+WEIGHT_CAP = 4.0
+SWITCH = 0.4
 
 
 def mel_filters(rate: int = RATE, fft: int = FFT, bands: int = BANDS) -> np.ndarray:
@@ -145,8 +155,157 @@ def label(features: np.ndarray) -> list[int] | None:
     return [order[v] for v in labels.tolist()]
 
 
+def agglomerate(distance: np.ndarray, stop: float) -> np.ndarray:
+    """Average-linkage clusters of a distance matrix, merged until the nearest two are `stop` or more apart."""
+    n = len(distance)
+    d = distance.astype(np.float64)
+    np.fill_diagonal(d, np.inf)
+    size = np.ones(n)
+    labels = np.arange(n)
+    while True:
+        i, j = divmod(int(np.argmin(d)), n)
+        if d[i, j] >= stop:
+            break
+        merged = (d[i] * size[i] + d[j] * size[j]) / (size[i] + size[j])
+        d[i, :], d[:, i] = merged, merged
+        d[i, i] = np.inf
+        d[j, :], d[:, j] = np.inf, np.inf
+        size[i] += size[j]
+        labels[labels == j] = i
+    return labels
+
+
+def centred(x: np.ndarray, mean: np.ndarray) -> np.ndarray:
+    x = x - mean
+    return x / (np.linalg.norm(x, axis=1, keepdims=True) + 1e-9)
+
+
+def cosine_silhouette(x: np.ndarray, labels: np.ndarray) -> float:
+    d = 1 - x @ x.T
+    scores = []
+    for i in range(len(x)):
+        own = labels == labels[i]
+        if own.sum() < 2 or len(set(labels.tolist())) < 2:
+            continue
+        a = d[i, own].sum() / (own.sum() - 1)
+        b = min(d[i, labels == j].mean() for j in set(labels.tolist()) if j != labels[i])
+        scores.append((b - a) / max(a, b, 1e-9))
+    return float(np.mean(scores)) if scores else 0.0
+
+
+def cluster_voices(embeddings: np.ndarray, seconds: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
+    """(unit centres of 2 to MAX_SPEAKERS voices, the mean embedding they are measured from) among the sentence
+    embeddings (rows of NaN are sentences too short to embed), or None when the voices do not clearly form groups."""
+    firm = ~np.isnan(embeddings[:, 0]) & (seconds >= ANCHOR)
+    if firm.sum() < MIN_ANCHORS:
+        return None
+    mean = embeddings[firm].mean(axis=0)
+    rows = np.flatnonzero(firm)
+    if len(rows) > SAMPLE:
+        rows = rows[np.linspace(0, len(rows) - 1, SAMPLE).astype(int)]
+    x = centred(embeddings[rows], mean)
+    groups = agglomerate(1 - x @ x.T, STOP)
+    weight = np.minimum(seconds[rows], WEIGHT_CAP)
+    kinds = np.unique(groups)
+    share = np.array([weight[groups == k].sum() for k in kinds]) / weight.sum()
+    big = np.argsort(-share)[:MAX_SPEAKERS]
+    keep = kinds[big][share[big] >= MIN_VOICE_SHARE]
+    if len(keep) < 2:
+        return None
+    centres = np.array([x[groups == k].mean(axis=0) for k in keep])
+    for _ in range(3):
+        centres /= np.linalg.norm(centres, axis=1, keepdims=True)
+        near = np.argmax(x @ centres.T, axis=1)
+        centres = np.array([x[near == k].sum(axis=0) if np.any(near == k) else centres[k] for k in range(len(keep))])
+    centres /= np.linalg.norm(centres, axis=1, keepdims=True)
+    near = np.argmax(x @ centres.T, axis=1)
+    if len(set(near.tolist())) < 2 or cosine_silhouette(x, near) < MIN_COSINE_SILHOUETTE:
+        return None
+    return centres, mean
+
+
+def smooth(scores: np.ndarray, seconds: np.ndarray) -> np.ndarray:
+    """The best voice per sentence by Viterbi: a sentence's scores (cosine to each voice) count for its length up to
+    WEIGHT_CAP seconds, every change of speaker costs SWITCH, so a lone unsure sentence takes its neighbours' voice."""
+    n, k = scores.shape
+    gain = np.nan_to_num(scores) * (np.minimum(seconds, WEIGHT_CAP) / WEIGHT_CAP * 2)[:, None]
+    best = gain[0].copy()
+    back = np.zeros((n, k), int)
+    for i in range(1, n):
+        stay = best[:, None] - SWITCH * (1 - np.eye(k))
+        back[i] = np.argmax(stay, axis=0)
+        best = stay[back[i], np.arange(k)] + gain[i]
+    path = np.zeros(n, int)
+    path[-1] = int(np.argmax(best))
+    for i in range(n - 1, 0, -1):
+        path[i - 1] = back[i, path[i]]
+    return path
+
+
+def turns_of(embeddings: np.ndarray, seconds: np.ndarray) -> list[str]:
+    """A letter per sentence from the sentence embeddings; all empty when there is one voice."""
+    found = cluster_voices(embeddings, seconds)
+    if found is None:
+        return [""] * len(embeddings)
+    centres, mean = found
+    scores = np.full((len(embeddings), len(centres)), np.nan)
+    have = ~np.isnan(embeddings[:, 0])
+    scores[have] = centred(embeddings[have], mean) @ centres.T
+    path = smooth(scores, seconds)
+    order = {old: new for new, old in enumerate(dict.fromkeys(path.tolist()))}
+    return [LABELS[order[v]] for v in path.tolist()]
+
+
+def voice_turns(path: Path, sentences: list[dict]) -> list[str]:
+    """The embedding way: one voice print per sentence of MIN_VOICE seconds or more."""
+    seconds = np.array([s["end"] - s["start"] for s in sentences], float)
+    embeddings = np.full((len(sentences), voiceprint.DIM), np.nan, np.float32)
+    for i, samples in voiceprint.stream(path, [(s["start"], s["end"]) for s in sentences]):
+        if seconds[i] >= MIN_VOICE:
+            found = voiceprint.embed(samples)
+            if found is not None:
+                embeddings[i] = found
+    return turns_of(embeddings, seconds)
+
+
 def speaker_turns(path: Path, sentences: list[dict]) -> list[str]:
-    """A speaker letter per sentence ("" for short ones between turns); all empty for one voice."""
+    """A speaker letter per sentence; all empty when the voices do not clearly differ (one voice). By the voice
+    model when it is available, else by the MFCC prints."""
+    if voiceprint.ready():
+        try:
+            return voice_turns(path, sentences)
+        except Exception as exc:
+            log(f"[hook] voice model failed ({type(exc).__name__}: {str(exc)[:120]}); voices by MFCC only")
+    return mfcc_turns(path, sentences)
+
+
+def method() -> str:
+    """The way the turns are told, for the name of their cache file: "" for MFCC, else the model's tag."""
+    return voiceprint.TAG if voiceprint.ready() else ""
+
+
+def runs(sentences: list[dict], turns: list[str]) -> list[dict]:
+    """The turns as stretches of one speaker: [{speaker, start, end, first, last}], first and last being sentence
+    indexes; sentences without a speaker are left out."""
+    out: list[dict] = []
+    for i, (s, who) in enumerate(zip(sentences, turns)):
+        if not who:
+            continue
+        if out and out[-1]["speaker"] == who and out[-1]["last"] == i - 1:
+            out[-1].update(end=s["end"], last=i)
+        else:
+            out.append({"speaker": who, "start": s["start"], "end": s["end"], "first": i, "last": i})
+    return out
+
+
+def changes(sentences: list[dict], turns: list[str]) -> list[float]:
+    """The times where one speaker hands over to another: the middle of the pause between the two sentences."""
+    return [(a["end"] + b["start"]) / 2 for a, b, x, y in zip(sentences, sentences[1:], turns, turns[1:])
+            if x and y and x != y]
+
+
+def mfcc_turns(path: Path, sentences: list[dict]) -> list[str]:
+    """The MFCC way: a speaker letter per sentence ("" for short ones between turns); all empty for one voice."""
     times, prints = frame_prints(path)
     keep, features = sentence_prints(times, prints, sentences)
     found = label(features) if len(features) else None
