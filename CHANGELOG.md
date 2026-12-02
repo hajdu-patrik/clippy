@@ -6,6 +6,8 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Topic borders: the model splits the transcript into topics (a minute to eight minutes, with a short label), cached per transcript; a candidate clip never runs across a border, it keeps the side that holds most of it and starts and ends on a whole thought again, and the topic's label goes into the comparison. `CLIPPY_PICK_TOPICS=off` turns it off.
+- Steadier picks: the transcript is read in two window splits (the second one's borders half a window away) and a moment both find counts for more (`CLIPPY_PICK_SPLITS`, 1 to 3); the candidates meet in small groups that are each ranked twice in opposite orders and fitted into one strength per candidate (Bradley-Terry), instead of one long list; `clippy eval` counts the topic and group calls as steps of their own.
 - Topics can be kept out of the clips: profanity, politics and sensitive topics, with `--avoid` or in the request
   ("no politics", "trágár rész nélkül"). Rough and plain words are checked in the transcript, the rest by the model
   clip by clip, and again when a clip's start or end moves; marked politics has to be proven with words of the clip,

@@ -84,6 +84,25 @@ How the picker uses them:
 - The video's own chapters are topic boundaries: a chapter start in the second half of a transcript window ends the
   window there, and the next window opens with that chapter, so the picker reads a topic whole.
 
+## Choosing among the candidates
+
+- **Two window splits:** the transcript is read twice, the second time with its window borders half a window away
+  (`CLIPPY_PICK_SPLITS`, 1 to 3, default 2; a transcript of one window is read once). A moment both splits find is one
+  candidate: the better-scored one's span and texts, the mean of both scores plus 5 points. Only the window answers
+  are asked again: the cache holds them like the first split's.
+- **Tournament instead of one long list** (`clippy/tournament.py`): a pool of candidates (at least 12, six times the
+  number of clips asked: the best of each topic first, then the second best of each, since the window scores of a long
+  video crowd near the top) meets in groups of 3-4, in two rounds (the second round deals them out across the first
+  round's groups, so all of them are connected). Every group is shown twice, in opposite orders, because a model
+  prefers what it reads first or last; each answer is a ranking, and a Bradley-Terry fit (a small MM iteration with
+  numpy, the window score as one imaginary game against an average rival) turns them into one strength per
+  candidate. The playbook's risk penalty lowers that strength; the best `n + 2` are then read side by side once (the
+  old list prompt) to drop two clips that tell the same thing, to take the creator's lessons into account and to
+  improve the hooks and titles. A group the model cannot rank is left out; without any, the window scores stay. The
+  group questions are short and many, so they do not reason by default (`CLIPPY_LLM_THINK=all` makes them).
+- **Calls:** the topic windows (cached per transcript), one call per window and split (cached), two per group, one for the
+  final list. `clippy eval` counts them per step (`topics`, `windows`, `compare`, `rerank`). On a 71-minute podcast (5 clips) the old picker made 16 calls (10 windows, 1 re-rank, 5 edge checks and texts); the new one 65 the first time (6 topic windows, 21 windows in two splits, 32 group questions, 6 as before), and every one of the first three kinds is read from the cache when the same video is picked again. `CLIPPY_PICK_SPLITS=1` and `CLIPPY_PICK_TOPICS=off` take away the topic and second-split calls. Ranking the same 63 candidates twice, the old list kept 2 of its 5 picks and the tournament 4 of 5.
+
 ## Where a clip starts and ends
 
 A clip starts where a sentence starts and ends where a thought is complete (`clippy/boundaries.py`):
@@ -99,6 +118,13 @@ A clip starts where a sentence starts and ends where a thought is complete (`cli
 - **Start check:** an LLM check reads the sentences said before each chosen clip. When the clip drops into the
   middle of a story or a rant, its start moves back by whole sentences (up to 4) to where that topic starts, as
   long as the clip stays within the limit and off the other clips; a start on filler moves forward.
+- **Topic borders:** the transcript is split into topics (`clippy/topics.py`: the model reads about 14 minutes of
+  numbered sentences at a time and marks where the subject changes; each window answers only for its own part, so the
+  answers need no matching; topics under a minute join a neighbour, topics over eight minutes are cut at their longest
+  pause). A candidate that runs across a border (by more than a second) keeps the side that holds most of it, then
+  starts at a sentence start and ends on a complete thought again, grown back to the minimum length inside its topic
+  when it can; when no side holds a clip it is dropped. The answers are cached per transcript (`data/cache/picks`),
+  `CLIPPY_PICK_TOPICS=off` turns it off.
 - **Payoff check:** an LLM check then looks at each chosen clip's last sentences and what follows. While the same
   topic still goes on, the end moves on by whole sentences (up to 4, in two rounds), never into the middle of one.
   When the recording itself is cut off mid-sentence, the unfinished words at the end are dropped.
@@ -170,7 +196,7 @@ The tests use a tiny synthetic set in `tests/fixtures/eval/`.
 | **start ok** | share of the picks that start where a sentence starts (`boundaries.py`) |
 | **end ok** | share of the picks that end where a thought is complete (a complete sentence or a clear pause) |
 | **mid-cut** | share of the picks with an edge inside a sentence or inside a word |
-| **steps** | LLM calls, seconds and failed calls of the window picks, the re-rank, the start and end checks, the post texts, the hook polish and the proofreading, and the seconds spent without the LLM |
+| **steps** | LLM calls, seconds and failed calls of the topic borders, the window picks, the group comparisons, the re-rank, the start and end checks, the post texts, the hook polish and the proofreading, and the seconds spent without the LLM |
 
 A pick matches a moment when they share at least half of the shorter of the two (`--overlap` changes it). The
 total row pools every video, so each label and each pick weighs the same. The rates leave out the landing after the

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import highlights, i18n
+from . import highlights, i18n, topics, tournament
 from .boundaries import COMPLETE_PAUSE, NONE, Boundaries
 from .highlights import Clip, find_highlights
 from .llm import think_mode
@@ -23,9 +23,10 @@ RECALL_AT = (1, 3, 5)
 OVERLAP = 0.5
 WORD_SLACK = 0.1
 DEFAULTS = {"clips": 5, "min_len": 20.0, "max_len": 90.0}
-STEPS = ("windows", "rerank", "starts", "ends", "texts", "polish", "proofread", "other")
+STEPS = ("topics", "windows", "compare", "rerank", "starts", "ends", "texts", "polish", "proofread", "other")
 STEP_SCHEMAS = {"CLIPS_SCHEMA": "windows", "RERANK_SCHEMA": "rerank", "TEXTS_SCHEMA": "texts",
                 "POLISH_SCHEMA": "polish", "PROOFREAD_SCHEMA": "proofread"}
+MODULE_SCHEMAS = ((topics, "TOPICS_SCHEMA", "topics"), (tournament, "GROUP_SCHEMA", "compare"))
 SIGNAL_KINDS = ("vc", "v", "c", "")
 RATES = ("recall@1", "recall@3", "recall@5", "recall", "recall_graded", "precision", "start_ok", "end_ok", "mid_cut")
 
@@ -34,6 +35,9 @@ def step_of(system: str, schema) -> str:
     """Which picking step an LLM call belongs to, told by the answer shape it asks for."""
     for name, step in STEP_SCHEMAS.items():
         if schema is not None and schema is getattr(highlights, name, None):
+            return step
+    for module, name, step in MODULE_SCHEMAS:
+        if schema is not None and schema is getattr(module, name):
             return step
     if schema is not None and schema is getattr(highlights, "EDGES_SCHEMA", None):
         starts = getattr(highlights, "STARTS_PROMPT", "").split("\n", 1)[0]

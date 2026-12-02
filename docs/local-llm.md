@@ -20,6 +20,10 @@ The other modes (OpenRouter, your Claude or ChatGPT subscription, none) are chos
 Measured on an RTX 4090 Laptop GPU: Q6_K ≈ 36 tokens/s (Q4_K_M ≈ 44) and prompt processing ≈ 2000 tokens/s; an 8-minute
 window takes ≈ 35 s in thinking mode.
 
+Picking settings (environment variables, read at every pick): `CLIPPY_PICK_SPLITS` (1 to 3, default 2) is how many
+window splits the picker reads and merges, `CLIPPY_PICK_TOPICS=off` leaves out the topic borders. One split and no
+borders is the number of window calls of the old picker.
+
 Ollama server settings (user environment variables; `clippy start` also passes them when it starts Ollama):
 `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_NUM_PARALLEL=2` (from `CLIPPY_LLM_PARALLEL`), `OLLAMA_MAX_LOADED_MODELS=1`.
 Two parallel slots cost one more 16K q8 KV cache (1360 MiB): weights 10946 MiB + 2 × 1360 MiB + compute ≈ 13.8 GiB,

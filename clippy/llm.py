@@ -34,7 +34,7 @@ CLI_ENV = frozenset(("PATH PATHEXT SYSTEMROOT SYSTEMDRIVE COMSPEC WINDIR USERPRO
                      "HTTPS_PROXY NO_PROXY").split())
 CLI_ENV_PREFIXES = ("PROGRAMFILES", "LC_")
 PARALLEL = 2
-THINK_STEPS = {"all": ("windows", "rerank"), "windows": ("windows",), "rerank": ("rerank",), "off": ()}
+THINK_STEPS = {"all": ("windows", "compare", "rerank"), "windows": ("windows",), "rerank": ("rerank",), "off": ()}
 THINK_ALIASES = {"1": "all", "0": "off", "on": "all", "none": "off"}
 DEFAULT_THINK = "rerank"
 THINK_BUDGET = 0
@@ -56,8 +56,9 @@ def think_mode() -> str:
 
 
 def thinks(step: str) -> bool:
-    """Whether a picking step reasons: "windows" (reading the transcript windows) or "rerank" (comparing the
-    candidates, and the post texts written for them)."""
+    """Whether a picking step reasons: "windows" (reading the transcript windows), "compare" (ranking small groups of
+    candidates, many short questions that the repeated answers average out, so only "all" reasons there) or "rerank"
+    (the final side-by-side reading of the best candidates, and the post texts written for them)."""
     return step in THINK_STEPS[think_mode()]
 
 
