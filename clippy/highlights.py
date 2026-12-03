@@ -60,6 +60,8 @@ LESSONS_RULE = ("\n\nHow this creator's posted clips did so far, against their u
                 "of viewers still watching after the first 3 seconds (a soft preference: a clearly better moment "
                 "still wins):\n")
 PEAK_LEAD = 0.6
+REFINE_BEFORE = 30.0
+REFINE_AFTER = 15.0
 
 RERANK_PROMPT = """You are the head editor of a viral clips channel. Your team proposed candidate clips from
 the video "{title}" (spoken language: {language}). Compare them AGAINST EACH OTHER and pick the best {n}
@@ -165,6 +167,20 @@ def sentences(words: list[dict], max_len: float = 20.0) -> list[dict]:
 HOST_QUESTIONS, HOST_ASKS, HOST_RATIO, HOST_SHARE = 10, 0.2, 2.0, 0.7
 
 
+def respeak(fresh: list[dict], old: list[dict]) -> list[dict]:
+    """Sentences of a second transcript given the speaker of the old sentence they overlap most."""
+    if not any(s.get("speaker") for s in old):
+        return fresh
+    out, i = [], 0
+    for s in fresh:
+        while i + 1 < len(old) and old[i]["end"] <= s["start"]:
+            i += 1
+        near = [o for o in old[max(0, i - 1):i + 3] if o.get("speaker")]
+        best = max(near, key=lambda o: min(o["end"], s["end"]) - max(o["start"], s["start"]), default=None)
+        out.append({**s, "speaker": best["speaker"]} if best else s)
+    return out
+
+
 def host_of(sents: list[dict]) -> str:
     """The interviewer among the speakers: the one whose sentences are clearly more often questions than anybody
     else's; "" without speakers or when nobody stands out (a conversation, a panel)."""
@@ -261,6 +277,10 @@ def _place(clip: Clip, words: list[dict], i0: int, i1: int) -> Clip:
     """Clip times from its first and last word."""
     clip.start, clip.end = start_time(words, i0), end_time(words, i1)
     return clip
+
+
+def _heard(clip: Clip, words: list[dict]) -> list[tuple[str, float, float]]:
+    return [(w["word"], w["start"], w["end"]) for w in words if clip.start - 1.0 <= w["start"] <= clip.end + 1.0]
 
 
 def _overlap(a: Clip, b: Clip) -> float:
@@ -979,7 +999,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
                     text_language: str | None = None, cache: PickCache | None = None,
                     signals: Signals | None = None, lessons: str = "", speakers=None,
                     chapters: list[dict] = (), avoid: tuple[str, ...] = (), splits: int | None = None,
-                    borders: bool | None = None) -> list[Clip]:
+                    borders: bool | None = None, refine=None) -> list[Clip]:
     """`exclude`: clips that already exist (new picks must not overlap them).
     `instructions`: free-text wishes from the user ("the funniest parts", "only the parts about music"…).
     `cache`: earlier window answers for this video; when they no longer hold enough new moments, the windows are
@@ -990,7 +1010,9 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     `chapters`: the video's own chapters (start_time); the transcript windows break where they start.
     `avoid`: topics no clip may contain (content.AVOIDABLE), on top of those `instructions` says to leave out.
     `splits`: how many window splits are read and merged (default `window_splits()`); `borders`: whether topic borders
-    are found and kept (default `topic_borders()`)."""
+    are found and kept (default `topic_borders()`).
+    `refine`: called with the stretches around the chosen clips once they are chosen, it may return better words
+    (a second, more careful transcript of them); their starts, ends and texts are then settled on those."""
     words = [w for s in transcript["segments"] for w in s["words"]]
     signals = signals if signals is not None and signals.peaks(1) else None
     if not words and signals is None:
@@ -1059,6 +1081,14 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
 
     unique.sort(key=last)
     chosen = unique[:max_clips]
+    better = refine([(c.start - REFINE_BEFORE, c.end + max(REFINE_AFTER, max_len - c.duration))
+                     for c in chosen]) if refine is not None and chosen else None
+    if better:
+        words, sents = better, respeak(sentences(better), sents)
+        bounds, screen = Boundaries(words), content.Screen(words, avoid)
+        for c in chosen:
+            if not c.reason.startswith(PEAK_REASON):
+                _snap(c, words, min_len, max_len, bounds)
     checked = {id(c): (c.start, c.end) for c in chosen}
     spoken = [c for c in chosen if _speaks(c, words)]
     if llm.backend != "none" and spoken:
@@ -1070,6 +1100,14 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             floors |= {id(c): c.end for c in again}
         _undo_unwanted(screen, llm, spoken, checked, language)
     chosen = join_touching(chosen, max_len, last)
+    if better:
+        again = refine([(c.start, c.end) for c in chosen])
+        if again and again is not words:
+            old, words = words, again
+            bounds, screen = Boundaries(words), content.Screen(words, avoid)
+            for c in chosen:
+                if not c.reason.startswith(PEAK_REASON) and _heard(c, old) != _heard(c, words):
+                    _snap(c, words, min_len, max_len, bounds)
     untitled = [c for c in chosen if not c.description]
     if llm.backend != "none" and untitled:
         try:

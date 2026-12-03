@@ -190,3 +190,24 @@ def test_stretches_without_punctuation_are_heard_again_in_one_batch(tmp_path, mo
     words = [w["word"] for s in result["segments"] for w in s["words"]]
     assert len(calls) == 2 and model.calls == []
     assert sum(w.endswith(".") for w in words) >= 3
+
+
+def test_a_second_take_hears_each_stretch_alone_with_times_in_the_whole_audio(tmp_path, monkeypatch):
+    model = Model(segments=[_seg("Három, négy!", 0.5)])
+    loaded = []
+    monkeypatch.setattr(transcribe, "_load_model", lambda name, device: (loaded.append(name) or model, device))
+    monkeypatch.setattr(transcribe, "decode_audio", lambda path: np.zeros(16000 * 30, np.float32))
+    takes = transcribe.retake(tmp_path / "voice.flac", [(2.0, 7.0), (12.0, 15.0)], "large-v3", "cuda", "hu")
+    assert loaded == ["large-v3"] and len(model.calls) == 2
+    assert [[w["start"] for s in take for w in s["words"]] for take in takes] == [[2.5, 2.9], [12.5, 12.9]]
+    assert all(call["language"] == "hu" and call["word_timestamps"] for call in model.calls)
+
+
+def test_a_stretch_the_second_take_left_out_is_heard_again_alone(tmp_path, monkeypatch):
+    model = Model(segments=[_seg("Három, négy!", 0.5)])
+    monkeypatch.setattr(transcribe, "_load_model", lambda name, device: (model, device))
+    monkeypatch.setattr(transcribe, "decode_audio", lambda path: np.zeros(16000 * 30, np.float32))
+    first = [{"word": w, "start": 6.0 + k, "end": 6.8 + k, "p": 0.9} for k, w in enumerate("a b c d e f".split())]
+    [take] = transcribe.retake(tmp_path / "voice.flac", [(2.0, 14.0)], "large-v3", "cuda", "hu", reference=first)
+    assert len(model.calls) == 2
+    assert [w["start"] for s in take for w in s["words"]] == [2.5, 2.9, 6.0, 6.4]

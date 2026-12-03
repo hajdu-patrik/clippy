@@ -88,7 +88,7 @@ Tab completion works in PowerShell and in cmd through [Clink](https://chrisant99
 ## How it works
 
 ```
-link ─► yt-dlp (≤4K SDR + Opus) ─► Demucs voice isolation ─► Whisper large-v3 (hotwords, the video's own language) ─► MMS_FA word alignment
+link ─► yt-dlp (≤4K SDR + Opus) ─► Demucs voice isolation ─► Whisper large-v3-turbo, the clips again with large-v3 (hotwords, the video's own language) ─► MMS_FA word alignment
      ─► reactions (loud moments, laughter, action, stream chat) ─► Qwen3 hook scoring + global re-rank ─► tight edit (dead air / fillers out, on the audio envelope and frame grid)
      ─► shot detection + YuNet faces + active speaker ─► virtual camera (spring follow, punch-ins)
      ─► sub-pixel Lanczos 9:16 + ASS captions ─► BT.709 NVENC p7 + voice EQ, compressor, two-pass −14 LUFS

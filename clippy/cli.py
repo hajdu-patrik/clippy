@@ -38,7 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--captions", default=None, choices=CAPTION_LANGUAGES,
                    help="language of captions and opening text (default: the spoken one; another one is translated)")
     p.add_argument("--whisper", default="auto",
-                   help="Whisper model: auto (GPU: large-v3, CPU: large-v3-turbo), large-v3, large-v3-turbo, small")
+                   help="Whisper model: auto (GPU: large-v3-turbo, the clips again with large-v3; CPU: large-v3-turbo), "
+                        "large-v3, large-v3-turbo, small")
     p.add_argument("--vocab", default="",
                    help='names/slang to spell right, e.g. "DESH, Young Fly" (the video title is added automatically)')
     p.add_argument("--no-title-vocab", action="store_true", help="do not pass the video title to Whisper")

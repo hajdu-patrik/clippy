@@ -105,7 +105,7 @@ Every stage is cached, so re-runs are fast.
 | `--lang hu` | spoken language (default: detected, the video's own language) |
 | `--captions en` | language of the captions and the opening text; one different from the spoken language is translated |
 | `--vocab "DESH, Young Fly"` | names and slang to spell right; the video title is added automatically (`--no-title-vocab` leaves it out) |
-| `--whisper large-v3-turbo`, `--device cpu` | faster transcription (default: `auto` = large-v3 on the GPU); the device to transcribe on (`auto`, `cuda`, `cpu`) |
+| `--whisper large-v3-turbo`, `--device cpu` | faster transcription (default: `auto` = on the GPU large-v3-turbo for the whole video and large-v3 for the picked clips); the device to transcribe on (`auto`, `cuda`, `cpu`) |
 | `--llm ollama/openrouter/claude/codex/openai/none`, `--model <name>` | hook picker and its model for this run (the default is the AI set with `clippy llm`) |
 | `--layout auto/face/center/blur/stream` | `auto`: decides per shot (speaking face → tracking, otherwise blur) |
 | `--facecam x,y,w,h` | facecam for the stream layout (estimated automatically otherwise) |

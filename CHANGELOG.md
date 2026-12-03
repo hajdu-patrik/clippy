@@ -6,6 +6,12 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Two-step transcription on the GPU: the whole video is heard with large-v3-turbo and the picked clips (with room
+  around them for the start and end checks) again with large-v3, before their edges and texts are settled; every clip
+  that is rendered later, the editor's too, is heard again first. On five podcasts large-v3 alone had left out 0-25%
+  of the words (whole 30-second windows), turbo far less, and the clips got about 7% more of what was said; a stretch
+  the second take leaves out is heard again alone and otherwise keeps the first take's words. Two to four times
+  faster for the whole video, about 1-7 minutes saved per podcast; `CLIPPY_WHISPER_DRAFT=off` goes back to large-v3 for all.
 - `clippy results import` reads the clip log and the post log of clips posted outside Clippy (read-only), keeps every
   snapshot of the numbers, compares each clip at two days against the usual of your clips on the same platform (pulled
   toward usual while there are few) and gives the clearest winners and losers to the picker; `clippy results golden`

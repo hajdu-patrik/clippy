@@ -75,15 +75,18 @@ def refine_onsets(transcript: dict, audio_path: Path, min_gap: float = 0.2) -> d
     return transcript
 
 
-def align(transcript: dict, audio_path: Path, cache: Path, gpu=nullcontext) -> dict:
-    if cache.exists():
+def align(transcript: dict, audio_path: Path, cache: Path | None, gpu=nullcontext,
+          span: tuple[float, float] | None = None) -> dict:
+    """Word times forced onto the audio; `span`: only that stretch of the audio is read (the words lie inside it);
+    without a `cache` file nothing is kept."""
+    if cache is not None and cache.exists():
         log("[align] cache")
         return read_json(cache)
     with gpu():
-        return _align(transcript, audio_path, cache)
+        return _align(transcript, audio_path, cache, span)
 
 
-def _align(transcript: dict, audio_path: Path, cache: Path) -> dict:
+def _align(transcript: dict, audio_path: Path, cache: Path | None, span: tuple[float, float] | None) -> dict:
     import warnings
 
     import torch
@@ -98,7 +101,8 @@ def _align(transcript: dict, audio_path: Path, cache: Path) -> dict:
     tokenizer = bundle.get_tokenizer()
     aligner = bundle.get_aligner()
 
-    audio = decode_audio(audio_path, sr=SR)
+    base = span[0] if span else 0.0
+    audio = decode_audio(audio_path, sr=SR, **({"start": base, "duration": span[1] - base} if span else {}))
     moved = kept = 0
     segments = []
     total = max(1, len(transcript["segments"]))
@@ -109,9 +113,9 @@ def _align(transcript: dict, audio_path: Path, cache: Path) -> dict:
         if not words:
             segments.append(seg)
             continue
-        t0 = max(0.0, words[0]["start"] - 0.4)
-        t1 = min(len(audio) / SR, words[-1]["end"] + 0.4)
-        chunk = audio[int(t0 * SR): int(t1 * SR)]
+        t0 = max(base, words[0]["start"] - 0.4)
+        t1 = min(base + len(audio) / SR, words[-1]["end"] + 0.4)
+        chunk = audio[int((t0 - base) * SR): int((t1 - base) * SR)]
         new_words = [dict(w) for w in words]
         try:
             tokens = tokenizer([romanize(w["word"]) for w in words])
@@ -143,7 +147,8 @@ def _align(transcript: dict, audio_path: Path, cache: Path) -> dict:
         segments.append({**seg, "words": new_words, "start": new_words[0]["start"], "end": new_words[-1]["end"]})
 
     result = {**transcript, "segments": segments, "aligned": True}
-    write_json(cache, result)
+    if cache is not None:
+        write_json(cache, result)
     log(f"[align] done: {moved} words re-timed, {kept} kept Whisper timing")
     del model
     if device == "cuda":

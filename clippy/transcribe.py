@@ -8,6 +8,7 @@ import hashlib
 import os
 import sys
 import zlib
+from bisect import bisect_right
 from contextlib import nullcontext
 from difflib import SequenceMatcher
 from functools import cache, partial
@@ -15,7 +16,7 @@ from pathlib import Path
 
 from .i18n import CAPTION_LANGUAGES, DEFAULT, language_name
 from .text import fold, spoken
-from .tools import decode_audio, log, read_json, report, write_json
+from .tools import decode_audio, fmt_ts, log, read_json, report, report_span, write_json
 
 TRANSCRIBE_VERSION = "v3"
 RATE = 16000
@@ -24,6 +25,8 @@ BARE_RUN = 30
 REDO_PAD = 0.5
 FIRST_TAKE = 0.85
 DEFAULT_BATCH = 1
+DEFAULT_DRAFT = "large-v3-turbo"
+HOLE_WORDS = 5
 WINDOW = 29.0
 NO_SPEECH = 0.6
 LOW_LOGPROB = -1.0
@@ -155,9 +158,7 @@ def _transcribe(cache: Path, model_name: str, dev: str, language: str | None, vo
     if language is None:
         language = detect_language(model, audio)
     try:
-        options = dict(language=language, word_timestamps=True, beam_size=5, best_of=5, vad_filter=True,
-                       vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
-                       condition_on_previous_text=False, hallucination_silence_threshold=2.0, hotwords=vocab or None)
+        options = _options(language, vocab)
         out_segments, batch = _batched(partial(_first_take_batched, model, audio, options),
                                        batch_size() if used == "cuda" else 1)
         if out_segments is None:
@@ -177,6 +178,135 @@ def _transcribe(cache: Path, model_name: str, dev: str, language: str | None, vo
     n_words = sum(len(s["words"]) for s in out_segments)
     log(f"[transcribe] done: {len(out_segments)} segments, {n_words} words, language: {language}")
     return result
+
+
+def _options(language: str, vocab: str) -> dict:
+    return dict(language=language, word_timestamps=True, beam_size=5, best_of=5, vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
+                condition_on_previous_text=False, hallucination_silence_threshold=2.0, hotwords=vocab or None)
+
+
+def draft_model() -> str:
+    """The quick model the whole video is heard with on the GPU (CLIPPY_WHISPER_DRAFT, large-v3-turbo by default):
+    it leaves out fewer stretches than large-v3, which hears the picked clips again for their words. "off": large-v3
+    hears everything."""
+    name = os.environ.get("CLIPPY_WHISPER_DRAFT", DEFAULT_DRAFT).strip()
+    return "" if name.lower() in ("", "off", "0", "no", "none") else name
+
+
+def _unheard(fresh: list[dict], reference: list[dict], lo: float, hi: float) -> list[list[dict]]:
+    """Runs of HOLE_WORDS or more words of `reference` in lo..hi that no word of `fresh` overlaps."""
+    spans = sorted((w["start"], w["end"]) for w in fresh)
+    starts = [a for a, _ in spans]
+    out: list[list[dict]] = []
+    run: list[dict] = []
+    for w in reference:
+        if not lo <= w["start"] < hi:
+            continue
+        i = bisect_right(starts, w["end"]) - 1
+        if i >= 0 and spans[i][1] >= w["start"]:
+            if len(run) >= HOLE_WORDS:
+                out.append(run)
+            run = []
+        else:
+            run.append(w)
+    if len(run) >= HOLE_WORDS:
+        out.append(run)
+    return out
+
+
+def holes(fresh: list[dict], reference: list[dict], lo: float, hi: float) -> list[tuple[float, float]]:
+    """Stretches of lo..hi where `reference` heard HOLE_WORDS or more words in a row and `fresh` heard none of them
+    (Whisper now and then leaves out a whole window)."""
+    return [(max(lo, run[0]["start"] - REDO_PAD), min(hi, run[-1]["end"] + REDO_PAD))
+            for run in _unheard(fresh, reference, lo, hi)]
+
+
+def fill(fresh: list[dict], reference: list[dict], lo: float, hi: float) -> list[dict]:
+    """The lines of a second take with the words of `reference` it left out put back (see holes), so a second take
+    never says less than the first."""
+    out = [dict(s) for s in fresh]
+    for words in _unheard([w for s in fresh for w in s["words"]], reference, lo, hi):
+        piece = {"start": words[0]["start"], "end": words[-1]["end"], "text": " ".join(w["word"] for w in words),
+                 "words": words}
+        split = []
+        for s in out:
+            before = [w for w in s["words"] if w["start"] < piece["start"]]
+            after = [w for w in s["words"] if w["start"] >= piece["start"]]
+            if before and after:
+                split += [{**s, "end": before[-1]["end"], "text": " ".join(w["word"] for w in before), "words": before},
+                          {**s, "start": after[0]["start"], "text": " ".join(w["word"] for w in after), "words": after}]
+            else:
+                split.append(s)
+        out = sorted(split + [piece], key=lambda s: s["start"])
+    return out
+
+
+def retake(src: Path, spans: list[tuple[float, float]], model_name: str, device: str, language: str,
+           vocab: str = "", gpu=nullcontext, reference: list[dict] = ()) -> list[list[dict]]:
+    """Each span of `src` heard again on its own with `model_name`, its sentences written out; times in the whole
+    audio. A hole it leaves where `reference` (the first take) heard words is heard again alone."""
+    with gpu():
+        model, _ = _load_model(model_name, device)
+        log(f"[transcribe] {model_name} hears {len(spans)} stretch{'es' if len(spans) != 1 else ''} again "
+            f"({sum(hi - lo for lo, hi in spans) / 60:.1f} min)…")
+        audio = decode_audio(src)
+        options = _options(language, vocab)
+        takes = []
+        for n, (lo, hi) in enumerate(spans):
+            with report_span(n / len(spans), (n + 1) / len(spans)):
+                take = _take(model, audio, lo, hi, options)
+                _repunctuate(model, audio, take, options)
+                for a, b in holes([w for seg in take for w in seg["words"]], list(reference), lo, hi):
+                    log(f"[transcribe] {fmt_ts(a)}-{fmt_ts(b)} left out, heard again alone")
+                    take = sorted(take + _take(model, audio, a, b, options), key=lambda seg: seg["start"])
+            takes.append(take)
+        del model
+        gc.collect()
+    return takes
+
+
+def missing(done: list[list[float]], lo: float, hi: float) -> list[tuple[float, float]]:
+    """The parts of lo..hi outside every span in `done`."""
+    out, at = [], lo
+    for a, b in sorted(done):
+        if b <= at or a >= hi:
+            continue
+        if a > at:
+            out.append((at, a))
+        at = max(at, b)
+    if at < hi:
+        out.append((at, hi))
+    return [(a, b) for a, b in out if b - a > 0.5]
+
+
+def snap(segments: list[dict], lo: float, hi: float, duration: float) -> tuple[float, float] | None:
+    """lo..hi widened to the silences around the lines it touches: from the end of the line before to the start of the
+    line after, so a second take starts and stops between words. None when it touches no line."""
+    inside = [n for n, s in enumerate(segments) if s["end"] > lo and s["start"] < hi]
+    if not inside:
+        return None
+    first, last = inside[0], inside[-1]
+    floor = segments[first - 1]["end"] if first > 0 else 0.0
+    ceil = segments[last + 1]["start"] if last + 1 < len(segments) else duration
+    return round(float(floor), 3), round(float(max(ceil, segments[last]["end"])), 3)
+
+
+def merge_spans(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    for lo, hi in sorted(spans):
+        if out and lo <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], hi))
+        else:
+            out.append((lo, hi))
+    return out
+
+
+def splice(segments: list[dict], fresh: list[dict], lo: float, hi: float) -> list[dict]:
+    """The lines inside lo..hi replaced by a second take of that stretch."""
+    kept = [s for s in segments if s["end"] <= lo or s["start"] >= hi]
+    heard = [s for s in fresh if lo <= s["start"] < hi]
+    return sorted(kept + heard, key=lambda s: s["start"])
 
 
 def _segment(seg, offset: float = 0.0) -> dict | None:

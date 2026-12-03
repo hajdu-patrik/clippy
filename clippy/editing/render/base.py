@@ -76,6 +76,7 @@ class BaseRenderer:
             exclude=tuple((r.start, r.end) for r in timeline.cut.removed), mezzanine=True, analyzer=p.analyze)
         out = work / "base.mkv"
         src = timeline.cut.source
+        p.refine([(src.start, src.end)])
         info = render_clip(p.video, p.words, src.start, src.end, out, work, prepare_fonts(p.storage.cache("fonts")),
                            settings)
         rate, fps = fps_rational(probe_video(p.video)["fps"])

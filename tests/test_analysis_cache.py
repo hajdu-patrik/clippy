@@ -246,6 +246,9 @@ def test_editor_base_renders_analyse_a_span_once(storage, video, monkeypatch, tm
         def audio_source(self, duck):
             return None
 
+        def refine(self, spans):
+            return None
+
         def analyze(self, video, start, duration):
             return cached_analysis(self.storage, video, start, duration)
 

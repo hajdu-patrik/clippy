@@ -31,7 +31,8 @@ from .text import hint_words, looks_hungarian
 from .tools import (ClippyError, ThreadContext, atomic_write_text, current_stop, fmt_ts, log, move_atomic, probe_media,
                     read_json, report_span, write_json)
 from .translate import CaptionTranslator
-from .transcribe import all_words, transcribe
+from .transcribe import (all_words, draft_model, fill, merge_spans, missing, resolve_model, retake, snap, splice,
+                         transcribe)
 
 
 def require_sound(media: Path, source: str) -> None:
@@ -178,6 +179,7 @@ class Project:
         self.title = ""
         self.transcript: dict | None = None
         self.words: list[dict] = []
+        self._second: dict | None = None
         self.stems: dict | None = None
         self._analyses: dict[tuple[float, float], Future] = {}
         self._analyzer: ThreadPoolExecutor | None = None
@@ -252,7 +254,9 @@ class Project:
                 stems = separation.separate(key, st.cache("audio"), gpu=self._gpu, sound=sound)
             vocab = ", ".join(v for v in (o.vocab, hint_words(self.title) if o.title_vocab else "") if v)
             voice = stems["vocals"] if stems else None
-            tr = transcribe(key, st.cache("transcripts"), model_name=o.whisper, language=o.lang,
+            final, device = resolve_model(o.whisper, o.device)
+            draft = draft_model() if final == "large-v3" and device == "cuda" else ""
+            tr = transcribe(key, st.cache("transcripts"), model_name=draft or o.whisper, language=o.lang,
                             device=o.device, vocab=vocab, audio_source=voice, gpu=self._gpu, sound=sound)
             if o.align and align.available():
                 digest = hashlib.sha1(json.dumps(tr, ensure_ascii=False).encode("utf-8")).hexdigest()[:10]
@@ -260,8 +264,61 @@ class Project:
                                  st.cache("transcripts") / f"{key.stem}.{digest}.aligned.json", gpu=self._gpu)
             elif o.align:
                 tr = align.refine_onsets(tr, voice or sound or key)
-        self.stems, self.transcript, self.words = stems, tr, all_words(tr)
+            heard = tr
+            if draft:
+                digest = hashlib.sha1(json.dumps(tr, ensure_ascii=False).encode("utf-8")).hexdigest()[:10]
+                path = st.cache("transcripts") / f"{key.stem}.{digest}.{final}.json"
+                self._second = {"path": path, "src": voice or sound or key, "model": final, "device": device,
+                                "language": tr["language"], "vocab": vocab}
+                heard = read_json(path) if path.exists() else {**tr, "refined": []}
+                self._second["done"] = heard["refined"]
+        self.stems, self.transcript, self.words = stems, tr, all_words(heard)
         return self
+
+    def refine(self, spans: list[tuple[float, float]]) -> list[dict] | None:
+        """With a draft transcript (transcribe.draft_model) the words of `spans` are heard again with large-v3, once
+        per stretch of the video (kept in the cache). Returns the words then, None without a draft."""
+        second = self._second
+        if second is None:
+            return None
+        duration = float(self.transcript.get("duration") or 0.0)
+        if not any(missing(second["done"], max(0.0, lo), min(hi, duration or hi)) for lo, hi in spans):
+            return self.words
+        with SOURCE.hold(self.video_stem):
+            heard = read_json(second["path"]) if second["path"].exists() else {**self.transcript, "refined": []}
+            todo = merge_spans([cut for lo, hi in spans for a, b in missing(heard["refined"], max(0.0, lo),
+                                                                              min(hi, duration or hi))
+                                if (cut := snap(heard["segments"], a, b, duration)) is not None])
+            if todo:
+                try:
+                    heard = self._hear_again(heard, todo)
+                except ClippyError:
+                    raise
+                except Exception as exc:
+                    log(f"[transcribe] second take skipped ({type(exc).__name__}: {str(exc)[:120]})")
+                    return self.words
+            second["done"] = heard["refined"]
+        self.words = all_words(heard)
+        return self.words
+
+    def _hear_again(self, heard: dict, todo: list[tuple[float, float]]) -> dict:
+        second = self._second
+        first = [w for s in heard["segments"] for w in s["words"]]
+        takes = retake(second["src"], todo, second["model"], second["device"], second["language"], second["vocab"],
+                       gpu=self._gpu, reference=first)
+        fresh = [s for take in takes for s in take]
+        if fresh and self.opts.align and align.available():
+            fresh = align.align({"segments": fresh}, second["src"], None, gpu=self._gpu,
+                                span=(todo[0][0], todo[-1][1]))["segments"]
+        elif fresh and self.opts.align:
+            fresh = align.refine_onsets({"segments": fresh}, second["src"])["segments"]
+        segments = heard["segments"]
+        for lo, hi in todo:
+            segments = splice(segments, fill([s for s in fresh if lo <= s["start"] < hi], first, lo, hi), lo, hi)
+        heard = {**heard, "segments": segments, "refined": [list(s) for s in merge_spans(
+            [tuple(s) for s in heard["refined"]] + todo)]}
+        write_json(second["path"], heard)
+        return heard
 
     def _download_in_background(self, remote: Remote) -> None:
         if self._downloader is None:
@@ -322,7 +379,7 @@ class Project:
                                 instructions=wishes, avoid=avoid,
                                 cache=PickCache(self.storage.cache("picks"), self.video_stem) if self.video_stem else None,
                                 signals=reactions, lessons=lessons, speakers=self.speaker_turns,
-                                chapters=self.meta["chapters"])
+                                chapters=self.meta["chapters"], refine=self.refine)
         if not clips and short and o.whole and not avoid:
             log("[hook] the picker found nothing: the whole moment becomes the clip")
             clips = [self.whole_moment(llm, duration, o, re.findall(r"#\w+", wishes or "")[:5])]
@@ -486,6 +543,7 @@ class Project:
         settings = replace(settings, analyzer=self.analyze)
         if o.title_bar:
             settings = replace(settings, title_bar=clip.title)
+        self.refine([(clip.start, clip.end)])
         analysis = self._prefetched(clip)
         out_file = dest / f"{name}.mp4"
         work = self.storage.scratch(self.scratch_root)
