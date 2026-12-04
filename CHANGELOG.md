@@ -349,6 +349,8 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- The web app works again on a fresh install: opentelemetry-api 1.46 broke every request through FastAPI's
+  telemetry, so it is held below 1.46.
 - "No rough words" also leaves out the double-s forms of the rough verb ("basszák", "bassza"), which slipped
   through; the bass ("basszus", "basszista", "basszusgitár") stays.
 - `clippy eval` counts the LLM calls a picking step makes side by side too (the window picks were not counted).
