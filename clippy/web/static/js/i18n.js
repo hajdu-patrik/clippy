@@ -331,7 +331,7 @@ const UI = {
   "watch.every1440": "once a day",
   "watch.autopost": "Post the new clips automatically (optional)",
   "watch.slots": "This channel's daily posting times, one clip each",
-  "watch.slotsHint": "Only for this channel's new clips. YouTube goes public, TikTok to your drafts. Leave the platforms and the times empty to post by hand.",
+  "watch.slotsHint": "Only for this channel's new clips, each at a random minute around its time, different on each platform, in the same order. YouTube goes public, TikTok to your drafts. Leave the platforms and the times empty to post by hand.",
   "watch.latest": "Clip the newest video now too",
   "watch.save": "Start watching",
   "watch.added": "Watching. New videos will become clips.",
