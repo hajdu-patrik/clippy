@@ -1,9 +1,11 @@
-"""Planned posts: a clip goes out at a set time, or into the next free daily slot of a watched channel. A platform
-that schedules by itself (YouTube) gets the clip at once with its time on it, so it goes out even while this
-computer is off; the others wait in Clippy's own plan."""
+"""Planned posts: a clip goes out at a set time, or into the next free daily slot of a watched channel, at a random
+minute of that slot's window on each platform. A platform that schedules by itself (YouTube) gets the clip at once
+with its time on it, so it goes out even while this computer is off; the others wait in Clippy's own plan."""
 
 from __future__ import annotations
 
+import math
+import random
 import re
 import time
 from datetime import datetime, timedelta
@@ -17,6 +19,8 @@ LEAD = 300.0
 DAYS_AHEAD = 60
 MIN_AHEAD = 60.0
 OWN_LEAD = 600.0
+GAP = 30
+JITTER = 45
 
 
 def parse_slots(text) -> list[str]:
@@ -42,21 +46,59 @@ def clean_slots(text) -> list[str]:
     return sorted(parse_slots(text))
 
 
+def windows(slots: list[str]) -> list[tuple[int, int, int]]:
+    """(slot, earliest, latest) minute of the day of each daily slot, in order: a post lands nearer its own slot than
+    any other, GAP minutes or more from the neighbouring slots' posts, never before the first or after the last slot
+    of the day; a lone slot may move JITTER minutes either way."""
+    marks = sorted({int(s[:2]) * 60 + int(s[3:]) for s in clean_slots(slots)})
+    if len(marks) == 1:
+        return [(marks[0], max(0, marks[0] - JITTER), min(1439, marks[0] + JITTER))]
+    last = len(marks) - 1
+    return [(mark, mark if i == 0 else min(mark, (marks[i - 1] + mark) // 2 + GAP // 2),
+             mark if i == last else max(mark, (mark + marks[i + 1]) // 2 - GAP // 2)) for i, mark in enumerate(marks)]
+
+
+def _free(slots: list[str], taken: set[float], now: float):
+    """(slot, earliest, latest) times of the coming daily slots that hold no post yet; a slot holds the posts from
+    just after the previous slot's window to the end of its own."""
+    start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+    marks = windows(slots)
+    for day in range(DAYS_AHEAD):
+        date = start + timedelta(days=day)
+        stamp = {m: date.replace(hour=m // 60, minute=m % 60).timestamp() for row in marks for m in row}
+        owned = stamp[marks[0][1]]
+        for mark, lo, hi in marks:
+            if not any(owned <= t <= stamp[hi] for t in taken):
+                yield stamp[mark], stamp[lo], stamp[hi]
+            owned = stamp[hi] + 60
+
+
 def next_slots(slots: list[str], count: int, taken: set[float], now: float) -> list[float]:
     """The next `count` free slot times (this computer's local time), at least five minutes from now."""
-    if not slots:
-        return []
-    start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
-    out = []
-    for day in range(DAYS_AHEAD):
-        for slot in slots:
-            hour, minute = map(int, slot.split(":"))
-            due = (start + timedelta(days=day)).replace(hour=hour, minute=minute).timestamp()
-            if due >= now + LEAD and due not in taken:
-                out.append(due)
-                taken.add(due)
-                if len(out) == count:
-                    return out
+    out: list[float] = []
+    if not slots or count < 1:
+        return out
+    for mark, _, _ in _free(slots, taken, now):
+        if mark >= now + LEAD:
+            out.append(mark)
+            taken.add(mark)
+            if len(out) == count:
+                break
+    return out
+
+
+def free_windows(slots: list[str], count: int, taken: set[float], now: float) -> list[tuple[float, float]]:
+    """The next `count` free slots as (earliest, latest) whole-minute post times, at least five minutes from now."""
+    out: list[tuple[float, float]] = []
+    if not slots or count < 1:
+        return out
+    soonest = math.ceil((now + LEAD) / 60) * 60.0
+    for mark, lo, hi in _free(slots, taken, now):
+        if hi >= soonest:
+            out.append((max(lo, soonest), hi))
+            taken.add(mark)
+            if len(out) == count:
+                break
     return out
 
 
@@ -113,15 +155,22 @@ def post_at(db, runner, chat_id: int, number: int, platforms: list[str], options
     return out
 
 
-def plan_in_slots(db, runner, chat_id: int, numbers: list[int], autopost: dict,
-                  now: float | None = None) -> list[dict]:
-    """New clips of a watched channel: one per free slot, the best (lowest number) first; a platform that schedules
-    by itself gets its clip at once."""
+def plan_in_slots(db, runner, chat_id: int, numbers: list[int], autopost: dict, now: float | None = None,
+                  rng: random.Random | None = None) -> list[dict]:
+    """New clips of a watched channel: one per free slot, the best (lowest number) first, each platform at its own
+    random minute of the slot's window, so no platform sees the same time every day and each keeps the clips' order;
+    a platform that schedules by itself gets its clip at once."""
     now = now or time.time()
-    dues = next_slots(autopost.get("slots") or [], len(numbers), taken_times(db, now, runner.jobs_of("publish")), now)
-    return [{"number": number, "due": due,
-             **post_at(db, runner, chat_id, number, autopost["platforms"], autopost.get("options") or {}, due, now)}
-            for number, due in zip(sorted(numbers), dues)]
+    rng = rng or random.SystemRandom()
+    platforms, options = autopost["platforms"], autopost.get("options") or {}
+    free = free_windows(autopost.get("slots") or [], len(numbers), taken_times(db, now, runner.jobs_of("publish")), now)
+    out = []
+    for number, (lo, hi) in zip(sorted(numbers), free):
+        times = {p: rng.randint(int(lo // 60), int(hi // 60)) * 60.0 for p in platforms}
+        for platform, at in times.items():
+            post_at(db, runner, chat_id, number, [platform], options, at, now)
+        out.append({"number": number, "times": times})
+    return out
 
 
 def present(item: dict) -> dict:

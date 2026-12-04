@@ -1,3 +1,4 @@
+import random
 from datetime import datetime
 
 import pytest
@@ -163,22 +164,63 @@ def test_planned_posts_start_on_time_and_skip_deleted_clips(env, tmp_path):
     assert watcher.post_due() == 0
 
 
+class Earliest:
+    def randint(self, a, b):
+        return a
+
+
+def test_slot_windows_keep_the_order_and_the_day_bounds():
+    assert schedule.windows(["10:00", "14:00", "18:00", "22:00"]) == [
+        (600, 600, 705), (840, 735, 945), (1080, 975, 1185), (1320, 1215, 1320)]
+    assert schedule.windows(["20:00"]) == [(1200, 1155, 1245)]
+    assert schedule.windows(["00:10"]) == [(10, 0, 55)]
+    assert schedule.windows(["18:00", "18:20"]) == [(1080, 1080, 1080), (1100, 1100, 1100)]
+
+
+def test_a_slot_with_a_post_anywhere_in_its_window_is_taken():
+    slots = ["18:00", "21:00"]
+    assert schedule.next_slots(slots, 2, {at(15, 19, 50)}, at(15, 12)) == [at(15, 18), at(16, 18)]
+    assert schedule.free_windows(slots, 1, set(), at(15, 18, 30)) == [(at(15, 18, 35), at(15, 19, 15))]
+    assert schedule.free_windows(slots, 1, set(), at(15, 19, 20)) == [(at(15, 19, 45), at(15, 21))]
+
+
 def test_new_clips_of_a_watch_fill_the_free_slots(env, tmp_path):
     watcher, lister, now = env
     db = watcher.db
     first, second = db.create_chat("a"), db.create_chat("b")
     autopost = {"platforms": ["youtube"], "options": {}, "slots": ["18:00", "21:00"]}
-    made = schedule.plan_in_slots(db, watcher.runner, first["id"], [2, 1], autopost, now[0])
-    assert [s["due"] for s in made] == [at(15, 18), at(15, 21)]
-    planned = schedule.plan_in_slots(db, watcher.runner, second["id"], [1], autopost, now[0])
-    assert [(s["number"], s["due"]) for s in planned] == [(1, at(16, 18))]
+    made = schedule.plan_in_slots(db, watcher.runner, first["id"], [2, 1], autopost, now[0], Earliest())
+    assert made == [{"number": 1, "times": {"youtube": at(15, 18)}}, {"number": 2, "times": {"youtube": at(15, 19, 45)}}]
+    planned = schedule.plan_in_slots(db, watcher.runner, second["id"], [1], autopost, now[0], Earliest())
+    assert planned == [{"number": 1, "times": {"youtube": at(16, 18)}}]
     assert db.planned() == []
     assert [(j.payload["clip"], j.payload["options"]["youtube"]["publish_at"]) for j in watcher.runner.pending] == [
-        (1, at(15, 18)), (2, at(15, 21)), (1, at(16, 18))]
+        (1, at(15, 18)), (2, at(15, 19, 45)), (1, at(16, 18))]
     both = {**autopost, "platforms": ["youtube", "tiktok"]}
-    schedule.plan_in_slots(db, watcher.runner, second["id"], [2], both, now[0])
-    assert [(s["platforms"], s["due"]) for s in db.planned()] == [(["tiktok"], at(16, 21))]
+    schedule.plan_in_slots(db, watcher.runner, second["id"], [2], both, now[0], Earliest())
+    assert [(s["platforms"], s["due"]) for s in db.planned()] == [(["tiktok"], at(16, 19, 45))]
     assert watcher.runner.pending[-1].payload["platforms"] == ["youtube"]
+
+
+def test_random_post_times_differ_by_platform_and_day_but_keep_each_platforms_order(env):
+    watcher, lister, now = env
+    db = watcher.db
+    now[0] = at(15, 8)
+    autopost = {"platforms": ["youtube", "tiktok", "instagram"], "options": {},
+                "slots": ["10:00", "14:00", "18:00", "22:00"]}
+    days = [schedule.plan_in_slots(db, watcher.runner, db.create_chat(str(d))["id"], [4, 2, 3, 1], autopost, now[0],
+                                   random.Random(d)) for d in range(3)]
+    for d, made in enumerate(days):
+        assert [m["number"] for m in made] == [1, 2, 3, 4]
+        for platform in autopost["platforms"]:
+            times = [m["times"][platform] for m in made]
+            assert times == sorted(times) and len(set(times)) == 4
+            assert all(t % 60 == 0 for t in times)
+            assert at(15 + d, 10) <= times[0] and times[-1] <= at(15 + d, 22)
+            assert all(b - a >= schedule.GAP * 60 for a, b in zip(times, times[1:]))
+    every = [m["times"] for made in days for m in made]
+    assert any(len(set(t.values())) > 1 for t in every)
+    assert len({datetime.fromtimestamp(t["tiktok"]).strftime("%H:%M") for t in every}) > 4
 
 
 @pytest.fixture

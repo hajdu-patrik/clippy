@@ -162,6 +162,10 @@ change, what changed rather than how; dates are ISO 8601.
   profile / channel / playlist link, no video in the post, no sound, each with what helps.
 
 ### Changed
+- A watched channel's automatic posts no longer go out at the exact daily times on every platform at once: each
+  platform posts each clip at its own random minute of the time's window (between the first and the last time of the
+  day, 30 minutes or more apart), in the same clip order on every platform; a slot counts as taken when any post falls
+  in its window.
 - Less CI: a pre-push hook runs lint and tests unless pre-commit already passed on the pushed tree; GitHub CI runs
   only when code, tests, the site or the dependencies change, on 4 runners instead of 6; Vercel rebuilds the site
   only when `docs/` changes.
