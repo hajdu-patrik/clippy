@@ -231,4 +231,5 @@ def test_ab_variant_tracking_platform_captions_and_playbook_route(tmp_path):
                         headers={"X-Clippy-Request": "1"})
     pb = client.get("/api/results/playbook")
     assert pb.status_code == 200 and pb.json()["format"] == 1
+    assert not storage.channel_playbook.exists()
 

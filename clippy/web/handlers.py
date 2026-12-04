@@ -17,8 +17,6 @@ from ..concurrency import RENDER, GuardedLLM
 from ..editing.render.base import BaseRender, BaseStore
 from ..editing.repository import TimelineRepository
 from ..highlights import Clip, text_language_name, write_texts
-
-_DEFAULT_WRITE_TEXTS = write_texts
 from ..i18n import t
 from ..llm import create_llm, create_smart_llm
 from ..pipeline import Options, Project, post_text
@@ -463,11 +461,8 @@ class TextsJob(JobHandler):
         smart_raw = (create_smart_llm(base_llm, ctx.runner.storage)
                      if proj.opts.llm is None and proj.opts.model is None else base_llm)
         llm = GuardedLLM(smart_raw)
-        if write_texts is _DEFAULT_WRITE_TEXTS:
-            changed = write_texts(llm, clips, proj.words, proj.title, language,
-                                  lessons=results.unified_lessons(ctx.db, ctx.runner.storage))
-        else:
-            changed = write_texts(llm, clips, proj.words, proj.title, language)
+        changed = write_texts(llm, clips, proj.words, proj.title, language,
+                              lessons=results.unified_lessons(ctx.db, ctx.runner.storage))
         links = Settings(ctx.runner.storage).profile_links()
         for row, clip in zip(rows, clips):
             data = {**row["clip"], "title": clip.title, "description": clip.description, "question": clip.question,

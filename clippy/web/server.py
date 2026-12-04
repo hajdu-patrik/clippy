@@ -536,8 +536,7 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
 
     @app.get("/api/results/playbook")
     def get_playbook():
-        feedback.refresh(storage)
-        return feedback.save_playbook(storage, results.lessons(results.insights(db)))
+        return feedback.build_playbook(storage, results.lessons(results.insights(db)))
 
     @app.post("/api/results/sync")
     async def sync_channel_results():
