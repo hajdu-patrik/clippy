@@ -240,7 +240,10 @@ posting times you keep at the top of the Calendar, and the next free one). YouTu
 even while this computer is off; the other platforms wait in Clippy's plan, which has to be running, and can be moved
 or removed in the Calendar. A YouTube video's time is changed or removed in YouTube Studio (Clippy's YouTube access can
 upload but not edit), and the Calendar links there. A watched channel can also post its new clips by itself: give it the platforms and the daily times
-(*18:00, 21:00*) and each new clip takes the next free time, one clip per time across all channels. That is off until
+(*10:00, 14:00, 18:00, 22:00*) and each new clip takes the next free time, one clip per time across all channels.
+Each platform posts it at its own random minute nearer that time than any other (never before the first or after
+the last time of the day, 30 minutes or more from the clips around it), so no platform sees posts at the same minute
+every day, and every platform gets the clips in the same order. That is off until
 you set both, and it uses your own connected accounts (YouTube public, TikTok drafts).
 
 **Learning from the results.** The numbers of every post (views, likes, comments, shares, how much people watch)
