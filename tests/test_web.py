@@ -548,7 +548,7 @@ def test_old_clips_get_new_titles_and_descriptions(env, monkeypatch):
     run_pending(runner)
     client.put("/api/settings", json={"profile_links": "TikTok: https://www.tiktok.com/@me"})
 
-    def write(llm, clips, words, title, language):
+    def write(llm, clips, words, title, language, lessons=""):
         for i, c in enumerate(clips):
             c.title, c.description = f"Nobody expected #{i}", f"Teaser {i}."
         return len(clips)
