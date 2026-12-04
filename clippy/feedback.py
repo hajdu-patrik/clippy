@@ -376,8 +376,8 @@ def sync_youtube_channel(storage: Storage, http, tokens, limit: int = 50) -> int
     return added
 
 
-def save_playbook(storage: Storage, db_lessons: str = "") -> dict:
-    """Persist a structured Channel Playbook combining outside logs and in-app post analytics."""
+def build_playbook(storage: Storage, db_lessons: str = "") -> dict:
+    """A structured Channel Playbook combining outside logs and in-app post analytics."""
     data = load(storage)
     scored = scores(data)
     best = [s for s in scored if s["factor"] >= BETTER][:6]
@@ -390,6 +390,12 @@ def save_playbook(storage: Storage, db_lessons: str = "") -> dict:
         "losers": [{"title": s["title"], "factor": s["factor"], "seconds": s["seconds"]} for s in worst],
         "patterns": patterns(scored), "brief": "\n".join(brief_parts),
     }
+    return doc
+
+
+def save_playbook(storage: Storage, db_lessons: str = "") -> dict:
+    """The Channel Playbook, saved for the picker."""
+    doc = build_playbook(storage, db_lessons)
     write_json(storage.channel_playbook, doc)
     return doc
 
