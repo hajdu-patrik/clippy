@@ -162,6 +162,10 @@ change, what changed rather than how; dates are ISO 8601.
   profile / channel / playlist link, no video in the post, no sound, each with what helps.
 
 ### Changed
+- A watched channel's automatic posts no longer go out at the exact daily times on every platform at once: each
+  platform posts each clip at its own random minute of the time's window (between the first and the last time of the
+  day, 30 minutes or more apart), in the same clip order on every platform; a slot counts as taken when any post falls
+  in its window.
 - Less CI: a pre-push hook runs lint and tests unless pre-commit already passed on the pushed tree; GitHub CI runs
   only when code, tests, the site or the dependencies change, on 4 runners instead of 6; Vercel rebuilds the site
   only when `docs/` changes.
@@ -345,6 +349,8 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- The web app works again on a fresh install: opentelemetry-api 1.46 broke every request through FastAPI's
+  telemetry, so it is held below 1.46.
 - "No rough words" also leaves out the double-s forms of the rough verb ("basszák", "bassza"), which slipped
   through; the bass ("basszus", "basszista", "basszusgitár") stays.
 - `clippy eval` counts the LLM calls a picking step makes side by side too (the window picks were not counted).
