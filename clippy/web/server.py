@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, StringConstraints
 
-from .. import categories, i18n, streamers
+from .. import categories, feedback, i18n, streamers
 from ..editing.assets import LIMITS
 from ..tools import ClippyError, log
 from ..download import sweep_partials
@@ -533,6 +533,18 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     @app.post("/api/results/refresh")
     def refresh_results():
         return {"read": watcher.measure(), **results.insights(db)}
+
+    @app.get("/api/results/playbook")
+    def get_playbook():
+        feedback.refresh(storage)
+        return feedback.save_playbook(storage, results.lessons(results.insights(db)))
+
+    @app.post("/api/results/sync")
+    async def sync_channel_results():
+        added = await run_in_threadpool(
+            feedback.sync_youtube_channel, storage, accounts.http, accounts.tokens("youtube"))
+        doc = feedback.save_playbook(storage, results.lessons(results.insights(db)))
+        return {"synced": added, "playbook": doc}
 
     @app.get("/api/streamers")
     def list_streamers():

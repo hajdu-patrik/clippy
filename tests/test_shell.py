@@ -16,8 +16,8 @@ def test_every_command_and_clip_flag_is_in_both_completion_scripts():
     assert "--layout" in flags and "--cta" in flags and "--help" not in flags
     for f in flags:
         assert f"'{f}'" in ps and f'"{f}"' in lua
-    assert "'clip|--layout' = @('auto', 'face', 'center', 'blur', 'stream')" in ps
-    assert '"--layout" .. p():addarg({"auto", "face", "center", "blur", "stream"})' in lua
+    assert "'clip|--layout' = @('auto', 'face', 'center', 'blur', 'stream', 'split')" in ps
+    assert '"--layout" .. p():addarg({"auto", "face", "center", "blur", "stream", "split"})' in lua
 
 
 def test_banner_lists_every_command(capsys, monkeypatch):

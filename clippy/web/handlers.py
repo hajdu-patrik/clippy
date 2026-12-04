@@ -17,8 +17,10 @@ from ..concurrency import RENDER, GuardedLLM
 from ..editing.render.base import BaseRender, BaseStore
 from ..editing.repository import TimelineRepository
 from ..highlights import Clip, text_language_name, write_texts
+
+_DEFAULT_WRITE_TEXTS = write_texts
 from ..i18n import t
-from ..llm import create_llm
+from ..llm import create_llm, create_smart_llm
 from ..pipeline import Options, Project, post_text
 from ..publish import PostText, Upload, unconfirmed
 from ..publish.registry import LABELS, POSTING
@@ -457,12 +459,20 @@ class TextsJob(JobHandler):
         clips = [Clip.from_dict(row["clip"]) for row in rows]
         log(f"[edit] writing titles and descriptions for {len(clips)} clip(s)")
         language = text_language_name(ctx.options().captions, proj.spoken_language)
-        changed = write_texts(GuardedLLM(create_llm(proj.opts.llm, proj.opts.model, ctx.runner.storage)), clips, proj.words,
-                              proj.title, language)
+        base_llm = create_llm(proj.opts.llm, proj.opts.model, ctx.runner.storage)
+        smart_raw = (create_smart_llm(base_llm, ctx.runner.storage)
+                     if proj.opts.llm is None and proj.opts.model is None else base_llm)
+        llm = GuardedLLM(smart_raw)
+        if write_texts is _DEFAULT_WRITE_TEXTS:
+            changed = write_texts(llm, clips, proj.words, proj.title, language,
+                                  lessons=results.unified_lessons(ctx.db, ctx.runner.storage))
+        else:
+            changed = write_texts(llm, clips, proj.words, proj.title, language)
         links = Settings(ctx.runner.storage).profile_links()
         for row, clip in zip(rows, clips):
             data = {**row["clip"], "title": clip.title, "description": clip.description, "question": clip.question,
-                    "topic": clip.topic, "alt_title": clip.alt_title}
+                    "topic": clip.topic, "alt_title": clip.alt_title, "hook": clip.hook, "alt_hook": clip.alt_hook,
+                    "hook_formula": clip.hook_formula, "platform_texts": clip.platform_texts}
             stored = ctx.db.update_clip_texts(row["id"], data)
             if stored.get("jpg"):
                 covers.make(Path(stored["jpg"]), clip.title, clip.alt_title,
@@ -491,12 +501,17 @@ class UndoJob(JobHandler):
         return tx("done.undo", clip=number) if EditJob.report(ctx, row, outcome) else tx("done.nothing")
 
 
-def post_of(row: dict, variant: str = "a") -> PostText:
+def post_of(row: dict, variant: str = "a", platform: str = "") -> PostText:
     """What goes up with the video: the clip's title (the B title for variant "b") and the caption part of its post
-    text (not the notes)."""
+    text (not the notes), swapping in the platform-native teaser when one was crafted."""
     clip = Clip.from_dict(row["clip"])
     txt = Path(row["txt"]) if row.get("txt") else None
     caption = caption_of(txt.read_text(encoding="utf-8")) if txt and txt.is_file() else ""
+    plat_lead = (clip.platform_texts or {}).get(platform) if platform else ""
+    if plat_lead and caption and clip.description and caption.startswith(clip.description):
+        caption = plat_lead + caption[len(clip.description):]
+    elif plat_lead and not caption:
+        caption = plat_lead
     title = clip.alt_title if variant == "b" and clip.alt_title else clip.title
     return PostText(title, caption or clip.description or clip.title, tuple(clip.hashtags))
 
@@ -527,7 +542,8 @@ class PublishJob(JobHandler):
         if not platforms:
             raise ClippyError(key="error.no_platform")
         upload = Upload(Path(row["mp4"]), float((row.get("info") or {}).get("duration_out") or 0.0))
-        post, accounts = post_of(row, (p.get("options") or {}).get("variant", "a")), ctx.runner.accounts
+        variant = str((p.get("options") or {}).get("variant") or "a").lower()
+        accounts = ctx.runner.accounts
         done, failed = p.setdefault("done", {}), p.setdefault("failed", {})
         network = []
         interrupted = p.get("sending") or ""
@@ -546,7 +562,7 @@ class PublishJob(JobHandler):
                 try:
                     result = accounts.platform(name).publish(
                         accounts.http, accounts.tokens(name), replace(upload, commit=partial(self.mark, ctx, name)),
-                        post, (p.get("options") or {}).get(name) or {})
+                        post_of(row, variant, name), (p.get("options") or {}).get(name) or {})
                 except Exception as exc:
                     error = self.error_of(exc, name, p.get("sending") == name)
                     if error.key == "error.platform_network":
@@ -560,7 +576,8 @@ class PublishJob(JobHandler):
                     at = ((p.get("options") or {}).get(name) or {}).get("publish_at")
                     ctx.db.add_post(row, name, result.state, result.url, result.remote_id,
                                     cover_due=cover_retry.first_try(time.time()) if result.cover_pending else 0.0,
-                                    publish_at=float(at or 0.0) if result.state == "scheduled" else 0.0)
+                                    publish_at=float(at or 0.0) if result.state == "scheduled" else 0.0,
+                                    variant=variant)
                     done[name] = result.state
                     p.pop("sending", None)
                 ctx.remember()

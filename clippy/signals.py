@@ -16,20 +16,29 @@ import numpy as np
 
 from .tools import ffmpeg_path, json_cache, log, report, report_span
 
-VERSION = 2
+VERSION = 3
 HOP = 0.5
 RATE = 8000
 BASELINE_SEC = 90.0
 SILENT_DB = -50.0
-LAUGH = re.compile(r"\b((h[ae]){2,}h?|lo+l|lmao|rofl|xd+|nevet\w*|kacag\w*)\b|\(laugh|\[laugh|laughs\b|laughter",
-                   re.I)
+LAUGH = re.compile(
+    r"\b((h[aei]){2,}h?|lo+l|lmao|rofl|xd+|nevet(?:és\w*|ett\w*|ek|nek|ünk|ve|gél\w*)|röhög\w*|kacag\w*)\b"
+    r"|\(laugh|\[laugh|laughs\b|laughter|\(nevet|\[nevet",
+    re.I,
+)
 PEAK_LEVEL = 0.45
 PEAK_GAP = 25.0
 TAG_LEVEL = 0.35
 CHAT_QUOTES = 3
 KEY_SAMPLE_SEC, DENSE_KEYS = 30, 8
 HEARD_FLOOR, HEARD_FULL = 0.1, 0.4
-HEARD = (("laughter", "laughter"), ("applause", "applause"), ("cheer", "cheering"))
+HEARD = (("laughter", "laughter"), ("applause", "applause"), ("cheer", "cheering"),
+         ("shout", "shout"), ("gasp", "gasp"))
+SPEECH_RATE_MIN_WORDS = 40
+SPEECH_RATE_WINDOW = 3.0
+PITCH_MIN_WORDS = 20
+BANTER_WINDOW = 10.0
+BANTER_SWITCHES = 3
 REPLAY_BASELINE = 15
 REPLAY_OPENING = 90.0
 REPLAY_FLOOR, REPLAY_START, REPLAY_SPAN = 0.05, 2.0, 4.0
@@ -60,19 +69,70 @@ def rises(values: np.ndarray, hop: float = HOP, floor: float = 3.0, start: float
 
 def loudness_db(path: Path, hop: float = HOP) -> np.ndarray:
     """RMS level in dBFS every `hop` seconds of a whole file, decoded as a stream (a long VOD never sits in memory)."""
+    return audio_prosody(path, hop)[0]
+
+
+def audio_prosody(path: Path, hop: float = HOP) -> tuple[np.ndarray, np.ndarray]:
+    """(RMS dBFS, high-band vocal excitement ratio) every `hop` seconds in one streaming ffmpeg pass."""
     cmd = [ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(RATE),
            "-f", "s16le", "-"]
     block = int(RATE * hop)
-    levels, rest = [], b""
+    freqs = np.fft.rfftfreq(block, 1.0 / RATE)
+    lo_mask = (freqs >= 80.0) & (freqs < 500.0)
+    hi_mask = (freqs >= 500.0) & (freqs <= 3200.0)
+    levels, excites, rest = [], [], b""
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
         while chunk := proc.stdout.read(block * 2 * 240):
             data = rest + chunk
             usable = len(data) // (block * 2) * block * 2
             rest = data[usable:]
             samples = np.frombuffer(data[:usable], np.int16).astype(np.float32) / 32768.0
-            rms = np.sqrt(np.mean(samples.reshape(-1, block) ** 2, axis=1) + 1e-12)
+            frames = samples.reshape(-1, block)
+            rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-12)
             levels.append(20 * np.log10(rms + 1e-9))
-    return np.concatenate(levels) if levels else np.zeros(0)
+            spec = np.abs(np.fft.rfft(frames, axis=1)) ** 2
+            lo_e = spec[:, lo_mask].sum(axis=1) + 1e-12
+            hi_e = spec[:, hi_mask].sum(axis=1) + 1e-12
+            excites.append(10 * np.log10(hi_e / lo_e))
+    if not levels:
+        return np.zeros(0), np.zeros(0)
+    return np.concatenate(levels), np.concatenate(excites)
+
+
+def speech_rate_rises(words: list[dict], length: int, hop: float = HOP) -> list[float]:
+    """0..1 bursts where local speaking speed jumps above the speaker's own rolling baseline."""
+    if len(words) < SPEECH_RATE_MIN_WORDS or length <= 0:
+        return []
+    starts = np.array([float(w["start"]) for w in words], dtype=float)
+    idx = (starts / hop).astype(int)
+    valid = (idx >= 0) & (idx < length)
+    counts = np.bincount(idx[valid], minlength=length).astype(float)
+    win = max(1, int(round(SPEECH_RATE_WINDOW / hop)))
+    rate = np.convolve(counts, np.ones(win) / (win * hop), mode="same")
+    spoken = rate > 0.5
+    if not spoken.any():
+        return []
+    rised = rises(rate, hop, floor=0.8, start=1.8, span=2.5)
+    rised[~spoken] = 0.0
+    return np.round(rised, 3).tolist()
+
+
+def banter_spans(sents: list[dict], window: float = BANTER_WINDOW,
+                 min_switches: int = BANTER_SWITCHES) -> list[tuple[float, float]]:
+    """Time ranges where speakers trade rapid back-and-forth lines (banter, jokes, heated exchange)."""
+    switches = [b["start"] for a, b in zip(sents, sents[1:])
+                if a.get("speaker") and b.get("speaker") and a["speaker"] != b["speaker"]]
+    if len(switches) < min_switches:
+        return []
+    spans: list[tuple[float, float]] = []
+    for i in range(len(switches) - min_switches + 1):
+        if switches[i + min_switches - 1] - switches[i] <= window:
+            a, b = switches[i] - 1.0, switches[i + min_switches - 1] + 2.0
+            if spans and a <= spans[-1][1]:
+                spans[-1] = (spans[-1][0], max(spans[-1][1], b))
+            else:
+                spans.append((max(0.0, a), b))
+    return spans
 
 
 def keyframe_motion(video: Path) -> list[tuple[float, float]]:
@@ -185,13 +245,19 @@ class Signals:
     laughter: list[float] = field(default_factory=list)
     applause: list[float] = field(default_factory=list)
     cheer: list[float] = field(default_factory=list)
+    shout: list[float] = field(default_factory=list)
+    gasp: list[float] = field(default_factory=list)
+    fast: list[float] = field(default_factory=list)
+    pitch: list[float] = field(default_factory=list)
+    music: list[float] = field(default_factory=list)
     chat_lines: list[tuple[float, str]] = field(default_factory=list)
     replayed: list[float] = field(default_factory=list)
 
     @property
     def length(self) -> int:
         return max(len(self.loud), len(self.motion), len(self.chat), len(self.laughter), len(self.applause),
-                   len(self.cheer), len(self.replayed))
+                   len(self.cheer), len(self.shout), len(self.gasp), len(self.fast), len(self.pitch),
+                   len(self.replayed))
 
     def _arr(self, name: str) -> np.ndarray:
         values = np.zeros(self.length)
@@ -204,7 +270,9 @@ class Signals:
         loud, motion, chat = self._arr("loud"), self._arr("motion"), self._arr("chat")
         laugh = np.maximum(curve([(t, 1.0) for t in self.laughs], self.length, self.hop), self._arr("laughter"))
         crowd = np.maximum(self._arr("applause"), self._arr("cheer"))
-        parts = np.vstack([loud, 0.6 * motion, chat, 0.7 * laugh, 0.8 * crowd,
+        vocal = np.maximum(0.85 * self._arr("shout"), 0.65 * self._arr("gasp"))
+        prosody = np.maximum(0.5 * self._arr("fast"), 0.55 * self._arr("pitch"))
+        parts = np.vstack([loud, 0.6 * motion, chat, 0.75 * laugh, 0.8 * crowd, vocal, prosody,
                            REPLAY_WEIGHT * self._arr("replayed")])
         top = parts.max(axis=0)
         together = (parts > TAG_LEVEL).sum(axis=0)
@@ -228,7 +296,7 @@ class Signals:
         a, b = max(0, int(start / self.hop)), max(1, int(end / self.hop) + 1)
         found = []
         for name, values in (("loud", self.loud), ("action", self.motion), ("chat", self.chat),
-                             ("replayed", self.replayed)):
+                             ("replayed", self.replayed), ("fast", self.fast), ("excited", self.pitch)):
             if values and max(values[a:b] or [0.0]) >= TAG_LEVEL:
                 found.append(name)
         for name, kind in HEARD:
@@ -239,8 +307,10 @@ class Signals:
         return tuple(found)
 
     def has(self, kind: str) -> bool:
-        """Whether this video has a reaction of this kind anywhere (loud, action, chat, replayed)."""
-        values = {"loud": self.loud, "action": self.motion, "chat": self.chat, "replayed": self.replayed}[kind]
+        """Whether this video has a reaction of this kind anywhere."""
+        values = {"loud": self.loud, "action": self.motion, "chat": self.chat, "replayed": self.replayed,
+                  "shout": self.shout, "gasp": self.gasp, "fast": self.fast, "excited": self.pitch,
+                  "music": self.music}[kind]
         return max(values or [0.0]) >= TAG_LEVEL
 
     def tags(self, start: float, end: float) -> str:
@@ -277,8 +347,15 @@ class Signals:
 def heard_levels(heard, length: int, hop: float = HOP) -> dict[str, list[float]]:
     """The sound event model's frames on the hop grid, 0..1: nothing below HEARD_FLOOR, sure from HEARD_FULL."""
     out = {}
-    for name, values in (("laughter", heard.laugh), ("applause", heard.applause), ("cheer", heard.cheer)):
-        level = np.clip((np.asarray(values) - HEARD_FLOOR) / (HEARD_FULL - HEARD_FLOOR), 0.0, 1.0)
+    pairs = (("laughter", heard.laugh), ("applause", heard.applause), ("cheer", heard.cheer),
+             ("shout", getattr(heard, "shout", ())), ("gasp", getattr(heard, "gasp", ())),
+             ("music", getattr(heard, "music", ())))
+    for name, values in pairs:
+        arr = np.asarray(values, dtype=float)
+        if not len(arr):
+            out[name] = []
+            continue
+        level = np.clip((arr - HEARD_FLOOR) / (HEARD_FULL - HEARD_FLOOR), 0.0, 1.0)
         grid = curve(list(zip(np.asarray(heard.times).tolist(), level.tolist())), length, hop)
         out[name] = np.round(grid, 3).tolist()
     return out
@@ -311,11 +388,18 @@ def build(sound: Path | None, words: list[dict], video: Path | None = None, chat
     out = Signals(hop=hop, laughs=[w["start"] for w in words if LAUGH.search(w.get("word") or "")])
     if sound is not None:
         report(0.1)
-        db = loudness_db(sound, hop)
+        db, excite = audio_prosody(sound, hop)
         loud = rises(db, hop)
         loud[db < SILENT_DB] = 0.0
         out.loud = np.round(loud, 3).tolist()
+        if len(words) >= PITCH_MIN_WORDS and len(excite):
+            pitch = rises(excite, hop, floor=2.5, start=2.0, span=2.5)
+            pitch[db < SILENT_DB + 12.0] = 0.0
+            out.pitch = np.round(pitch, 3).tolist()
     length = len(out.loud)
+    if words:
+        length = max(length, int(max(w["end"] for w in words) / hop) + 1)
+        out.fast = speech_rate_rises(words, length, hop)
     if heard:
         length = _hear(out, heard, length, hop)
     if video is not None:

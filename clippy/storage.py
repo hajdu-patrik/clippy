@@ -54,6 +54,14 @@ class Storage:
         return self._dir("results") / "outside.json"
 
     @property
+    def channel_playbook(self) -> Path:
+        return self._dir("results") / "playbook.json"
+
+    @property
+    def glossary_file(self) -> Path:
+        return self.web / "glossary.json"
+
+    @property
     def golden_file(self) -> Path:
         return self._dir("eval") / "golden.json"
 

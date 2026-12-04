@@ -25,9 +25,52 @@ def available() -> bool:
         return False
 
 
-def romanize(word: str) -> str:
+HU_DIGITS = ("nulla", "egy", "ketto", "harom", "negy", "ot", "hat", "het", "nyolc", "kilenc")
+HU_TENS = ("", "tiz", "husz", "harminc", "negyven", "otven", "hatvan", "hetven", "nyolcvan", "kilencven")
+EN_DIGITS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+EN_TEENS = ("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
+EN_TENS = ("", "ten", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+
+
+def _number_words(num: int, hu: bool) -> str:
+    if num < 0 or num > 999999:
+        return "".join((HU_DIGITS if hu else EN_DIGITS)[int(d)] for d in str(abs(num))[:6])
+    if num < 10:
+        return (HU_DIGITS if hu else EN_DIGITS)[num]
+    if hu:
+        if num < 100:
+            t, u = divmod(num, 10)
+            if u == 0:
+                return HU_TENS[t]
+            stem = "tizen" if t == 1 else "huszon" if t == 2 else HU_TENS[t]
+            return stem + HU_DIGITS[u]
+        if num < 1000:
+            h, rem = divmod(num, 100)
+            head = "szaz" if h == 1 else HU_DIGITS[h] + "szaz"
+            return head + (_number_words(rem, True) if rem else "")
+        th, rem = divmod(num, 1000)
+        head = "ezer" if th == 1 else _number_words(th, True) + "ezer"
+        return head + (_number_words(rem, True) if rem else "")
+    if num < 20:
+        return EN_TEENS[num - 10]
+    if num < 100:
+        t, u = divmod(num, 10)
+        return EN_TENS[t] + (EN_DIGITS[u] if u else "")
+    if num < 1000:
+        h, rem = divmod(num, 100)
+        return EN_DIGITS[h] + "hundred" + (_number_words(rem, False) if rem else "")
+    th, rem = divmod(num, 1000)
+    return _number_words(th, False) + "thousand" + (_number_words(rem, False) if rem else "")
+
+
+def romanize(word: str, language: str = "") -> str:
+    lang = language.lower()
     s = unicodedata.normalize("NFKD", word.lower())
     s = "".join(c for c in s if not unicodedata.combining(c))
+    if lang.startswith(("hu", "en")):
+        hu = lang.startswith("hu")
+        s = s.replace("%", " szazalek " if hu else " percent ")
+        s = re.sub(r"\d+", lambda m: _number_words(int(m.group(0)), hu), s)
     s = re.sub(r"[^a-z']", "", s)
     return s or "*"
 
@@ -106,6 +149,7 @@ def _align(transcript: dict, audio_path: Path, cache: Path | None, span: tuple[f
     moved = kept = 0
     segments = []
     total = max(1, len(transcript["segments"]))
+    language = str(transcript.get("language") or "")
     for i, seg in enumerate(transcript["segments"]):
         if i % 20 == 0:
             report(i / total)
@@ -118,7 +162,7 @@ def _align(transcript: dict, audio_path: Path, cache: Path | None, span: tuple[f
         chunk = audio[int((t0 - base) * SR): int((t1 - base) * SR)]
         new_words = [dict(w) for w in words]
         try:
-            tokens = tokenizer([romanize(w["word"]) for w in words])
+            tokens = tokenizer([romanize(w["word"], language) for w in words])
             wave = torch.from_numpy(np.ascontiguousarray(chunk))[None].to(device)
             with torch.inference_mode():
                 emission, _ = model(wave)
@@ -131,7 +175,7 @@ def _align(transcript: dict, audio_path: Path, cache: Path | None, span: tuple[f
                 s = t0 + sp[0].start * ratio
                 e = t0 + sp[-1].end * ratio
                 score = float(np.mean([x.score for x in sp]))
-                if romanize(orig["word"]) == "*" or score < 0.1 or abs(s - orig["start"]) > 0.8 or e <= s:
+                if romanize(orig["word"], language) == "*" or score < 0.1 or abs(s - orig["start"]) > 0.8 or e <= s:
                     kept += 1
                     continue
                 w["start"], w["end"] = round(s, 3), round(e, 3)

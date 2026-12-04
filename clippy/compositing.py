@@ -153,12 +153,42 @@ class Prebuilt:
         return frame
 
 
+class SplitCompositor:
+    """Two-speaker podcast split-screen: Speaker 1 on top half, Speaker 2 on bottom half, crisp divider between."""
+
+    HALF_H = OUT_H // 2
+    LINE = 6
+
+    @classmethod
+    def _panel(cls, frame: np.ndarray, cx: float, cy: float) -> np.ndarray:
+        H, W = frame.shape[:2]
+        aspect = OUT_W / cls.HALF_H
+        ch = min(float(H), H * 0.85)
+        cw = ch * aspect
+        if cw > W * 0.65:
+            cw = W * 0.65
+            ch = cw / aspect
+        x0 = min(max(cx * W - cw / 2, 0.0), max(0.0, W - cw))
+        y0 = min(max(cy * H - ch * 0.38, 0.0), max(0.0, H - ch))
+        sx, sy = OUT_W / cw, cls.HALF_H / ch
+        m = np.float32([[sx, 0, -x0 * sx], [0, sy, -y0 * sy]])
+        return cv2.warpAffine(frame, m, (OUT_W, cls.HALF_H), flags=cv2.INTER_LANCZOS4,
+                              borderMode=cv2.BORDER_REPLICATE)
+
+    def compose(self, frame: np.ndarray, plan: FramePlan) -> np.ndarray:
+        top = self._panel(frame, plan.cx, plan.cy)
+        bot = self._panel(frame, 0.72 if plan.cx2 is None else plan.cx2, 0.4 if plan.cy2 is None else plan.cy2)
+        out = np.vstack([top, bot])
+        out[self.HALF_H - self.LINE // 2: self.HALF_H + self.LINE // 2] = 0
+        return out
+
+
 class LayoutCompositor:
     """Dispatches each frame to the compositor of its plan's mode."""
 
     def __init__(self, facecam: tuple[float, float, float, float] | None = None):
         self.by_mode: dict[str, Compositor] = {"crop": CropCompositor(), "fit": FitCompositor(),
-                                               "square": FitCompositor(square=True)}
+                                               "square": FitCompositor(square=True), "split": SplitCompositor()}
         if facecam:
             self.by_mode["stream"] = StreamCompositor(facecam)
             self.by_mode["cam"] = CamCompositor(facecam)

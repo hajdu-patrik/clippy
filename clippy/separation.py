@@ -89,16 +89,36 @@ def _separate(video: Path, vocals_p: Path, music_p: Path, chunk_sec: float, pad_
 
 
 def ducked_mix(stems: dict[str, Path], cache_dir: Path, video: Path, duck_db: float) -> Path:
-    """Voice at 0 dB + music/FX lowered by duck_db: dialogue-forward mix for phone speakers."""
+    """Voice at 0 dB + music/FX dynamically ducked under speech via sidechain compression, breathing back during pauses."""
     out = cache_dir / f"{video.stem}.duck{int(round(duck_db))}.flac"
     if out.exists():
         return out
+    ratio = max(2.0, min(12.0, 1.0 + duck_db * 0.75))
+    floor_db = max(1.0, duck_db * 0.45)
     with atomic_path(out) as tmp:
+        graph = (f"[0:a]asplit=2[v_mix][v_sc];"
+                 f"[1:a]volume=-{floor_db:.1f}dB[m_low];"
+                 f"[m_low][v_sc]sidechaincompress=threshold=0.03:ratio={ratio:.1f}:attack=25:release=320[m_duck];"
+                 f"[v_mix][m_duck]amix=inputs=2:normalize=0:dropout_transition=0[a]")
         cmd = [ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-y", "-i", str(stems["vocals"]),
-               "-i", str(stems["music"]), "-filter_complex",
-               f"[1:a]volume=-{duck_db:.1f}dB[m];[0:a][m]amix=inputs=2:normalize=0:dropout_transition=0[a]",
+               "-i", str(stems["music"]), "-filter_complex", graph,
                "-map", "[a]", "-c:a", "flac", str(tmp)]
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             raise ffmpeg_failed("mixing the voice and the music", proc.stderr)
     return out
+
+
+def needs_separation(sound: Path) -> bool:
+    """Quick YAMNet music/noise check on the audio: returns False only when clean speech with negligible music is found."""
+    from . import audio_events
+
+    if not audio_events.ready():
+        return True
+    try:
+        heard = audio_events.listen(sound)
+    except Exception:
+        return True
+    if not len(heard.music):
+        return True
+    return float(np.mean(heard.music >= 0.25)) >= 0.05

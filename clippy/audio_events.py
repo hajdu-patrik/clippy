@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -23,9 +23,20 @@ RATE = 16000
 FRAME_HOP = 0.48
 CHUNK_FRAMES = 250
 THREADS = min(4, os.cpu_count() or 4)
-CLASSES = {"laugh": (13, 15, 16, 17, 18), "applause": (58, 62), "cheer": (61,)}
+CLASSES = {
+    "laugh": (13, 15, 16, 17, 18, 19),
+    "applause": (58, 62),
+    "cheer": (61,),
+    "shout": (7, 8, 9, 10, 11),
+    "gasp": (24, 39, 41),
+    "music": (132,),
+}
 _session = None
 _ready: bool | None = None
+
+
+def _empty() -> np.ndarray:
+    return np.zeros(0, np.float32)
 
 
 @dataclass
@@ -35,6 +46,9 @@ class Heard:
     laugh: np.ndarray
     applause: np.ndarray
     cheer: np.ndarray
+    shout: np.ndarray = field(default_factory=_empty)
+    gasp: np.ndarray = field(default_factory=_empty)
+    music: np.ndarray = field(default_factory=_empty)
 
 
 def _sha256(path: Path) -> str:
@@ -85,8 +99,13 @@ def loudest(heards: list[Heard]) -> Heard:
     """The surest of several listenings of one video, frame by frame (the voice stem hears the laughter, the
     music/noise stem the applause and cheering)."""
     n = min(len(h.times) for h in heards)
-    top = {name: np.max([getattr(h, name)[:n] for h in heards], axis=0) for name in ("laugh", "applause", "cheer")}
-    return Heard(heards[0].times[:n], top["laugh"], top["applause"], top["cheer"])
+
+    def peak(name: str) -> np.ndarray:
+        arrays = [getattr(h, name)[:n] for h in heards if len(getattr(h, name)) >= n]
+        return np.max(arrays, axis=0) if arrays else np.zeros(n, np.float32)
+
+    return Heard(heards[0].times[:n], peak("laugh"), peak("applause"), peak("cheer"),
+                 peak("shout"), peak("gasp"), peak("music"))
 
 
 def _scores(session, samples: np.ndarray) -> np.ndarray:
@@ -120,4 +139,4 @@ def listen(path: Path) -> Heard:
     scores = np.concatenate(rows) if rows else np.zeros((0, 521), np.float32)
     times = (np.arange(len(scores)) + 1) * FRAME_HOP
     pick = {name: scores[:, list(idx)].max(axis=1) for name, idx in CLASSES.items()}
-    return Heard(times, pick["laugh"], pick["applause"], pick["cheer"])
+    return Heard(times, pick["laugh"], pick["applause"], pick["cheer"], pick["shout"], pick["gasp"], pick["music"])

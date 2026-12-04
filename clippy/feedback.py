@@ -230,30 +230,83 @@ def views_at(snapshots: list[list], created: float, age: float = AT) -> tuple[fl
     return float(v1), abs(a1 - age) <= NEAR
 
 
+def _engagement(snapshots: list[list]) -> float | None:
+    """Weighted engagement rate (likes + 3 * comments) / views from the newest snapshot with views."""
+    for s in reversed(snapshots):
+        if len(s) >= 4 and s[1] > 0:
+            return round((float(s[2]) + 3.0 * float(s[3])) / float(s[1]), 4)
+    return None
+
+
 def scores(data: dict) -> list[dict]:
     """Every clip with ripe posts: how it did against the usual of our clips on the same platform, as a factor,
     pulled toward 1 while a platform has few clips (empirical Bayes: n / (n + SHRINK) of the log effect)."""
-    per_platform: dict[str, list[tuple[str, float, bool]]] = {}
+    per_platform: dict[str, list[tuple[str, float, bool, float | None]]] = {}
     for post in data["posts"].values():
         got = views_at(post["snapshots"], post["created"])
         if got is not None and post["clip"] in data["clips"]:
-            per_platform.setdefault(post["platform"], []).append((post["clip"], math.log1p(got[0]), got[1]))
-    effects: dict[str, list[tuple[str, float, bool]]] = {}
+            per_platform.setdefault(post["platform"], []).append(
+                (post["clip"], math.log1p(got[0]), got[1], _engagement(post["snapshots"])))
+    effects: dict[str, list[tuple[str, float, bool, float | None]]] = {}
     for platform, items in per_platform.items():
         if len(items) < MIN_PLATFORM:
             continue
-        usual = statistics.median(v for _, v, _ in items)
+        usual = statistics.median(v for _, v, _, _ in items)
         weight = len(items) / (len(items) + SHRINK)
-        for key, value, exact in items:
-            effects.setdefault(key, []).append((platform, weight * (value - usual) / math.log(2), exact))
+        for key, value, exact, eng in items:
+            effects.setdefault(key, []).append((platform, weight * (value - usual) / math.log(2), exact, eng))
     out = []
     for key, items in effects.items():
         clip = data["clips"][key]
+        engs = [e for _, _, _, e in items if e is not None]
         out.append({**{k: clip[k] for k in ("video", "start", "end", "seconds", "artist", "title")}, "key": key,
-                    "factor": round(2 ** statistics.fmean(e for _, e, _ in items), 2),
-                    "platforms": sorted(p for p, _, _ in items), "exact": all(x for _, _, x in items)})
+                    "factor": round(2 ** statistics.fmean(e for _, e, _, _ in items), 2),
+                    "engagement": round(statistics.fmean(engs), 4) if engs else None,
+                    "platforms": sorted(p for p, _, _, _ in items), "exact": all(x for _, _, x, _ in items)})
     out.sort(key=lambda s: s["factor"], reverse=True)
     return out
+
+
+LENGTH_BUCKETS = ((20, "0-20s"), (35, "20-35s"), (50, "35-50s"), (10 ** 6, "50+s"))
+
+
+def patterns(scored: list[dict]) -> list[str]:
+    """Clear length and title-style patterns discovered across scored clips."""
+    if len(scored) < MIN_CLIPS:
+        return []
+    notes: list[str] = []
+    by_len: dict[str, list[float]] = {}
+    for s in scored:
+        sec = s.get("seconds")
+        if sec is not None and sec > 0:
+            bucket = next(name for limit, name in LENGTH_BUCKETS if sec <= limit)
+            by_len.setdefault(bucket, []).append(math.log2(max(0.05, s["factor"])))
+    for bucket, vals in sorted(by_len.items()):
+        if len(vals) >= 2 and len(vals) < len(scored):
+            f = round(2 ** statistics.fmean(vals), 2)
+            if f >= BETTER or f <= WORSE:
+                notes.append(f"- length {bucket}: {f}x the usual views ({len(vals)} clips)")
+    title_traits = {
+        "titles with a question": lambda t: "?" in t,
+        "titles with a concrete number": lambda t: bool(re.search(r"\d", t)),
+        "short titles (<= 45 chars)": lambda t: 0 < len(t) <= 45,
+    }
+    titled = [s for s in scored if s.get("title")]
+    for label, pred in title_traits.items():
+        hits = [math.log2(max(0.05, s["factor"])) for s in titled if pred(s["title"])]
+        if len(hits) >= 2 and len(hits) < len(titled):
+            f = round(2 ** statistics.fmean(hits), 2)
+            if f >= BETTER or f <= WORSE:
+                notes.append(f"- {label}: {f}x the usual views ({len(hits)} clips)")
+    engs = [(s, s["engagement"]) for s in scored if s.get("engagement") is not None]
+    if len(engs) >= MIN_CLIPS:
+        med_eng = statistics.median(e for _, e in engs)
+        if med_eng > 0:
+            top_eng = [s for s, e in engs if e >= 1.6 * med_eng and s["factor"] >= 1.0][:2]
+            for s in top_eng:
+                if s["title"]:
+                    notes.append(f'- high engagement ("{s["title"]}"): {round(100 * s["engagement"], 1)}% like/comment rate')
+    return notes
 
 
 def _line(s: dict) -> str:
@@ -263,7 +316,7 @@ def _line(s: dict) -> str:
 
 
 def lessons(storage: Storage) -> str:
-    """The clearest winners and losers in plain words for the picker (English); empty with too little data."""
+    """The clearest winners, losers and discovered patterns in plain words for the picker (English)."""
     try:
         found = scores(load(storage))
     except (KeyError, TypeError, ValueError):
@@ -279,7 +332,66 @@ def lessons(storage: Storage) -> str:
     if worst:
         lines.append("Clips that did worse than usual:")
         lines += [_line(s) for s in worst]
+    found_patterns = patterns(found)
+    if found_patterns:
+        lines.append("Patterns from your posted clips:")
+        lines += found_patterns
     return "\n".join(lines)
+
+
+def sync_youtube_channel(storage: Storage, http, tokens, limit: int = 50) -> int:
+    """Import the creator's own YouTube Shorts into the outside results store so the picker learns from the whole channel."""
+    from .publish.stats import youtube_channel_shorts
+
+    found = youtube_channel_shorts(http, tokens, limit=limit)
+    if not found:
+        return 0
+    data = load(storage)
+    now = time.time()
+    added = 0
+    for item in found:
+        vid = item["id"]
+        key = f"yt:{vid}"
+        data["clips"][key] = {
+            "video": vid, "url": f"https://www.youtube.com/shorts/{vid}", "where": f"youtube:{item['channel']}",
+            "start": None, "end": None, "seconds": round(float(item["seconds"]), 1),
+            "artist": item["channel"], "date": datetime.fromtimestamp(item["published"] or now).strftime("%Y-%m-%d"),
+            "title": item["title"][:TITLE_CHARS], "texts": [item["title"], item["description"][:200]],
+        }
+        st = item["stats"]
+        pid = f"youtube:{vid}"
+        entry = data["posts"].setdefault(pid, {"platform": "youtube", "created": float(item["published"] or now),
+                                               "clip": key, "snapshots": []})
+        snap = [now, int(st.get("engaged") if st.get("engaged") is not None else st.get("views", 0)),
+                int(st.get("likes", 0)), int(st.get("comments", 0))]
+        if not any(abs(s[0] - snap[0]) < 3600 for s in entry["snapshots"]):
+            entry["snapshots"].append(snap)
+            entry["snapshots"].sort()
+            added += 1
+        if st.get("watched") is not None:
+            entry["watched"] = st["watched"]
+        if st.get("hold") is not None:
+            entry["hold"] = st["hold"]
+    write_json(store_path(storage), data)
+    return added
+
+
+def save_playbook(storage: Storage, db_lessons: str = "") -> dict:
+    """Persist a structured Channel Playbook combining outside logs and in-app post analytics."""
+    data = load(storage)
+    scored = scores(data)
+    best = [s for s in scored if s["factor"] >= BETTER][:6]
+    worst = [s for s in reversed(scored) if s["factor"] <= WORSE][:5]
+    brief_parts = [x for x in (db_lessons.strip(), lessons(storage).strip()) if x]
+    doc = {
+        "format": 1, "updated": round(time.time(), 1), "total_clips": len(scored),
+        "winners": [{"title": s["title"], "factor": s["factor"], "seconds": s["seconds"],
+                     "engagement": s["engagement"]} for s in best],
+        "losers": [{"title": s["title"], "factor": s["factor"], "seconds": s["seconds"]} for s in worst],
+        "patterns": patterns(scored), "brief": "\n".join(brief_parts),
+    }
+    write_json(storage.channel_playbook, doc)
+    return doc
 
 
 def golden_moments(storage: Storage) -> dict[str, list[dict]]:

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 HEX_COLOR = r"^#[0-9A-Fa-f]{6}$"
 HIGHLIGHTS = ("yellow", "green", "cyan", "red", "white")
-LAYOUTS = ("auto", "face", "center", "blur", "stream")
+LAYOUTS = ("auto", "face", "center", "blur", "stream", "split")
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "wipeleft", "wiperight", "slideleft", "slideright", "slideup",
                "slidedown", "circleopen", "circleclose", "zoomin", "dissolve", "smoothleft", "smoothright")
 FORMATS = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350), "16:9": (1920, 1080)}

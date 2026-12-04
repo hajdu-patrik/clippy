@@ -25,6 +25,7 @@ class CaptionStyle:
     hook_seconds: float = 3.0
     cta_seconds: float = 3.0
     lead: float = 0.05
+    speaker_colors: bool = True
 
     @property
     def font_name(self) -> str:
@@ -39,6 +40,29 @@ COLORS = {
     "red": "&H003C3CFF",
     "white": "&H00FFFFFF",
 }
+SPEAKER_PALETTE = ("yellow", "cyan", "green", "red")
+MUTE_WORDS = frozenset({
+    "a", "az", "egy", "és", "is", "de", "hogy", "ha", "mint", "meg", "vagy", "be", "ki", "le", "fel",
+    "the", "an", "and", "or", "to", "of", "in", "on", "at", "for", "with", "is", "are", "was", "it",
+})
+
+
+def _emphatic(word: str) -> bool:
+    plain = re.sub(r"[^\wáéíóöőúüű!?]", "", word.lower())
+    return any(c.isdigit() for c in word) or word.rstrip("\"”)'").endswith(("!", "?")) or (len(plain) >= 4 and plain not in MUTE_WORDS)
+
+
+def face_safe_margin(an, base_margin: int) -> int:
+    """Nudge caption vertical margin below low faces while keeping captions above the bottom 20% UI safe zone."""
+    bottoms = [max(f.y + f.h for f in fl) for fl in getattr(an, "faces", ()) if fl]
+    if not bottoms:
+        return base_margin
+    bottoms.sort()
+    med_bottom = bottoms[len(bottoms) // 2]
+    caption_top_ratio = 1.0 - (base_margin + 140) / PLAY_H
+    if med_bottom > caption_top_ratio:
+        return max(400, int((1.0 - min(0.79, med_bottom + 0.02)) * PLAY_H) - 100)
+    return base_margin
 
 
 def _esc(text: str) -> str:
@@ -190,8 +214,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         s = max(0.0, w["start"] - clip_start - style.lead)
         if rel:
             s = max(s, rel[-1]["start"] + 0.02)
-        rel.append({"start": s, "end": max(s + 0.05, w["end"] - clip_start), "word": w["word"]})
+        rel.append({"start": s, "end": max(s + 0.05, w["end"] - clip_start), "word": w["word"],
+                    "speaker": w.get("speaker", "")})
     groups = group_words(rel, style.max_words, style.max_chars)
+    seen_speakers = list(dict.fromkeys(w["speaker"] for w in rel if w.get("speaker")))
+    multi_speaker = style.speaker_colors and len(seen_speakers) >= 2
+    speaker_hl = {sp: (hl if i == 0 else COLORS[SPEAKER_PALETTE[i % len(SPEAKER_PALETTE)]])
+                  for i, sp in enumerate(seen_speakers)}
     for gi, grp in enumerate(groups):
         next_start = groups[gi + 1][0]["start"] if gi + 1 < len(groups) else duration
         last_end = grp[-1]["end"]
@@ -204,10 +233,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             end = grp[k + 1]["start"] if k + 1 < len(grp) else group_end
             if end - start < 0.04:
                 continue
+            word_hl = speaker_hl.get(w.get("speaker", ""), hl) if multi_speaker else hl
+            pop = 114 if _emphatic(w["word"]) else 104
             parts = []
             for j, tok in enumerate(tokens):
                 if j == k:
-                    parts.append(rf"{{\c{hl}\fscx108\fscy108\t(0,90,\fscx100\fscy100)}}{tok}{{\r\blur0.6}}")
+                    parts.append(rf"{{\c{word_hl}\fscx{pop}\fscy{pop}\t(0,90,\fscx100\fscy100)}}{tok}{{\r\blur0.6}}")
                 else:
                     parts.append(tok)
             events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{{\\blur0.6}}{' '.join(parts)}")

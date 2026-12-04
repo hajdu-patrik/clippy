@@ -479,13 +479,13 @@ def key_of(name: str, config: dict) -> str:
     return (config.get("keys") or {}).get(name) or env
 
 
-def build_llm(name: str, model: str, key: str = "") -> LLM:
+def build_llm(name: str, model: str, key: str = "", base_url_override: str = "") -> LLM:
     if name not in BACKENDS:
         raise ClippyError(key="error.llm_backend", name=name, choices=", ".join(MODES))
     if not MODEL_NAME.fullmatch(model):
         raise ClippyError(key="error.llm_model_name")
-    base_url = {"ollama": setting("BASE_URL", OLLAMA_URL), "openai": setting("BASE_URL"),
-                "openrouter": OPENROUTER_URL}.get(name, "")
+    base_url = base_url_override or {"ollama": setting("BASE_URL", OLLAMA_URL), "openai": setting("BASE_URL"),
+                                     "openrouter": OPENROUTER_URL}.get(name, "")
     if name == "openai" and not base_url:
         raise ClippyError(key="error.llm_base_url")
     return BACKENDS[name](model, base_url, key)
@@ -495,6 +495,25 @@ def create_llm(backend: str | None = None, model: str | None = None, storage: St
     config = stored(storage)
     name = mode_of(config, backend)
     return build_llm(name, model or model_of(name, config), key_of(name, config))
+
+
+def create_smart_llm(fallback: LLM | None = None, storage: Storage | None = None) -> LLM:
+    """Optional stronger LLM for reranking, viral packaging and Hungarian copywriting (CLIPPY_LLM_SMART_* or
+    llm.json's 'smart' block); falls back to the primary LLM when unset or unavailable."""
+    config = stored(storage)
+    saved = config.get("smart") if isinstance(config.get("smart"), dict) else {}
+    backend = (setting("SMART_BACKEND") or str(saved.get("mode") or "")).strip().lower()
+    if not backend or backend == "none":
+        return fallback if fallback is not None else create_llm(storage=storage)
+    model = (setting("SMART_MODEL") or str(saved.get("model") or "")).strip() or model_of(backend, config)
+    key = (setting("SMART_API_KEY") or str(saved.get("key") or "")).strip() or key_of(backend, config)
+    base_url = (setting("SMART_BASE_URL") or str(saved.get("base_url") or "")).strip()
+    try:
+        built = build_llm(backend, model, key, base_url_override=base_url)
+    except ClippyError as exc:
+        log(f"[llm] smart backend skipped ({exc}); using primary LLM")
+        return fallback if fallback is not None else create_llm(storage=storage)
+    return built
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:

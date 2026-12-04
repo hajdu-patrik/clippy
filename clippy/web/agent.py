@@ -78,7 +78,7 @@ options (all optional, for generate / more):
   n (1-12), min_len / max_len (clip length in seconds), cta (end text, max 80 chars, "" = none; only when asked),
   hook (true/false: burn the suggested opening text over the first 3 s; default false, only when asked),
   title_bar (true/false: the clip's title in a black box at the top for the whole clip; only when asked), highlight ("yellow","green","cyan","red","white"), uppercase (true/false),
-  layout ("auto","face","center","blur","stream"), tighten (true/false: cut dead air), punch (true/false: zoom on cuts; default false),
+  layout ("auto","face","center","blur","stream","split"), tighten (true/false: cut dead air), punch (true/false: zoom on cuts; default false),
   audio ("voice","natural"), duck (0-15 dB music lowering under speech), lang (SPOKEN language of the video: "hu" or "en"; "auto" = detect),
   captions (language of the captions + hook on the video: "hu" or "en"; "auto" = same as spoken; a different one is
   translated automatically, e.g. an English video with Hungarian captions), vocab (names to spell right)

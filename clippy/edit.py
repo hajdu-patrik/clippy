@@ -46,11 +46,15 @@ AFTER_SENTENCE_PADS = (0.2, 0.3)
 
 def build_edit(words_abs: list[dict], clip_start: float, clip_end: float, fps: float,
                env: np.ndarray | None = None, hop: float = HOP, tighten: bool = True,
-               max_gap: float = 0.45, exclude: tuple[tuple[float, float], ...] = ()) -> EditPlan:
+               max_gap: float = 0.45, exclude: tuple[tuple[float, float], ...] = (),
+               preserve_spans: tuple[tuple[float, float], ...] = (),
+               cold_open: tuple[float, float] | None = None) -> EditPlan:
     """Dead air longer than `max_gap` is shortened, never removed: about 0.3 s stays inside a sentence and 0.5 s after
-    one, so the speech keeps its rhythm and a line can land; a sound that goes on past the last word (a trailing
-    word, a laugh) stays whole. `exclude`: source ranges the user cut out (absolute seconds), removed on top."""
+    one, so the speech keeps its rhythm and a line can land; silences inside `preserve_spans` (comedic beats before a
+    punchline) stay intact; `cold_open` (absolute source span) prepends a short payoff teaser at the very start.
+    `exclude`: source ranges the user cut out (absolute seconds), removed on top."""
     span = clip_end - clip_start
+    rel_preserve = [(a - clip_start, b - clip_start) for a, b in preserve_spans]
     rel = [
         {**w, "start": w["start"] - clip_start, "end": w["end"] - clip_start}
         for w in words_abs
@@ -64,8 +68,9 @@ def build_edit(words_abs: list[dict], clip_start: float, clip_end: float, fps: f
         if groups and tighten:
             prev = groups[-1][-1]
             gap = w["start"] - prev["end"]
-            quiet = True
-            if thr is not None and gap > 0:
+            in_beat = any(a <= prev["end"] and w["start"] <= b for a, b in rel_preserve)
+            quiet = not in_beat
+            if quiet and thr is not None and gap > 0:
                 i0, i1 = int(prev["end"] / hop), int(w["start"] / hop)
                 seg = env[max(0, i0): max(0, i1)]
                 quiet = len(seg) == 0 or float(np.mean(seg <= thr)) >= 0.7
@@ -111,6 +116,11 @@ def build_edit(words_abs: list[dict], clip_start: float, clip_end: float, fps: f
         else:
             frames.append([ka, kb])
     frames_t = [(ka, kb) for ka, kb in frames if kb > ka]
+    if cold_open is not None:
+        ca, cb = max(0.0, cold_open[0] - clip_start), min(span, cold_open[1] - clip_start)
+        cka, ckb = int(math.floor(ca * fps)), int(math.ceil(cb * fps))
+        if ckb - cka >= int(0.8 * fps) and cka > int(2.0 * fps):
+            frames_t = [(cka, ckb), *frames_t]
     intervals = [(ka / fps, kb / fps) for ka, kb in frames_t]
 
     out_words, offset = [], 0.0

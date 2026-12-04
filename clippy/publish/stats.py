@@ -35,6 +35,7 @@ class Stats:
     hold: float | None = None
     curve: list | None = None
     engaged: int | None = None
+    subscribers: int | None = None
     published: float | None = field(default=None, compare=False)
 
     def to_json(self) -> dict:
@@ -137,6 +138,8 @@ def youtube_stats(http, tokens: Tokens, ids: list[str], durations: dict[str, flo
                 found.watched = round(min(1.0, float(values.get("averageViewPercentage") or 0) / 100), 3)
                 found.shares = _int(values.get("shares"))
                 found.engaged = _int(values["engagedViews"]) if values.get("engagedViews") is not None else None
+                if values.get("subscribersGained") is not None:
+                    found.subscribers = _int(values["subscribersGained"])
         for video_id in part:
             length = float((durations or {}).get(video_id) or 0)
             if video_id not in out or length <= 0:
@@ -148,6 +151,63 @@ def youtube_stats(http, tokens: Tokens, ids: list[str], durations: dict[str, flo
             if curve:
                 out[video_id].curve, out[video_id].hold = curve, hold_at(curve, HOLD_AT, length)
     return out
+
+
+ISO_DURATION = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
+
+
+def parse_iso_duration(raw: str) -> float:
+    m = ISO_DURATION.fullmatch(str(raw or "").strip())
+    if not m:
+        return 0.0
+    h, mn, s = (int(x or 0) for x in m.groups())
+    return float(h * 3600 + mn * 60 + s)
+
+
+def youtube_channel_shorts(http, tokens: Tokens, limit: int = 50, max_seconds: float = 180.0) -> list[dict]:
+    """Read the authenticated creator's own channel Shorts (up to `limit`) with their statistics and retention."""
+    ch = checked(http.get(f"{YOUTUBE_API}/channels", params={"part": "contentDetails,snippet", "mine": "true"},
+                          headers=bearer(tokens.access_token), timeout=TIMEOUT), "YouTube")
+    items = ch.get("items") or []
+    if not items:
+        return []
+    uploads = ((items[0].get("contentDetails") or {}).get("relatedPlaylists") or {}).get("uploads")
+    channel_name = str((items[0].get("snippet") or {}).get("title") or "")
+    if not uploads:
+        return []
+    ids: list[str] = []
+    token: str | None = None
+    while len(ids) < limit:
+        params = {"part": "contentDetails", "playlistId": uploads, "maxResults": min(50, limit - len(ids))}
+        if token:
+            params["pageToken"] = token
+        page = checked(http.get(f"{YOUTUBE_API}/playlistItems", params=params,
+                                headers=bearer(tokens.access_token), timeout=TIMEOUT), "YouTube")
+        ids.extend(str((it.get("contentDetails") or {}).get("videoId") or "") for it in page.get("items") or [])
+        ids = [x for x in ids if x]
+        token = page.get("nextPageToken")
+        if not token:
+            break
+    if not ids:
+        return []
+    meta: dict[str, dict] = {}
+    for start in range(0, len(ids), BATCH):
+        part = ids[start:start + BATCH]
+        data = checked(http.get(f"{YOUTUBE_API}/videos",
+                                params={"part": "snippet,contentDetails,statistics", "id": ",".join(part)},
+                                headers=bearer(tokens.access_token), timeout=TIMEOUT), "YouTube")
+        for it in data.get("items") or []:
+            dur = parse_iso_duration((it.get("contentDetails") or {}).get("duration", ""))
+            if 0 < dur <= max_seconds:
+                sn = it.get("snippet") or {}
+                meta[it["id"]] = {"id": it["id"], "title": str(sn.get("title") or ""),
+                                  "description": str(sn.get("description") or ""),
+                                  "published": _time(sn.get("publishedAt")) or 0.0,
+                                  "seconds": dur, "channel": channel_name}
+    if not meta:
+        return []
+    stats = youtube_stats(http, tokens, list(meta), {vid: m["seconds"] for vid, m in meta.items()})
+    return [{**m, "stats": stats[vid].to_json()} for vid, m in meta.items() if vid in stats]
 
 
 def instagram_media(http, tokens: Tokens, codes: set[str]) -> dict[str, tuple[str, float | None]]:

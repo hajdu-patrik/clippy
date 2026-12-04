@@ -173,6 +173,8 @@ class DB:
             if "stats" not in {r[1] for r in self.conn.execute("PRAGMA table_info(posts)")}:
                 self.conn.execute("ALTER TABLE posts ADD COLUMN stats TEXT NOT NULL DEFAULT '{}'")
                 self.conn.execute("ALTER TABLE posts ADD COLUMN stats_at REAL NOT NULL DEFAULT 0")
+            if "variant" not in {r[1] for r in self.conn.execute("PRAGMA table_info(posts)")}:
+                self.conn.execute("ALTER TABLE posts ADD COLUMN variant TEXT NOT NULL DEFAULT ''")
             if "cover_due" not in {r[1] for r in self.conn.execute("PRAGMA table_info(posts)")}:
                 self.conn.execute("ALTER TABLE posts ADD COLUMN cover_due REAL NOT NULL DEFAULT 0")
                 self.conn.execute("ALTER TABLE posts ADD COLUMN cover_tries INTEGER NOT NULL DEFAULT 0")
@@ -322,14 +324,15 @@ class DB:
         return cur.rowcount
 
     def add_post(self, clip: dict, platform: str, state: str, url: str = "", remote_id: str = "",
-                 problem: dict | None = None, cover_due: float = 0.0, publish_at: float = 0.0) -> dict:
+                 problem: dict | None = None, cover_due: float = 0.0, publish_at: float = 0.0,
+                 variant: str = "") -> dict:
         """`cover_due`: when to try the cover again that the platform turned down at posting (0: nothing to do).
         `publish_at`: when the platform itself makes an uploaded video public (0: not timed)."""
         cur = self._exec(
             "INSERT INTO posts (chat_id, clip_id, number, platform, state, url, remote_id, problem, created, cover_due, "
-            "publish_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "publish_at, variant) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (clip["chat_id"], clip["id"], clip["number"], platform, state, url, remote_id,
-             json.dumps(problem or {}, ensure_ascii=False), time.time(), cover_due, publish_at))
+             json.dumps(problem or {}, ensure_ascii=False), time.time(), cover_due, publish_at, variant))
         return self._one("SELECT * FROM posts WHERE id = ?", (cur.lastrowid,))
 
     def posted_since(self, clip_id: int, platform: str, since: float) -> bool:

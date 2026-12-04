@@ -18,14 +18,14 @@ from .concurrency import RENDER
 from . import burned
 from . import audio as aud
 from .analysis import ClipAnalysis, Decoder, analyze, use_nvdec
-from .captions import CaptionStyle, TextEvent, write_ass
+from .captions import CaptionStyle, TextEvent, face_safe_margin, write_ass
 from .compositing import OUT_H, OUT_W, CropCompositor, LayoutCompositor, Prebuilt, StreamCompositor
 from .director import guess_facecam, mostly_faces, plan_frames, reaction_windows
 from .edit import EditPlan, build_edit
 from .tools import (ROOT, atomic_path, ffmpeg_failed, ffmpeg_features, ffmpeg_path, fps_rational, log,
                     probe_video, report, report_span, spawn_piped)
 
-LAYOUTS = ("auto", "face", "center", "blur", "stream")
+LAYOUTS = ("auto", "face", "center", "blur", "stream", "split")
 COVER_PAUSE = 0.6
 SYSTEM_FONTS = ("ariblk.ttf", "impact.ttf", "arialbd.ttf", "arial.ttf")
 VIDEO_TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
@@ -57,6 +57,10 @@ class RenderSettings:
     skip_burned: bool = True
     title_bar: str = ""
     analyzer: Callable[[Path, float, float], ClipAnalysis] | None = None
+    punchline_at: float | None = None
+    speaker_changes: tuple[float, ...] = ()
+    preserve_spans: tuple[tuple[float, float], ...] = ()
+    cold_open: tuple[float, float] | None = None
 
 
 TITLE_BAR_Y, TITLE_BAR_STREAM_Y = 250, 120
@@ -155,14 +159,19 @@ class ClipRenderer:
     def render(self, out_file: Path, work: Path, fonts: Path, analysis: ClipAnalysis | None = None) -> dict:
         env = aud.envelope(self.video, self.start, self.span)
         edit = build_edit(self.words, self.start, self.end, self.fps, env=env, tighten=self.s.tighten,
-                          exclude=self.s.exclude)
+                          exclude=self.s.exclude, preserve_spans=self.s.preserve_spans, cold_open=self.s.cold_open)
         with report_span(0.0, 0.3):
             an = analysis or (self.s.analyzer or analyze)(self.video, self.start, self.span)
         facecam = self._facecam(an) if self.s.layout == "stream" else None
         layout = self.s.layout if facecam or self.s.layout != "stream" else ("face" if mostly_faces(an) else "blur")
         reactions = reaction_windows(an, env, aud.HOP, facecam) if self.s.reactions else []
+        sp_frames = tuple(int(round((t - self.start) * an.fps)) for t in self.s.speaker_changes
+                          if self.start < t < self.end)
+        pl_frame = (int(round((self.s.punchline_at - self.start) * an.fps))
+                    if self.s.punchline_at is not None and self.start < self.s.punchline_at < self.end else None)
         plans, shots = plan_frames(an, layout, edit.join_frames, edit.sentence_frames, punch=self.s.punch,
-                                   facecam=facecam, reactions=reactions)
+                                   facecam=facecam, reactions=reactions, speaker_changes=sp_frames,
+                                   punchline_frame=pl_frame)
         prebuilt = facecam is not None and bool(plans) and all(p.mode == "stream" for p in plans)
         compositor = Prebuilt() if prebuilt else LayoutCompositor(facecam)
         self._graph = StreamCompositor(facecam).graph(self.meta["width"], self.meta["height"]) if prebuilt else None
@@ -173,6 +182,8 @@ class ClipRenderer:
             style = self.s.style or CaptionStyle()
             if facecam is not None:
                 style = replace(style, margin_v=StreamCompositor.caption_margin())
+            elif layout != "split":
+                style = replace(style, margin_v=face_safe_margin(an, style.margin_v))
             write_ass(work / "captions.ass", words, 0.0, edit.duration, style, hook=hook, cta=self.s.cta,
                       texts=title_bar(self.s.title_bar, edit.duration, facecam is not None))
         audio_src = self.s.audio_src or self.video
@@ -194,7 +205,9 @@ class ClipRenderer:
         with report_span(0.3, 1.0):
             written = self._pump(cmd, work, edit, plans, compositor, an.n_frames, dw, dh)
         if not self.s.mezzanine:
-            write_cover(out_file, edit.duration, words)
+            clean = self.s.base_out if self.s.base_out and self.s.base_out.is_file() else None
+            at = best_cover_time(an, edit, edit.duration, words, reactions, clean_source=clean is not None)
+            write_cover(out_file, edit.duration, words, source=clean, at=at)
         modes: dict[str, int] = {}
         for s, e, m in shots:
             modes[m] = modes.get(m, 0) + (e - s)
@@ -279,11 +292,15 @@ class ClipRenderer:
               n_frames: int, dw: int, dh: int) -> int:
         """Decode -> compose on a thread pool (OpenCV releases the GIL) -> encode, frames strictly in order. One
         thread writes to the encoder, so reading the decoder and writing the encoder no longer take turns."""
+        lead_frames = edit.frames[0] if len(edit.frames) >= 2 and edit.frames[0][0] > edit.frames[1][0] else None
+        main_frames = edit.frames[1:] if lead_frames is not None else edit.frames
         keep = np.zeros(n_frames + int(self.fps * 2), dtype=bool)
-        for ka, kb in edit.frames:
+        for ka, kb in main_frames:
             keep[ka: min(kb, len(keep))] = True
-        last_needed = max(kb for _, kb in edit.frames)
+        last_needed = max(kb for _, kb in main_frames)
         used = [plans[min(j, len(plans) - 1)] for j in range(min(last_needed, n_frames, len(keep))) if keep[j]]
+        if lead_frames is not None:
+            used += [plans[min(j, len(plans) - 1)] for j in range(lead_frames[0], min(lead_frames[1], n_frames))]
         strip = CropCompositor.columns(dw, dh, used)
         sw = strip[1] - strip[0] if strip else dw
         size = sw * dh * 3
@@ -302,8 +319,7 @@ class ClipRenderer:
         hw = use_nvdec(self.meta, dh)
         with open(log_path, "w", encoding="utf-8") as err:
             enc, sink = spawn_piped(cmd, out=False, stderr=err, cwd=work)
-            dec = Decoder(self.video, self.start, self.span, dw, dh, self.rate, self.meta["matrix"],
-                          self.meta["range"], strip, self._graph, hw=hw)
+            dec = None
             inflight: deque = deque()
             submitted = 0
 
@@ -312,6 +328,26 @@ class ClipRenderer:
 
             try:
                 with ThreadPoolExecutor(max_workers=WORKERS) as pool, ThreadPoolExecutor(max_workers=1) as writer:
+                    if lead_frames is not None:
+                        la, lb = lead_frames
+                        lead_dec = Decoder(self.video, self.start + la / self.fps, (lb - la) / self.fps + 0.1,
+                                           dw, dh, self.rate, self.meta["matrix"], self.meta["range"], strip,
+                                           self._graph, hw=hw)
+                        try:
+                            for j in range(la, lb):
+                                k = submitted % len(ring)
+                                if not lead_dec.read(memoryview(ring[k])):
+                                    break
+                                inflight.append(writer.submit(emit, pool.submit(compose, k,
+                                                                                plans[min(j, len(plans) - 1)])))
+                                submitted += 1
+                                if len(inflight) >= INFLIGHT:
+                                    inflight.popleft().result()
+                                    written += 1
+                        finally:
+                            lead_dec.close()
+                    dec = Decoder(self.video, self.start, self.span, dw, dh, self.rate, self.meta["matrix"],
+                                  self.meta["range"], strip, self._graph, hw=hw)
                     for j in range(last_needed):
                         if j % 24 == 0:
                             report(j / last_needed)
@@ -333,7 +369,8 @@ class ClipRenderer:
             except BrokenPipeError:
                 pass
             finally:
-                dec.close()
+                if dec is not None:
+                    dec.close()
                 try:
                     sink.close()
                 except BrokenPipeError:
@@ -365,10 +402,37 @@ def quiet_time(words, duration: float) -> float:
     return round(min(1.0, duration / 3), 2)
 
 
-def write_cover(out_file: Path, duration: float, words=()) -> None:
-    """The cover image next to the video: a frame from a quiet moment, so no caption sits under the cover title."""
-    at = quiet_time(list(words), duration)
-    subprocess.run([ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{at:.2f}", "-i", str(out_file),
+def best_cover_time(an: ClipAnalysis | None, edit: EditPlan | None, duration: float, words=(),
+                    reactions=(), clean_source: bool = False) -> float:
+    """Most expressive, clear-faced moment for the cover thumbnail: uses any frame when reading from the caption-free
+    base render, else stays inside quiet pauses so no caption sits behind the cover title."""
+    if not clean_source or an is None or edit is None or not an.n_frames:
+        return quiet_time(list(words), duration)
+    out_t, best_t, best_score = 0.0, min(1.0, duration / 3), -1.0
+    react_set = {i for a, b in reactions for i in range(a, b)}
+    for (ka, kb), (a, b) in zip(edit.frames, edit.intervals):
+        step = max(1, int(an.fps * 0.25))
+        for j in range(ka, min(kb, an.n_frames), step):
+            fl = an.faces[j]
+            if not fl:
+                continue
+            top = max(fl, key=lambda f: f.w * f.h)
+            score = top.score * (1.0 + 3.0 * min(0.35, top.h)) + 6.0 * min(0.08, top.mouth)
+            if j in react_set:
+                score += 1.5
+            t = out_t + (j - ka) / an.fps
+            if 0.2 <= t <= max(0.3, duration - 0.2) and score > best_score:
+                best_score, best_t = score, t
+        out_t += b - a
+    return round(best_t, 2)
+
+
+def write_cover(out_file: Path, duration: float, words=(), source: Path | None = None,
+                at: float | None = None) -> None:
+    """The cover image next to the video: expressive face from the clean base render when present, else a quiet frame."""
+    when = quiet_time(list(words), duration) if at is None else at
+    src = source if source is not None and source.is_file() else out_file
+    subprocess.run([ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{when:.2f}", "-i", str(src),
                     "-frames:v", "1", "-q:v", "2", str(out_file.with_suffix(".jpg"))], check=False)
 
 

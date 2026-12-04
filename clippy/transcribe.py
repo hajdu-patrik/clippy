@@ -546,3 +546,103 @@ def _repunctuate(model, audio, segments: list[dict], options: dict, batch: int =
 def all_words(transcript: dict) -> list[dict]:
     """Every word said, in order; emoji Whisper wrote (from a title in its hints) are not words."""
     return spoken([w for seg in transcript["segments"] for w in seg["words"]])
+
+
+def glossary_words(storage) -> str:
+    """Optional channel vocabulary (data/web/glossary.json: list of names/terms) merged into Whisper hotwords."""
+    path = getattr(storage, "glossary_file", None)
+    if path is None or not path.is_file():
+        return ""
+    try:
+        raw = read_json(path)
+    except (OSError, ValueError):
+        return ""
+    if isinstance(raw, list):
+        items = [str(x).strip() for x in raw if str(x).strip()]
+    elif isinstance(raw, dict):
+        items = [str(x).strip() for x in (raw.get("terms") or raw.get("words") or []) if str(x).strip()]
+    elif isinstance(raw, str):
+        items = [x.strip() for x in raw.split(",") if x.strip()]
+    else:
+        return ""
+    return ", ".join(dict.fromkeys(items))[:400]
+
+
+ASR_POLISH_PROMPT = """You are a meticulous {language} subtitle proofreader for short clips from "{title}".
+Fix ONLY clear speech-recognition errors in the spoken transcript: misspelled proper nouns (match spelling in the
+title/glossary), obvious wrong homophones, missing accents, compound-word spacing and sentence punctuation.
+NEVER paraphrase, NEVER delete or add spoken words, and keep the exact same word count as far as possible.
+Return ONLY JSON: {{"clips": [{{"id": <id>, "text": "..."}}]}}"""
+
+ASR_POLISH_SCHEMA = {
+    "type": "object",
+    "properties": {"clips": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "text": {"type": "string"}},
+        "required": ["id", "text"],
+    }}},
+    "required": ["clips"],
+}
+
+
+def apply_word_fixes(target: list[dict], corrected: list[str]) -> int:
+    """Apply proofread spelling/punctuation fixes back onto word dicts without shifting timestamps."""
+    if not target or not corrected or not 0.85 <= len(corrected) / len(target) <= 1.15:
+        return 0
+    changed = 0
+    if len(corrected) == len(target):
+        for w, new in zip(target, corrected):
+            if new and new != w["word"]:
+                w["word"] = new
+                changed += 1
+        return changed
+    matcher = SequenceMatcher(None, [_key(w["word"]) for w in target], [_key(w) for w in corrected], autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                new = corrected[j1 + k]
+                if new and new != target[i1 + k]["word"]:
+                    target[i1 + k]["word"] = new
+                    changed += 1
+        elif tag == "replace" and (i2 - i1) == (j2 - j1):
+            for k in range(i2 - i1):
+                new = corrected[j1 + k]
+                if new and new != target[i1 + k]["word"]:
+                    target[i1 + k]["word"] = new
+                    changed += 1
+    return changed
+
+
+def polish_clip_words(llm, clips, words: list[dict], title: str, language: str, glossary: str = "") -> int:
+    """One fast LLM proofreading pass over the words inside the final selected clips to fix ASR typos/names."""
+    if llm is None or getattr(llm, "backend", "none") == "none" or not clips or not words:
+        return 0
+    if os.environ.get("CLIPPY_ASR_POLISH", "on").strip().lower() in ("0", "off", "no", "false"):
+        return 0
+    spans: dict[int, list[dict]] = {}
+    lines = []
+    for idx, c in enumerate(clips):
+        clip_words = [w for w in words if c.start - 0.05 <= w["start"] <= c.end]
+        if len(clip_words) >= 4:
+            spans[idx] = clip_words
+            lines.append(f"id={idx}: " + " ".join(w["word"] for w in clip_words))
+    if not lines:
+        return 0
+    hint = f"\nKnown names/terms: {glossary}" if glossary else ""
+    prompt = ASR_POLISH_PROMPT.format(language=language, title=title.replace('"', "'")) + hint
+    try:
+        reply = llm.chat_json(prompt, "\n".join(lines), think=False, schema=ASR_POLISH_SCHEMA)
+    except Exception as exc:
+        log(f"[transcribe] clip subtitle polish skipped ({type(exc).__name__})")
+        return 0
+    fixed = 0
+    for item in reply.get("clips", []) if isinstance(reply, dict) else []:
+        try:
+            k, text = int(item["id"]), str(item["text"]).strip()
+        except (KeyError, ValueError, TypeError):
+            continue
+        if k in spans and text:
+            fixed += apply_word_fixes(spans[k], text.split())
+    if fixed:
+        log(f"[transcribe] subtitle polish fixed {fixed} word(s) across {len(spans)} clip(s)")
+    return fixed

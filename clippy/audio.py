@@ -61,6 +61,7 @@ def processing_chain(mode: str) -> str:
         return ("highpass=f=75:poles=2,"
                 "equalizer=f=250:t=q:w=1.2:g=-1.5,"
                 "equalizer=f=3500:t=q:w=1.0:g=1.5,"
+                "equalizer=f=6800:t=q:w=2.0:g=-2.0,"
                 "acompressor=threshold=0.09:ratio=2.5:attack=12:release=180:knee=4:makeup=1.6")
     return "highpass=f=30"
 

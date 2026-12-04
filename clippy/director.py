@@ -16,6 +16,8 @@ class FramePlan:
     cx: float = 0.5
     cy: float = 0.5
     zoom: float = 1.0
+    cx2: float | None = None
+    cy2: float | None = None
 
 
 def crop_w_norm(an: ClipAnalysis, zoom: float) -> float:
@@ -122,6 +124,9 @@ def _shot_modes(an: ClipAnalysis, layout: str, facecam=None) -> list[tuple[int, 
             mode = "fit"
         elif layout == "stream":
             mode = _stream_mode(an, s, e, facecam)
+        elif layout == "split":
+            two = sum(len([f for f in an.faces[i] if f.h >= 0.06]) >= 2 for i in range(s, e))
+            mode = "split" if two >= 0.4 * (e - s) else "crop"
         elif layout == "center":
             mode = "center"
         elif layout == "face":
@@ -151,7 +156,7 @@ def _smooth_series(vals: list[float], k: int) -> np.ndarray:
     return np.convolve(np.pad(med, pad, mode="edge"), kernel, mode="valid")[: len(arr)]
 
 
-def _targets(an: ClipAnalysis, s: int, e: int, cw: float):
+def _targets(an: ClipAnalysis, s: int, e: int, cw: float, speaker_changes: tuple[int, ...] = ()):
     fps = an.fps
     tracks: dict[int, dict[int, object]] = {}
     for i in range(s, e):
@@ -169,6 +174,7 @@ def _targets(an: ClipAnalysis, s: int, e: int, cw: float):
             arr[i - s] = f.mouth
         act[tid] = np.convolve(arr, kernel, mode="same")
 
+    audio_cue_win = int(0.25 * fps)
     current, hold_until, challenge = None, s, 0
     last_seen: dict[int, int] = {}
     switches: set[int] = set()
@@ -187,11 +193,14 @@ def _targets(an: ClipAnalysis, s: int, e: int, cw: float):
                 current, hold_until, challenge = new, i + int(1.0 * fps), 0
             else:
                 best = max(present, key=lambda t: act[t][i - s])
-                if best != current and i >= hold_until and act[best][i - s] > 1.35 * act[current][i - s] + 0.003:
+                near_cue = any(abs(i - c) <= audio_cue_win for c in speaker_changes)
+                ratio = 1.05 if near_cue else 1.35
+                need_frames = max(1, int((0.15 if near_cue else 0.5) * fps))
+                if best != current and (near_cue or i >= hold_until) and act[best][i - s] > ratio * act[current][i - s] + 0.003:
                     challenge += 1
                 else:
                     challenge = 0
-                if challenge >= int(0.5 * fps):
+                if challenge >= need_frames:
                     current, hold_until, challenge = best, i + int(1.5 * fps), 0
                     switches.add(i - s)
             faces_now = [tracks[t][i] for t in present]
@@ -247,15 +256,44 @@ def _camera(tx: np.ndarray, ty: np.ndarray, switches: set[int], fps: float, dz: 
     return out
 
 
+def _split_centers(an: ClipAnalysis, s: int, e: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Smoothed (cx1, cy1, cx2, cy2) for the left/right speakers of a two-person split-screen shot."""
+    n = e - s
+    p1x, p1y, p2x, p2y = [], [], [], []
+    last1, last2 = (0.28, 0.4), (0.72, 0.4)
+    for i in range(s, e):
+        big = sorted([f for f in an.faces[i] if f.h >= 0.05], key=lambda f: f.w * f.h, reverse=True)[:2]
+        if len(big) == 2:
+            left, right = sorted(big, key=lambda f: f.cx)
+            last1, last2 = (left.cx, left.eye_y), (right.cx, right.eye_y)
+        elif len(big) == 1:
+            f = big[0]
+            if abs(f.cx - last1[0]) <= abs(f.cx - last2[0]):
+                last1 = (f.cx, f.eye_y)
+            else:
+                last2 = (f.cx, f.eye_y)
+        p1x.append(last1[0])
+        p1y.append(last1[1])
+        p2x.append(last2[0])
+        p2y.append(last2[1])
+    sm = max(3, int(0.4 * an.fps) | 1)
+    if n < 3:
+        return np.array(p1x), np.array(p1y), np.array(p2x), np.array(p2y)
+    return _smooth_series(p1x, sm), _smooth_series(p1y, sm), _smooth_series(p2x, sm), _smooth_series(p2y, sm)
+
+
 def plan_frames(an: ClipAnalysis, layout: str = "auto", join_frames=(), sentence_frames=(),
-                punch: bool = True, facecam=None, reactions=()) -> tuple[list[FramePlan], list[tuple[int, int, str]]]:
-    """`facecam` and `reactions` (frame windows) only matter for the stream layout: its shots follow scene switches,
-    and its reactions show the streamer's camera full screen."""
+                punch: bool = True, facecam=None, reactions=(), speaker_changes=(),
+                punchline_frame: int | None = None) -> tuple[list[FramePlan], list[tuple[int, int, str]]]:
+    """`facecam` and `reactions` (frame windows) only matter for the stream layout; `speaker_changes` sharpen camera
+    cuts onto audio handovers; `punchline_frame` drives a smooth comedic slow-zoom build-up into the payoff."""
     fps = an.fps
     shots = _shot_modes(an, layout, facecam)
     plans: list[FramePlan] = [FramePlan("fit")] * an.n_frames
     zmax = max_zoom(an)
     joins, sents = set(join_frames), set(sentence_frames)
+    changes = tuple(int(c) for c in speaker_changes)
+    ramp_len = int(2.5 * fps)
     for s, e, mode in shots:
         if mode in ("fit", "square", "stream"):
             for i in range(s, e):
@@ -269,6 +307,13 @@ def plan_frames(an: ClipAnalysis, layout: str = "auto", join_frames=(), sentence
                         plans[i] = FramePlan("fit")
             continue
 
+        if mode == "split":
+            x1, y1, x2, y2 = _split_centers(an, s, e)
+            for i in range(s, e):
+                k = i - s
+                plans[i] = FramePlan("split", float(x1[k]), float(y1[k]), 1.0, float(x2[k]), float(y2[k]))
+            continue
+
         face_h = [max(f.h for f in an.faces[i]) for i in range(s, e) if an.faces[i]]
         base = 1.0
         if mode == "crop" and face_h and float(np.median(face_h)) < 0.10:
@@ -280,25 +325,33 @@ def plan_frames(an: ClipAnalysis, layout: str = "auto", join_frames=(), sentence
         if mode == "center":
             tx = ty = None
         else:
-            tx, ty, switches = _targets(an, s, e, cw)
+            tx, ty, switches = _targets(an, s, e, cw, changes)
         if tx is None:
             cams = [(0.5, None)] * (e - s)
         else:
             cams = _camera(tx, ty, switches, fps, dz=0.12 * cw, cut_dist=0.35 * cw)
 
         z, last_change = base, s
+        peak_z = min(zmax, base * 1.14)
         for i in range(s, e):
-            if can_punch and i > s:
-                if i in joins and i - last_change >= int(0.5 * fps):
-                    z, last_change = (punch_z if z == base else base), i
-                elif i in sents and i - last_change >= int(4.0 * fps) and i - s >= int(1.0 * fps):
-                    z, last_change = (punch_z if z == base else base), i
+            if can_punch and punchline_frame is not None and punchline_frame - ramp_len <= i < punchline_frame:
+                frac = (i - (punchline_frame - ramp_len)) / max(1, ramp_len)
+                eff_z = base + (peak_z - base) * frac
+            else:
+                if can_punch and i > s:
+                    if punchline_frame is not None and i == punchline_frame:
+                        z, last_change = base, i
+                    elif i in joins and i - last_change >= int(0.5 * fps):
+                        z, last_change = (punch_z if z == base else base), i
+                    elif i in sents and i - last_change >= int(4.0 * fps) and i - s >= int(1.0 * fps):
+                        z, last_change = (punch_z if z == base else base), i
+                eff_z = z
             cx, eye = cams[i - s]
-            cwz = crop_w_norm(an, z)
-            ch = 1.0 / z
+            cwz = crop_w_norm(an, eff_z)
+            ch = 1.0 / eff_z
             cx = min(max(cx, cwz / 2), 1 - cwz / 2)
             cy = 0.5 if (eye is None or ch >= 0.999) else min(max(eye + 0.12 * ch, ch / 2), 1 - ch / 2)
-            plans[i] = FramePlan("crop", cx, cy, z)
+            plans[i] = FramePlan("crop", cx, cy, eff_z)
     return plans, shots
 
 

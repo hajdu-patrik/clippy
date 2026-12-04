@@ -256,13 +256,25 @@ def turns_of(embeddings: np.ndarray, seconds: np.ndarray) -> list[str]:
     return [LABELS[order[v]] for v in path.tolist()]
 
 
+def _pure_embed(samples: np.ndarray, duration: float) -> np.ndarray | None:
+    """One clean speaker embedding: if a long sentence (> 6 s) merges two different voices, keep the louder half
+    instead of blending both voices into a noisy midpoint."""
+    if duration > 6.0 and len(samples) >= 2 * voiceprint.MIN_SAMPLES:
+        mid = len(samples) // 2
+        left, right = samples[:mid], samples[mid:]
+        el, er = voiceprint.embed(left), voiceprint.embed(right)
+        if el is not None and er is not None and float(el @ er) < 0.45:
+            return el if float(np.mean(left ** 2)) >= float(np.mean(right ** 2)) else er
+    return voiceprint.embed(samples)
+
+
 def voice_turns(path: Path, sentences: list[dict]) -> list[str]:
     """The embedding way: one voice print per sentence of MIN_VOICE seconds or more."""
     seconds = np.array([s["end"] - s["start"] for s in sentences], float)
     embeddings = np.full((len(sentences), voiceprint.DIM), np.nan, np.float32)
     for i, samples in voiceprint.stream(path, [(s["start"], s["end"]) for s in sentences]):
         if seconds[i] >= MIN_VOICE:
-            found = voiceprint.embed(samples)
+            found = _pure_embed(samples, float(seconds[i]))
             if found is not None:
                 embeddings[i] = found
     return turns_of(embeddings, seconds)

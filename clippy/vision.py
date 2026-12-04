@@ -49,7 +49,8 @@ SCHEMA = {
     "required": ["score", "what"],
 }
 
-KIND_NAMES = {"loud": "sound", "action": "picture", "chat": "chat", "laughter": "laughter"}
+KIND_NAMES = {"loud": "sound", "action": "picture", "chat": "chat", "laughter": "laughter",
+              "shout": "shouting", "gasp": "shock", "fast": "rapid speech", "excited": "excited voice"}
 
 
 def model() -> str:
@@ -179,3 +180,38 @@ def look(signals: Signals | None, video: Path | None, words: list[dict], title: 
     log(f"[vision] {len(found)} peaks seen in {time.perf_counter() - began:.0f} s "
         f"(model load {seer.loaded:.0f} s)")
     return Sighted(**{f.name: getattr(signals, f.name) for f in fields(Signals)}, verdicts=found)
+
+
+CANDIDATE_PROMPT = """You see {n} frames from a short clip candidate of "{title}".
+Rate how visually engaging, expressive or funny the visuals are for TikTok/Shorts/Reels (strong facial reactions,
+laughter, gestures, memes/visuals on screen, action vs static talking head).
+"score": 0 (boring static frame) to 10 (visually hilarious, expressive or dramatic). "what": at most 12 English words.
+Return ONLY JSON: {{"score": <0-10>, "what": "<what happens>"}}"""
+
+
+def inspect_clips(video: Path | None, spans: list[tuple[float, float]], title: str = "",
+                  seer: VisionLLM | None = None, limit: int = MAX_LOOKS) -> dict[int, Verdict]:
+    """Optional visual check of candidate clip spans (including spoken comedy/reactions) when CLIPPY_VISION_MODEL is set."""
+    name = model()
+    if not (name or seer) or video is None or not Path(video).is_file() or not spans:
+        return {}
+    seer = seer or VisionLLM(name)
+    if seer.problem() is not None:
+        return {}
+    out: dict[int, Verdict] = {}
+    with GPU.hold():
+        for idx, (a, b) in enumerate(spans[:limit]):
+            dur = max(1.0, b - a)
+            pts = [a + dur * f for f in (0.15, 0.5, 0.85)]
+            try:
+                images = [frame(Path(video), t) for t in pts]
+                prompt = CANDIDATE_PROMPT.format(n=len(images), title=title.replace('"', "'")[:100])
+                seen = verdict(0.5 * (a + b), seer.see(prompt, images))
+            except Exception as exc:
+                check_stop()
+                log(f"[vision] candidate check stopped ({type(exc).__name__}: {str(exc)[:120]})")
+                break
+            if seen is not None:
+                out[idx] = seen
+        seer.unload()
+    return out

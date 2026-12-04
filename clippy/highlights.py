@@ -8,11 +8,11 @@ import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import claims, content, i18n, playbook, tournament
+from . import claims, content, i18n, packaging, playbook, tournament, vision
 from .asking import ask_cached
 from .boundaries import Boundaries, end_time, overflow, start_time
 from .llm import LLM, thinks
-from .signals import Signals
+from .signals import Signals, banter_spans
 from .text import ends_sentence, post_clean
 from .topics import Topics, find_topics
 from .tools import ClippyError, fmt_ts, log, report_span, write_json
@@ -35,20 +35,21 @@ Find the moments that would make the strongest STANDALONE clips.
 - Spell names exactly as in the title.
 
 {writing}
+- "category": one of funny, confession, debate, story, insight, reaction.
+- "punchline_at": optional timestamp in seconds of the main punchline, twist or emotional peak inside the clip.
 - "reason": one sentence (English is fine) why this works.
 
-Return ONLY JSON: {{"clips": [{{"start": <seconds>, "end": <seconds>, "score": <0-100>, "hook": "...",
-"hook_type": "...", "alt_hook": "...", "question": "...", "title": "...", "alt_title": "...", "description": "...",
-"topic": "...",
-"hashtags": ["#..."],
-"risks": [], "reason": "..."}}]}}"""
+Return ONLY JSON: {{"clips": [{{"start": <seconds>, "end": <seconds>, "score": <0-100>, "category": "...",
+"punchline_at": <seconds>, "hook": "...", "hook_type": "...", "title": "...", "description": "...",
+"hashtags": ["#..."], "risks": [], "reason": "..."}}]}}"""
 
 SIGNALS_RULE = """
-Lines ending in ⟪…⟫ are where the sound, the picture or the audience reacted: loud = a scream, an explosion or
-cheering; laughter, applause, cheering = heard in the sound or laughed in the words; action = a sudden change on
-screen; chat xN = N times this stream's usual chat activity. In gameplay and streams these are often the best
-moments, even when little is said: start a few seconds before the reaction so the viewer sees what caused it, and
-end after it lands."""
+Lines ending in ⟪…⟫ are where the sound, the picture, the voice prosody or the audience reacted: loud = a scream,
+an explosion or cheering; laughter, applause, cheering, shout, gasp = heard in the sound or laughed in the words;
+fast = sudden rapid-fire speech; excited = sharp upward vocal pitch/energy; banter = rapid back-and-forth exchange
+between speakers; action = a sudden change on screen; chat xN = N times this stream's usual chat activity.
+For comedy and reactions, start before the setup so the punchline or reaction lands with full impact, and end after
+the laugh or reaction dies down."""
 REPLAYED_RULE = """
 replayed = a part this video's YouTube viewers rewatch far more than the rest (Most Replayed): the moment is
 somewhere in that stretch, so find the line it turns on and build the clip around it."""
@@ -86,6 +87,8 @@ CLIPS_SCHEMA = {
                 "properties": {
                     "start": {"type": "number"}, "end": {"type": "number"},
                     "score": {"type": "integer", "minimum": 0, "maximum": 100},
+                    "category": {"type": "string", "enum": list(playbook.MOMENT_CATEGORIES)},
+                    "punchline_at": {"type": "number"},
                     "hook": {"type": "string"}, "hook_type": {"type": "string", "enum": list(playbook.HOOK_KEYS)},
                     "alt_hook": {"type": "string"}, "question": {"type": "string"}, "title": {"type": "string"},
                     "alt_title": {"type": "string"},
@@ -94,8 +97,8 @@ CLIPS_SCHEMA = {
                     "risks": {"type": "array", "items": {"type": "string", "enum": list(playbook.RISK_KEYS)}},
                     "reason": {"type": "string"},
                 },
-                "required": ["start", "end", "score", "hook", "hook_type", "alt_hook", "question", "title",
-                             "alt_title", "description", "topic", "hashtags", "risks", "reason"],
+                "required": ["start", "end", "score", "category", "hook", "hook_type", "title", "description",
+                             "hashtags", "risks", "reason"],
             },
         }
     },
@@ -135,6 +138,10 @@ class Clip:
     description: str = ""
     topic: str = ""
     risks: list[str] = field(default_factory=list)
+    category: str = ""
+    hook_formula: str = ""
+    punchline_at: float | None = None
+    platform_texts: dict[str, str] = field(default_factory=dict)
 
     @property
     def duration(self) -> float:
@@ -229,9 +236,13 @@ def _windows(items: list[dict], window_sec: float, overlap_sec: float, cuts: lis
     return out
 
 
-def _format_window(win: list[dict], signals: Signals | None = None) -> str:
+def _format_window(win: list[dict], signals: Signals | None = None,
+                   banter: list[tuple[float, float]] = ()) -> str:
     def line(s: dict) -> str:
-        tags = signals.tags(s["start"], s["end"]) if signals else ""
+        marks = [m for m in ((signals.tags(s["start"], s["end"]) if signals else ""),) if m]
+        if any(a <= s["end"] and b >= s["start"] for a, b in banter):
+            marks.append("banter")
+        tags = ", ".join(marks)
         who = f"{s['speaker']}: " if s.get("speaker") else ""
         return f"[{s['start']:.2f}-{s['end']:.2f}] {who}{s['text']}" + (f"  ⟪{tags}⟫" if tags else "")
     return "\n".join(line(s) for s in win)
@@ -334,7 +345,7 @@ def _pool(cands: list[Clip], size: int, topics: Topics | None) -> list[Clip]:
 
 def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, language: str,
             text_language: str, signals: Signals | None = None, lessons: str = "", topics: Topics | None = None,
-            cache: PickCache | None = None) -> list[Clip]:
+            cache: PickCache | None = None, video: Path | None = None) -> list[Clip]:
     """The best `n` of the candidates, first. Many candidates meet in a tournament of small groups (see
     tournament), each ranked twice in opposite orders, and the risk penalty lowers the strength it ends with; the
     best few are then read side by side once, which drops a moment that tells what an earlier pick told and may
@@ -343,11 +354,13 @@ def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, 
         found = signals.describe(c.start, c.end) if signals else ""
         return f" | reactions: {found}" if found else ""
 
-    def facts(c: Clip) -> str:
+    def facts(c: Clip, visual: str = "") -> str:
         label = topics.label_of(c.start, c.end) if topics else ""
-        return (f"{c.duration:.0f}s | hook{f' ({c.hook_type})' if c.hook_type else ''}: {c.hook}"
+        cat = f" | type: {c.category}" if c.category else ""
+        vis = f" | {visual}" if visual else ""
+        return (f"{c.duration:.0f}s{cat} | hook{f' ({c.hook_type})' if c.hook_type else ''}: {c.hook}"
                 f"{' | topic: ' + label if label else ''}"
-                f"{' | risks: ' + ', '.join(c.risks) if c.risks else ''}{reactions(c)}\n"
+                f"{' | risks: ' + ', '.join(c.risks) if c.risks else ''}{reactions(c)}{vis}\n"
                 f"{_clip_text(c, words) or '(no speech)'}")
 
     pool = _pool(cands, max(tournament.MIN_POOL, tournament.POOL_PER_CLIP * n), topics)
@@ -366,7 +379,10 @@ def _rerank(llm: LLM, cands: list[Clip], words: list[dict], n: int, title: str, 
             pool.sort(key=lambda c: c.score, reverse=True)
     ordered = pool + outside
     shortlist = pool[:finalists]
-    lines = [f"id={i} | score so far {c.score:.0f} | {facts(c)}" for i, c in enumerate(shortlist)]
+    seen = (vision.inspect_clips(video, [(c.start, c.end) for c in shortlist], title)
+            if video is not None and vision.model() else {})
+    lines = [f"id={i} | score so far {c.score:.0f} | {facts(c, seen[i].mark() if i in seen else '')}"
+             for i, c in enumerate(shortlist)]
     try:
         prompt = RERANK_PROMPT.format(title=title.replace('"', "'"), language=language, text_language=text_language,
                                       n=n, max_words=playbook.HOOK_MAX_WORDS) + (LESSONS_RULE + lessons if lessons else "")
@@ -446,10 +462,11 @@ def _words_text(words: list[dict]) -> str:
 
 
 def _ask_windows(llm: LLM, system: str, wins: list[list[dict]], cache: PickCache | None,
-                 signals: Signals | None = None, span: tuple[float, float] = (0.0, 0.8)) -> tuple[list[Clip], bool]:
+                 signals: Signals | None = None, span: tuple[float, float] = (0.0, 0.8),
+                 banter: list[tuple[float, float]] = ()) -> tuple[list[Clip], bool]:
     """Every window's candidates in window order, and whether all of them came from the cache. The windows the cache
     does not hold are asked `llm.parallel` at a time, under one hold of the GPU for all of them."""
-    texts = ["TRANSCRIPT:\n" + _format_window(win, signals) for win in wins]
+    texts = ["TRANSCRIPT:\n" + _format_window(win, signals, banter) for win in wins]
     replies, cached = ask_cached(
         llm, system, texts, cache, thinks("windows"), CLIPS_SCHEMA, span,
         note=lambda n: f"window {n + 1}/{len(wins)}  ({fmt_ts(wins[n][0]['start'])}-{fmt_ts(wins[n][-1]['end'])})")
@@ -487,7 +504,7 @@ def _merge_passes(first: list[Clip], second: list[Clip]) -> list[Clip]:
 
 def _read_windows(llm: LLM, system: str, sents: list[dict], cache: PickCache | None, signals: Signals | None,
                   window_sec: float, overlap_sec: float, cuts: list[float], splits: int,
-                  span: tuple[float, float]) -> tuple[list[Clip], bool]:
+                  span: tuple[float, float], banter: list[tuple[float, float]] = ()) -> tuple[list[Clip], bool]:
     """The window pass, once per split: the second split's borders lie half a window away from the first's, so a
     moment the first one cuts in two sits whole in the other one, and what both find counts for more. A transcript
     of one window is read once."""
@@ -496,7 +513,7 @@ def _read_windows(llm: LLM, system: str, sents: list[dict], cache: PickCache | N
     for k in range(splits):
         wins = _windows(sents, window_sec, overlap_sec, cuts, shift=k / splits)
         lo, hi = span[0] + (span[1] - span[0]) * k / splits, span[0] + (span[1] - span[0]) * (k + 1) / splits
-        clips, hit = _ask_windows(llm, system, wins, cache, signals, (lo, hi))
+        clips, hit = _ask_windows(llm, system, wins, cache, signals, (lo, hi), banter)
         found.append(clips)
         cached = cached and hit
     merged = found[0]
@@ -782,7 +799,7 @@ TEXTS_SCHEMA = {
 
 
 def write_texts(llm: LLM, clips: list[Clip], words: list[dict], title: str, text_language: str,
-                signals: Signals | None = None, check: bool = True) -> int:
+                signals: Signals | None = None, check: bool = True, lessons: str = "") -> int:
     """New title and description for clips that already exist (made before these texts, or to try other ones), or
     for moments picked by their reactions, checked against what the clips say (`check`; the picker checks every
     clip's texts once at the end instead). Returns how many clips got new texts."""
@@ -790,29 +807,35 @@ def write_texts(llm: LLM, clips: list[Clip], words: list[dict], title: str, text
         found = signals.describe(c.start, c.end) if signals else ""
         return (_clip_text(c, words) or "(no speech)") + (f"\nREACTIONS: {found}" if found else "")
 
-    lines = [f"id={i} | {c.duration:.0f}s\n{about(c)}" for i, c in enumerate(clips)]
-    prompt = TEXTS_PROMPT.format(text_language=text_language, title=title.replace('"', "'"),
-                                 title_rule=playbook.TITLE_RULE, description_rule=playbook.DESCRIPTION_RULE,
-                                 dash_rule=playbook.DASH_RULE, question_rule=playbook.QUESTION_RULE,
-                                 topic_rule=playbook.TOPIC_RULE, alt_title_rule=playbook.ALT_TITLE_RULE,
-                                 language_rule=playbook.HUNGARIAN_RULE if text_language == "Hungarian" else "")
-    reply = llm.chat_json(prompt, "\n\n".join(lines), think=thinks("rerank"), schema=TEXTS_SCHEMA)
     changed = 0
-    for item in reply.get("clips", []) if isinstance(reply, dict) else []:
-        try:
-            c = clips[int(item["id"])]
-            new_title, new_description = post_clean(str(item["title"]))[:100], post_clean(str(item["description"]))
-        except (KeyError, ValueError, IndexError, TypeError):
-            continue
-        if new_title:
-            c.title, c.description = new_title, new_description[:300]
-            c.question = post_clean(str(item.get("question") or c.question))[:160]
-            c.topic = post_clean(str(item.get("topic") or c.topic))[:40]
-            c.alt_title = post_clean(str(item.get("alt_title") or c.alt_title))[:100]
-            changed += 1
+    if lessons or any(_speaks(c, words) for c in clips):
+        changed = packaging.package_clips(llm, clips, words, title, text_language, signals, lessons)
+    if not changed:
+        lines = [f"id={i} | {c.duration:.0f}s\n{about(c)}" for i, c in enumerate(clips)]
+        prompt = TEXTS_PROMPT.format(text_language=text_language, title=title.replace('"', "'"),
+                                     title_rule=playbook.TITLE_RULE, description_rule=playbook.DESCRIPTION_RULE,
+                                     dash_rule=playbook.DASH_RULE, question_rule=playbook.QUESTION_RULE,
+                                     topic_rule=playbook.TOPIC_RULE, alt_title_rule=playbook.ALT_TITLE_RULE,
+                                     language_rule=playbook.HUNGARIAN_RULE if text_language == "Hungarian" else "")
+        reply = llm.chat_json(prompt, "\n\n".join(lines), think=thinks("rerank"), schema=TEXTS_SCHEMA)
+        for item in reply.get("clips", []) if isinstance(reply, dict) else []:
+            try:
+                c = clips[int(item["id"])]
+                new_title, new_description = post_clean(str(item["title"]))[:100], post_clean(str(item["description"]))
+            except (KeyError, ValueError, IndexError, TypeError):
+                continue
+            if new_title:
+                c.title, c.description = new_title, new_description[:300]
+                c.question = post_clean(str(item.get("question") or c.question))[:160]
+                c.topic = post_clean(str(item.get("topic") or c.topic))[:40]
+                c.alt_title = post_clean(str(item.get("alt_title") or c.alt_title))[:100]
+                changed += 1
     one_topic(clips)
     if check and changed:
-        claims.check_claims(llm, clips, words, title, text_language)
+        claims.check_claims(
+            llm, clips, words, title, text_language,
+            rewriter=lambda speech, flagged: packaging.rewrite_flagged(llm, speech, title, text_language, flagged),
+        )
     if text_language == "Hungarian" and changed:
         proofread(llm, clips, text_language)
     return changed
@@ -910,6 +933,10 @@ def parse_clip(c: dict) -> Clip | None:
     """One clip from the LLM's JSON; unknown hook types and risks are dropped, risks lower the score."""
     try:
         risks = playbook.known_risks(c.get("risks") if isinstance(c.get("risks"), list) else ())
+        punch_raw = c.get("punchline_at")
+        punchline_at = float(punch_raw) if isinstance(punch_raw, (int, float)) else None
+        if punchline_at is not None and not (float(c["start"]) <= punchline_at <= float(c["end"])):
+            punchline_at = None
         clip = Clip(
             start=float(c["start"]), end=float(c["end"]),
             score=playbook.adjusted_score(float(c.get("score", 50)), risks),
@@ -920,6 +947,9 @@ def parse_clip(c: dict) -> Clip | None:
             alt_hook=playbook.tidy_hook(str(c.get("alt_hook", ""))),
             question=str(c.get("question", "")).strip(), risks=risks,
             description=str(c.get("description", "")).strip()[:300], topic=str(c.get("topic", "")).strip()[:40],
+            category=playbook.known_category(c.get("category")),
+            hook_formula=str(c.get("hook_formula", "")).strip().lower(),
+            punchline_at=punchline_at,
         )
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
@@ -999,7 +1029,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
                     text_language: str | None = None, cache: PickCache | None = None,
                     signals: Signals | None = None, lessons: str = "", speakers=None,
                     chapters: list[dict] = (), avoid: tuple[str, ...] = (), splits: int | None = None,
-                    borders: bool | None = None, refine=None) -> list[Clip]:
+                    borders: bool | None = None, refine=None, smart_llm: LLM | None = None,
+                    video: Path | None = None) -> list[Clip]:
     """`exclude`: clips that already exist (new picks must not overlap them).
     `instructions`: free-text wishes from the user ("the funniest parts", "only the parts about music"…).
     `cache`: earlier window answers for this video; when they no longer hold enough new moments, the windows are
@@ -1021,6 +1052,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     turns = speakers(sents) if speakers else []
     if len(set(t for t in turns if t)) >= 2:
         sents = [{**s, "speaker": t} for s, t in zip(sents, turns)]
+    banter = banter_spans(sents)
+    smart = smart_llm or llm
     language = LANG_NAMES.get(transcript.get("language") or "", transcript.get("language") or "the transcript's")
     text_language = LANG_NAMES.get(text_language or "", language)
 
@@ -1039,8 +1072,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
                                       title=title.replace('"', "'"), language=language, text_language=text_language)
         if any(s.get("speaker") for s in sents):
             system += "\n" + SPEAKERS_RULE
-        if signals is not None:
-            system += "\n" + SIGNALS_RULE + (REPLAYED_RULE if signals.has("replayed") else "")
+        if signals is not None or banter:
+            system += "\n" + SIGNALS_RULE + (REPLAYED_RULE if signals is not None and signals.has("replayed") else "")
         if instructions.strip():
             system += ("\n\nThe channel owner's specific wishes for THIS selection (follow them, they override "
                        f"the generic preferences above):\n{instructions.strip()}")
@@ -1050,12 +1083,13 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
         if topic_borders() if borders is None else borders:
             topics = find_topics(llm, sents, title, language, cache, span=(0.0, 0.1))
         span = (0.1, 0.8) if topics else (0.0, 0.8)
-        raw, cached = _read_windows(llm, system, sents, cache, signals, window_sec, overlap_sec, cuts, splits, span)
+        raw, cached = _read_windows(llm, system, sents, cache, signals, window_sec, overlap_sec, cuts, splits, span,
+                                    banter)
         if exclude and cached and len(_fresh(raw, words, min_len, max_len, exclude, screen=screen,
                                              topics=topics)) < max_clips:
             log("[hook] the earlier picks are used up: asking for new moments")
             raw += _read_windows(llm, system + _avoiding(exclude), sents, cache, signals, window_sec, overlap_sec, cuts,
-                                 splits, span)[0]
+                                 splits, span, banter)[0]
     if signals is not None:
         duration = float(transcript.get("duration") or signals.length * signals.hop)
         peaks = _peak_clips(signals, raw, min_len, max_len, duration, 3 * max_clips)
@@ -1071,8 +1105,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     if llm.backend != "none" and len(unique) > max_clips:
         log(f"[hook] globally re-ranking {len(unique)} candidates…")
         with report_span(0.8, 0.9):
-            unique = _rerank(llm, unique, words, max_clips, title, language, text_language, signals, lessons, topics,
-                             cache)
+            unique = _rerank(smart, unique, words, max_clips, title, language, text_language, signals, lessons, topics,
+                             cache, video=video)
 
     host = host_of(sents)
 
@@ -1111,11 +1145,13 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     untitled = [c for c in chosen if not c.description]
     if llm.backend != "none" and untitled:
         try:
-            write_texts(llm, untitled, words, title, text_language, signals, check=False)
+            write_texts(smart, untitled, words, title, text_language, signals, check=False)
         except ClippyError as exc:
             log(f"[hook] texts of the reaction clips skipped: {exc}")
     for c in untitled:
         c.title = c.title or title[:70]
+    if smart.backend != "none" and chosen:
+        packaging.package_clips(smart, chosen, words, title, text_language, signals, lessons)
     for c in chosen:
         for name in (*PROOFREAD_FIELDS, "topic"):
             if screen.rough(getattr(c, name)):
@@ -1126,12 +1162,16 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             post_clean(x, text_language) for x in (c.hook, c.title, c.alt_title, c.alt_hook, c.question, c.description,
                                                    c.topic))
     one_topic(chosen)
-    if llm.backend != "none":
+    if smart.backend != "none":
         with report_span(0.9, 1.0):
-            _polish_hooks(llm, chosen, text_language)
-            claims.check_claims(llm, chosen, words, title, text_language, language,
-                                lambda text: not screen.rough(text))
+            _polish_hooks(smart, chosen, text_language)
+            claims.check_claims(
+                smart, chosen, words, title, text_language, language,
+                lambda text: not screen.rough(text),
+                rewriter=lambda speech, flagged: packaging.rewrite_flagged(
+                    smart, speech, title, text_language, flagged),
+            )
             if text_language == "Hungarian" and chosen:
-                proofread(llm, chosen, text_language)
+                proofread(smart, chosen, text_language)
     log(f"[hook] {len(raw)} candidates -> {len(chosen)} clips selected")
     return chosen

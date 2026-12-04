@@ -134,8 +134,8 @@ def build_results_parser() -> argparse.ArgumentParser:
         description="How the clips you posted outside Clippy did: reads your clip log and your post log (never writes "
                     "them), keeps every snapshot of the numbers and lets the picker learn from them. See docs/cli.md.",
     )
-    p.add_argument("action", nargs="?", default="show", choices=("show", "import", "golden"),
-                   help="show the scores (default), import the logs, or add the posted clips to the golden set")
+    p.add_argument("action", nargs="?", default="show", choices=("show", "import", "golden", "sync", "playbook"),
+                   help="show the scores (default), import logs, sync YouTube Shorts, build playbook, or update golden set")
     p.add_argument("--clips", action="append", default=None, metavar="PATH",
                    help="import: a folder of klip.json files or one JSON list of clips (repeatable)")
     p.add_argument("--posts", default=None, metavar="FILE", help="import: the JSON list of posts with their numbers")
@@ -156,6 +156,19 @@ def results_main(argv: list[str] | None = None) -> int:
                 return 2
             done = feedback.import_logs(storage, [Path(c) for c in args.clips], Path(args.posts))
             log(i18n.t("cli.results_import", **done))
+        elif args.action == "sync":
+            from .publish.accounts import AccountStore
+            from .publish.registry import PLATFORMS
+
+            store = AccountStore(storage, PLATFORMS)
+            added = feedback.sync_youtube_channel(storage, store.http, store.tokens("youtube"))
+            feedback.save_playbook(storage)
+            log(f"[results] synced {added} YouTube Short snapshot(s) into channel results")
+        elif args.action == "playbook":
+            feedback.refresh(storage)
+            doc = feedback.save_playbook(storage)
+            print(doc["brief"] or i18n.t("cli.results_few", need=feedback.MIN_CLIPS))
+            return 0
         elif args.action == "golden":
             feedback.refresh(storage)
             golden = Path(args.golden) if args.golden else storage.golden_file

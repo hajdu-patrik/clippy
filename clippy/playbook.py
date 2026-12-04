@@ -31,6 +31,26 @@ HOOK_TYPES: tuple[HookType, ...] = (
 )
 HOOK_KEYS = tuple(h.key for h in HOOK_TYPES)
 
+MOMENT_CATEGORIES = ("funny", "confession", "debate", "story", "insight", "reaction")
+
+TITLE_ARCHETYPES = (
+    ("curiosity_gap", "withholds the twist or answer so the viewer must watch to find out"),
+    ("number", "anchors on a concrete number, amount of money, time or count said in the clip"),
+    ("contrast", "juxtaposes an expectation against a surprising reality or disagreement"),
+    ("confession", "frames an honest admission, failure, fear or secret revealed by the speaker"),
+    ("punchline_tease", "sets up a funny situation or absurd remark without spoiling the punchline"),
+    ("why_how", "asks a sharp, specific 'why' or 'how' tied to a named person or topic"),
+)
+
+
+def known_category(value) -> str:
+    value = str(value or "").strip().lower()
+    return value if value in MOMENT_CATEGORIES else ""
+
+
+def title_archetypes_guide() -> str:
+    return "\n".join(f"  - {key}: {desc}" for key, desc in TITLE_ARCHETYPES)
+
 RISK_PENALTY = {"needs_context": 10, "misquote": 20, "defamation": 30, "spoiler": 10, "copyrighted_music": 10}
 RISK_KEYS = tuple(RISK_PENALTY)
 RISK_RULES = {
@@ -95,9 +115,12 @@ def selection_rules(min_len: int, max_len: int) -> str:
 - STANDALONE (20): a new viewer understands it without the rest of the video; no unresolved "he/that/it".
 - PAYOFF (20): a complete arc (setup -> tension -> payoff, punchline or insight) that ends once the payoff has
   landed: the speaker has said it all and the laugh or reaction to it is over, never on a pause mid-thought.
-- EMOTION (15): strong emotion, humour, conflict, vulnerability or a surprising twist. Score highest a known person
-  (an artist, a guest, an expert) honestly telling something hard, vulnerable or surprising: a confession, a failure,
-  a loss, a truth they rarely say. These clips travelled furthest on the channels this tool serves.
+  For comedy, keep the full setup -> misdirection -> punchline -> laugh beat together; never clip off the punchline
+  or start after the setup that makes the joke land.
+- EMOTION (15): strong emotion, genuine humour, absurd banter, conflict, vulnerability or a surprising twist.
+  Score highest BOTH: (a) hilarious, genuinely funny exchanges (witty comebacks, roasting, absurd stories,
+  contagious laughter, rapid banter between speakers) AND (b) a known person (an artist, a guest, an expert)
+  honestly telling something hard, vulnerable or surprising: a confession, a failure, a loss or a rare truth.
 - QUOTABLE (10): a line people would share, comment on or stitch.
 - RELEVANCE (10): matters to the people who watch this kind of video; one sharp idea, not a summary.
 

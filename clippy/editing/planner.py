@@ -40,7 +40,8 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
   music, a picture or a video but nothing fitting is attached, use {"kind": "ask", ...} to ask them to attach it.
   Built-in sound effects (pop, ding, boom, click, whoosh, riser, bleep), emoji stickers and effects need nothing.
 - "Gyorsítsd fel / lassítsd le / slow motion" -> set_speed (2 = twice as fast, 0.5 = half speed) with a span when
-  only a part is meant. "Fekvő / YouTube / négyzet / 16:9 / 1:1" -> set_format.
+  only a part is meant. "Fekvő / YouTube / négyzet / 16:9 / 1:1" -> set_format. "Osztott képernyő / split-screen /
+  mindkét beszélő látszódjon" -> set_camera with layout "split".
 - "Fűzd hozzá a 3. klipet / tedd utána" -> join_clip with that clip number (only the other clips listed in the
   state). Several clips can be joined one after the other.
 - Moments ("when he says X", "at the punchline") are time refs: put a zoom, flash, shake or sound effect there.

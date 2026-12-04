@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import claims, highlights, i18n, topics, tournament
+from . import claims, highlights, i18n, packaging, topics, tournament
 from .boundaries import COMPLETE_PAUSE, NONE, Boundaries
 from .highlights import Clip, find_highlights
 from .llm import think_mode
@@ -25,12 +25,13 @@ RECALL_AT = (1, 3, 5)
 OVERLAP = 0.5
 WORD_SLACK = 0.1
 DEFAULTS = {"clips": 5, "min_len": 20.0, "max_len": 90.0}
-STEPS = ("topics", "windows", "compare", "rerank", "starts", "ends", "texts", "claims", "polish", "proofread",
-         "other")
+STEPS = ("topics", "windows", "compare", "rerank", "starts", "ends", "texts", "packaging", "claims", "polish",
+         "proofread", "other")
 STEP_SCHEMAS = {"CLIPS_SCHEMA": "windows", "RERANK_SCHEMA": "rerank", "EDGES_SCHEMA": "starts",
                 "ENDINGS_SCHEMA": "ends", "TEXTS_SCHEMA": "texts", "POLISH_SCHEMA": "polish",
                 "PROOFREAD_SCHEMA": "proofread"}
 MODULE_SCHEMAS = ((topics, "TOPICS_SCHEMA", "topics"), (tournament, "GROUP_SCHEMA", "compare"),
+                  (packaging, "PACKAGING_SCHEMA", "packaging"), (packaging, "REWRITE_SCHEMA", "claims"),
                   (claims, "CLAIMS_SCHEMA", "claims"))
 SIGNAL_KINDS = ("vc", "v", "c", "")
 RATES = ("recall@1", "recall@3", "recall@5", "recall", "recall_graded", "precision", "start_ok", "end_ok", "mid_cut")
@@ -424,3 +425,19 @@ def bootstrap(storage: Storage, golden_path: Path) -> dict:
         added += 1
     write_json(golden_path, golden)
     return {"added": added, "kept": kept, "missing": missing, "path": golden_path}
+
+
+def calibrate(storage: Storage) -> dict:
+    """Summarise how clip lengths, title traits and engagement correlate with real channel views."""
+    from . import feedback
+
+    scored = feedback.scores(feedback.load(storage))
+    if not scored:
+        return {"clips": 0, "patterns": [], "top": [], "bottom": []}
+    return {
+        "clips": len(scored),
+        "patterns": feedback.patterns(scored),
+        "top": [{"title": s["title"], "factor": s["factor"], "seconds": s["seconds"],
+                 "engagement": s["engagement"]} for s in scored[:5]],
+        "bottom": [{"title": s["title"], "factor": s["factor"], "seconds": s["seconds"]} for s in scored[-5:]],
+    }

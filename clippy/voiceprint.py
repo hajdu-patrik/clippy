@@ -68,7 +68,11 @@ def ready() -> bool:
         options = ort.SessionOptions()
         options.intra_op_num_threads = THREADS
         options.inter_op_num_threads = 1
-        _session = ort.InferenceSession(str(MODEL_PATH), options, providers=["CPUExecutionProvider"])
+        avail = set(ort.get_available_providers())
+        use_gpu = os.environ.get("CLIPPY_VOICEPRINT_GPU", "auto").strip().lower() not in ("0", "off", "no", "false")
+        providers = (["CUDAExecutionProvider", "CPUExecutionProvider"]
+                     if use_gpu and "CUDAExecutionProvider" in avail else ["CPUExecutionProvider"])
+        _session = ort.InferenceSession(str(MODEL_PATH), options, providers=providers)
         _ready = True
     except Exception as exc:
         log(f"[hook] speaker voice model unavailable ({type(exc).__name__}: {str(exc)[:120]}); voices by MFCC only")

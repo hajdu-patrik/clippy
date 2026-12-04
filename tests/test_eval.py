@@ -59,7 +59,7 @@ def test_the_golden_fixture_scores_recall_precision_and_edges(storage):
     assert m["recall_graded"] == 0.75
     assert m["start_ok"] == m["end_ok"] == 1.0 and m["mid_cut"] == 0.0
     assert video["llm_calls"] == len(llm.calls) and video["steps"]["windows"]["calls"] == 1
-    assert set(video["steps"]) == {"windows", "starts", "ends", "claims", "local"}
+    assert set(video["steps"]) == {"windows", "starts", "ends", "packaging", "claims", "local"}
     assert report["summary"]["metrics"] == m and report["llm"] == "fake:picker"
 
 

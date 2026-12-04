@@ -32,7 +32,7 @@ COMMANDS: dict[str, tuple[str, dict[str, str]]] = {
     "clip": ("Make clips from the command line: clippy clip <link> [options]", {}),
     "eval": ("Measure the clip picks on your golden set of good moments: clippy eval [--bootstrap | --compare A B]",
              {}),
-    "results": ("How the clips you posted yourself did: clippy results [import --clips DIR --posts FILE | golden]",
+    "results": ("How the clips you posted yourself did: clippy results [import --clips DIR --posts FILE | sync | playbook | golden]",
                 {}),
     "llm": ("Choose the AI: ollama, openrouter, claude, codex or none (clippy llm <mode>)",
             {"--model": "Model name for that mode (empty: its default)",

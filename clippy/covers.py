@@ -120,8 +120,11 @@ def draw_title(frame: Image.Image, text: str, fonts: Path | None) -> Image.Image
     gap = int(size * 0.18)
     stroke = max(3, size // 12)
     y = int(TOP_SHARE * h)
-    shade = Image.new("L", image.size, 0)
-    ImageDraw.Draw(shade).rectangle((0, y - size // 2, w, y + len(lines) * (size + gap) + size // 2), fill=110)
+    band_end = min(h, y + len(lines) * (size + gap) + size)
+    grad = np.zeros((h, w), dtype=np.uint8)
+    ramp = np.linspace(185, 0, max(1, band_end), dtype=np.float32)
+    grad[:band_end, :] = np.clip(ramp, 0, 255).astype(np.uint8)[:, None]
+    shade = Image.fromarray(grad, mode="L")
     image = Image.composite(Image.new("RGB", image.size, (0, 0, 0)), image, shade)
     draw = ImageDraw.Draw(image)
     for i, line in enumerate(lines):

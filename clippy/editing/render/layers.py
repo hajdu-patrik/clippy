@@ -8,7 +8,7 @@ from functools import cached_property
 from pathlib import Path
 
 from ...captions import CaptionStyle, TextEvent, write_ass
-from ...tools import probe_media
+from ...tools import ROOT, probe_media
 from ..assets import AssetIndex, AssetKind
 from ..speed import SpeedMap, atempo_chain
 from ..timeline import Bumper, StickerLayer, TextLayer, TimeRange, Timeline, Transition, VideoLayer
@@ -19,16 +19,28 @@ from .graph import Expr, Filter, FilterGraph, Pad
 ROLE_SECONDS = 3.0
 STEREO = Filter.of("aformat", sample_rates=48000, channel_layouts="stereo")
 BASE_W, BASE_H = 1080, 1920
-SOUND_SECONDS = {"pop": 0.2, "ding": 1.2, "boom": 1.4, "click": 0.06, "whoosh": 0.7, "riser": 1.5, "bleep": 0.5}
+SFX_DIR = ROOT / "assets" / "sfx"
+SOUND_SECONDS = {"pop": 0.18, "ding": 1.3, "boom": 1.5, "click": 0.05, "whoosh": 0.65, "riser": 1.6, "bleep": 0.5}
 SOUND_EXPRESSIONS = {
-    "pop": "0.8*sin(2*PI*(500+1400*t)*t)*exp(-28*t)",
-    "ding": "0.45*(sin(2*PI*1318*t)+0.5*sin(2*PI*2637*t))*exp(-4*t)",
-    "boom": "0.9*sin(2*PI*(70-30*t)*t)*exp(-3.5*t)",
-    "click": "0.8*sin(2*PI*2200*t)*exp(-90*t)",
-    "whoosh": "0.7*(random(0)*2-1)*sin(PI*t*1.4286)",
-    "riser": "0.35*sin(2*PI*(200+500*t*t)*t)*t*0.6667",
+    "pop": "0.85*(sin(2*PI*(240+1900*exp(-18*t))*t)+0.25*sin(2*PI*1600*t))*exp(-30*t)",
+    "ding": "0.42*(sin(2*PI*1318.5*t)*exp(-3.2*t)+0.5*sin(2*PI*2637*t)*exp(-5.0*t)+0.2*sin(2*PI*3955.5*t)*exp(-7.5*t))",
+    "boom": "0.95*(sin(2*PI*(88*exp(-3.2*t)+34)*t)*exp(-2.8*t)+0.35*sin(2*PI*180*t)*exp(-28*t)+0.18*(random(0)*2-1)*exp(-35*t))",
+    "click": "0.85*(sin(2*PI*2400*t)+0.4*(random(0)*2-1))*exp(-95*t)",
+    "whoosh": "0.75*(random(0)*2-1)*pow(sin(PI*t*1.5385),1.6)",
+    "riser": "0.38*(sin(2*PI*(160+420*t*t)*t)+0.4*sin(2*PI*(320+840*t*t)*t)+0.15*(random(0)*2-1))*pow(t*0.625,1.4)",
     "bleep": "0.45*sin(2*PI*1000*t)",
 }
+
+
+def custom_sfx(name: str) -> Path | None:
+    """Optional real audio file in assets/sfx/<name>.(wav|mp3|ogg|flac) overriding the built-in synthesis."""
+    if not SFX_DIR.is_dir():
+        return None
+    for ext in (".wav", ".flac", ".ogg", ".mp3"):
+        path = SFX_DIR / f"{name}{ext}"
+        if path.is_file():
+            return path
+    return None
 
 
 @dataclass
@@ -350,9 +362,14 @@ class AudioStage:
         g = ctx.graph
         at = ctx.speed.out(min(layer.at, ctx.duration))
         if layer.sound is not None:
-            seconds = SOUND_SECONDS[layer.sound]
-            source = g.input(f"aevalsrc='{SOUND_EXPRESSIONS[layer.sound]}':s=48000:d={seconds}", "-f", "lavfi")
-            shape = [Filter.of("highpass", f=900), Filter.of("lowpass", f=5000)] if layer.sound == "whoosh" else []
+            real = custom_sfx(layer.sound)
+            if real is not None:
+                source, shape = g.input(real, "-t", "10"), []
+            else:
+                seconds = SOUND_SECONDS[layer.sound]
+                source = g.input(f"aevalsrc='{SOUND_EXPRESSIONS[layer.sound]}':s=48000:d={seconds}", "-f", "lavfi")
+                shape = ([Filter.of("highpass", f=500), Filter.of("lowpass", f=3600)] if layer.sound == "whoosh"
+                         else [Filter.of("lowpass", f=220)] if layer.sound == "boom" else [])
         else:
             asset = ctx.assets.require(layer.asset, AssetKind.AUDIO, AssetKind.VIDEO)
             source, shape = g.input(asset.path, "-t", "10"), []

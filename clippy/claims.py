@@ -104,11 +104,10 @@ def _usable(field: str, new: str, old: str, source: str, accept: Callable[[str],
 
 
 def check_claims(llm, clips: Sequence, words: Sequence[dict], title: str, text_language: str, language: str = "",
-                 accept: Callable[[str], bool] = lambda text: True) -> int:
+                 accept: Callable[[str], bool] = lambda text: True, rewriter=None) -> int:
     """Checks the post texts of clips (objects with the text fields and start / end) against what is said in them.
-    Rewrites what is not supported and blanks it when no usable rewrite comes (an unsupported title becomes the
-    video's title). Clips with hardly any speech are left alone. Returns how many texts changed; a failing call
-    leaves its clips as they were."""
+    Rewrites what is not supported (using `rewriter` first for punchier clickbait when provided, else the checker's
+    own fix) and marks it to check when no usable rewrite comes. Clips with hardly any speech are left alone."""
     todo = {}
     for k, c in enumerate(clips):
         speech = " ".join(w["word"].strip() for w in words if c.start - 0.05 <= w["start"] <= c.end)[:SPEECH_CHARS]
@@ -135,7 +134,7 @@ def check_claims(llm, clips: Sequence, words: Sequence[dict], title: str, text_l
             except (KeyError, ValueError, TypeError):
                 continue
             if k in part and isinstance(texts, list):
-                changed += _apply(clips[k], texts, todo[k], title, text_language, accept)
+                changed += _apply(clips[k], texts, todo[k], title, text_language, accept, rewriter)
     if changed:
         log(f"[hook] claim check: {changed} text(s) rewritten or left out")
     return changed
@@ -146,9 +145,10 @@ def _restates(text: str, claim: str) -> bool:
     return text.rstrip().endswith("?") and SequenceMatcher(None, fold(text), fold(claim)).ratio() >= QUESTION_ECHO
 
 
-def _apply(clip, texts: list, speech: str, title: str, text_language: str, accept: Callable[[str], bool]) -> int:
+def _apply(clip, texts: list, speech: str, title: str, text_language: str, accept: Callable[[str], bool],
+           rewriter=None) -> int:
     source = _tokens(f"{speech} {title}")
-    changed = 0
+    flagged: list[tuple[str, str, str, str]] = []
     for entry in texts:
         try:
             field, claims, fixed = str(entry["field"]), entry["claims"], str(entry.get("fixed") or "")
@@ -160,17 +160,24 @@ def _apply(clip, texts: list, speech: str, title: str, text_language: str, accep
         unproven = [c for c in claims if isinstance(c, dict) and c.get("factual") is not False
                     and not _restates(old, str(c.get("claim", "")))
                     and not (c.get("supported") is True and quoted(str(c.get("quote", "")), source))]
-        if not unproven:
-            continue
-        new = post_clean(fixed, text_language)
-        if _usable(field, new, old, f"{speech} {title}", accept):
-            log(f"[hook] claim not supported ({field}): {old!r} -> {new!r} ({unproven[0].get('claim', '')!r})")
+        if unproven:
+            flagged.append((field, old, str(unproven[0].get("claim", "")), fixed))
+    if not flagged:
+        return 0
+    creative = rewriter(speech, [(f, old, issue) for f, old, issue, _ in flagged]) if rewriter is not None else {}
+    changed = 0
+    for field, old, issue, fixed in flagged:
+        picked = ""
+        for candidate in (creative.get(field, ""), post_clean(fixed, text_language)):
+            if candidate and _usable(field, candidate, old, f"{speech} {title}", accept):
+                picked = candidate
+                break
+        if picked:
+            log(f"[hook] claim not supported ({field}): {old!r} -> {picked!r} ({issue!r})")
+            setattr(clip, field, picked)
+            changed += 1
         else:
             if UNPROVEN_RISK not in clip.risks:
                 clip.risks.append(UNPROVEN_RISK)
-            log(f"[hook] claim not supported ({field}): {old!r} kept, marked to check "
-                f"({unproven[0].get('claim', '')!r})")
-            continue
-        setattr(clip, field, new)
-        changed += 1
+            log(f"[hook] claim not supported ({field}): {old!r} kept, marked to check ({issue!r})")
     return changed

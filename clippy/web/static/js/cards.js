@@ -9,7 +9,10 @@ function whyHtml(d) {
     d.hook && [t("card.hookIdea"), d.hook],
     d.alt_hook && [t("card.altHook"), d.alt_hook],
     d.alt_title && [t("card.altTitle"), d.alt_title],
+    d.hook_formula && [t("card.formula"), t(`results.formula.${d.hook_formula}`)],
     d.question && [t("card.question"), d.question],
+    d.platform_texts?.tiktok && ["TikTok", d.platform_texts.tiktok],
+    d.platform_texts?.instagram && ["Instagram Reels", d.platform_texts.instagram],
     (d.risks || []).length && [t("card.risks"), d.risks.map((r) => t(`risk.${r}`)).join("; ")],
   ].filter(Boolean);
   if (!rows.length) return "";
@@ -33,6 +36,7 @@ export function cardHtml(id) {
     ? `<span>${esc(t("card.silence", { s: Number(info.dead_air_removed).toFixed(1) }))}</span>` : "";
   const old = c.current === false;
   const fmt = ["16:9", "1:1", "4:5"].includes(info.format) ? info.format : "";
+  const cat = d.category ? `<span class="kind">${esc(t(`results.cat.${d.category}`))}</span>` : "";
   const kind = d.hook_type ? `<span class="kind">${esc(t(`hooktype.${d.hook_type}`))}</span>` : "";
   const risky = (d.risks || []).length ? `<span class="risk">${esc(t("card.risky"))}</span>` : "";
   return `<article class="card ${old ? "old" : ""} ${c.deleted ? "deleted" : ""}" data-cid="${c.id}" data-num="${c.number}">
@@ -45,7 +49,7 @@ export function cardHtml(id) {
       <h3 class="hook">${esc(d.title || d.hook || "")}</h3>
       ${d.description ? `<p class="desc">${esc(d.description)}</p>` : ""}
       <div class="facts"><span>${fmtTs(d.start)}-${fmtTs(d.end)}</span><span>${duration.toFixed(1)} s</span>
-        ${d.score != null ? `<span>${esc(t("card.score", { s: Math.round(d.score) }))}</span>` : ""}${removed}${fmt ? `<span>${esc(fmt)}</span>` : ""}${kind}${risky}</div>
+        ${d.score != null ? `<span>${esc(t("card.score", { s: Math.round(d.score) }))}</span>` : ""}${removed}${fmt ? `<span>${esc(fmt)}</span>` : ""}${cat}${kind}${risky}</div>
       ${(d.hashtags || []).length ? `<div class="tags">${esc(d.hashtags.join(" "))}</div>` : ""}
       ${whyHtml(d)}
       ${postsHtml(c)}

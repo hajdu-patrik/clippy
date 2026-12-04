@@ -181,7 +181,8 @@ class ChatService:
         excerpt = project.transcript_text if project is not None and project.transcript is not None else None
         self.hub.publish(chat_id, {"type": "thinking", "on": True})
         try:
-            learned = results.lessons(results.insights(self.db), ("hook", "length", "kind", "hour"))
+            learned = results.unified_lessons(self.db, self.runner.storage,
+                                              ("hook", "length", "kind", "category", "formula", "hour"))
             result = agent.run_agent(self.llm_factory(), chat, self.db.current_clips(chat_id), history, text, excerpt,
                                      tuple(attached), learned)
         finally:

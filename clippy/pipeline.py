@@ -22,17 +22,17 @@ from .captions import CaptionStyle
 from .concurrency import GPU, SOURCE, GuardedLLM
 from .download import (Remote, cached_video, fetch, fetch_audio, fetch_chat, fetch_video, is_url, keep_meta, probe,
                        read_meta)
-from .highlights import LANG_NAMES, Clip, PickCache, find_highlights, write_texts
+from .highlights import LANG_NAMES, Clip, PickCache, find_highlights, sentences, write_texts
 from .settings import URL, Settings, site_of
-from .llm import create_llm
+from .llm import create_llm, create_smart_llm
 from .render import RenderSettings, prepare_fonts, render_clip
 from .storage import Storage
 from .text import hint_words, looks_hungarian
 from .tools import (ClippyError, ThreadContext, atomic_write_text, current_stop, fmt_ts, log, move_atomic, probe_media,
                     read_json, report_span, write_json)
 from .translate import CaptionTranslator
-from .transcribe import (all_words, draft_model, fill, merge_spans, missing, resolve_model, retake, snap, splice,
-                         transcribe)
+from .transcribe import (all_words, draft_model, fill, glossary_words, merge_spans, missing, polish_clip_words,
+                         resolve_model, retake, snap, splice, transcribe)
 
 
 def require_sound(media: Path, source: str) -> None:
@@ -150,6 +150,10 @@ def post_text(clip: Clip, source: str, info: dict, links: list[str] | tuple = ()
         notes.append(f"{tr('post.hook')}{kind}: {clip.hook}")
     if clip.alt_hook:
         notes.append(f"{tr('post.alt_hook')}: {clip.alt_hook}")
+    for plat, label in (("youtube", "YouTube Shorts"), ("tiktok", "TikTok"), ("instagram", "Instagram Reels")):
+        text = (clip.platform_texts or {}).get(plat)
+        if text:
+            notes.append(f"{label}: {text}")
     notes += [f"{tr('post.source')}: {link or Path(source).name}  ({fmt_ts(clip.start)}-{fmt_ts(clip.end)})",
               tr("post.length", s=f"{info['duration_out']:.1f}", removed=f"{info['dead_air_removed']:.1f}"),
               f"{tr('post.score')}: {clip.score:.0f}", f"{tr('post.why')}: {clip.reason}"]
@@ -248,11 +252,18 @@ class Project:
         require_sound(sound or key, self.source)
         with SOURCE.hold(key.stem):
             stems = None
-            if o.isolate == "on" or (o.isolate == "auto" and separation.available()):
+            want_sep = o.isolate == "on" or (o.isolate == "auto" and separation.available())
+            smart_demucs = os.environ.get("CLIPPY_SMART_DEMUCS", "off").strip().lower() in ("1", "on", "yes", "true")
+            if want_sep:
                 if not separation.available():
                     raise ClippyError("Voice isolation needs the studio extras: pip install -r requirements-ml.txt")
-                stems = separation.separate(key, st.cache("audio"), gpu=self._gpu, sound=sound)
-            vocab = ", ".join(v for v in (o.vocab, hint_words(self.title) if o.title_vocab else "") if v)
+                if o.isolate == "on" or not smart_demucs or separation.needs_separation(sound or key):
+                    stems = separation.separate(key, st.cache("audio"), gpu=self._gpu, sound=sound)
+                else:
+                    log("[audio] clean speech detected, skipping full voice separation")
+            chapter_hints = " ".join(str(c.get("title") or "") for c in self.meta.get("chapters") or [] if isinstance(c, dict))
+            glossary = glossary_words(st)
+            vocab = ", ".join(v for v in (o.vocab, glossary, hint_words(f"{self.title} {chapter_hints}") if o.title_vocab else "") if v)
             voice = stems["vocals"] if stems else None
             final, device = resolve_model(o.whisper, o.device)
             draft = draft_model() if final == "large-v3" and device == "cuda" else ""
@@ -368,8 +379,11 @@ class Project:
             with report_span(0.5, 1.0):
                 ready = self._video_task is None or self._video_task.done()
                 reactions = vision.look(reactions, self.video if ready else None, self.words, self.title)
-        llm = GuardedLLM(create_llm(o.llm, o.model, self.storage))
-        self.llm_desc = llm.describe()
+        base_llm = create_llm(o.llm, o.model, self.storage)
+        llm = GuardedLLM(base_llm)
+        smart_raw = create_smart_llm(base_llm, self.storage) if o.llm is None and o.model is None else base_llm
+        smart_llm = llm if smart_raw is base_llm else GuardedLLM(smart_raw)
+        self.llm_desc = (llm.describe() if smart_llm is llm else f"{llm.describe()} + {smart_llm.describe()}")
         wishes = o.instructions if instructions is None else instructions
         avoid = content.wanted(o.avoid, wishes)
         feedback.refresh(self.storage)
@@ -379,7 +393,8 @@ class Project:
                                 instructions=wishes, avoid=avoid,
                                 cache=PickCache(self.storage.cache("picks"), self.video_stem) if self.video_stem else None,
                                 signals=reactions, lessons=lessons, speakers=self.speaker_turns,
-                                chapters=self.meta["chapters"], refine=self.refine)
+                                chapters=self.meta["chapters"], refine=self.refine, smart_llm=smart_llm,
+                                video=self.video if ready else None)
         if not clips and short and o.whole and not avoid:
             log("[hook] the picker found nothing: the whole moment becomes the clip")
             clips = [self.whole_moment(llm, duration, o, re.findall(r"#\w+", wishes or "")[:5])]
@@ -388,8 +403,12 @@ class Project:
         if short:
             clips[0].start, clips[0].end = 0.0, min(duration, o.max_len)
             clips[0].hook = clips[0].alt_hook = ""
-            return clips[:1]
-        return self.land(clips, duration)
+            clips = clips[:1]
+        else:
+            clips = self.land(clips, duration)
+        spoken_lang = LANG_NAMES.get((self.transcript or {}).get("language") or "", "English")
+        polish_clip_words(smart_llm, clips, self.words, self.title, spoken_lang, glossary_words(self.storage))
+        return clips
 
     def land(self, clips: list[Clip], duration: float) -> list[Clip]:
         """Each clip stays open after its last word until the moment has landed: a beat at least, and the laughter,
@@ -544,6 +563,30 @@ class Project:
         if o.title_bar:
             settings = replace(settings, title_bar=clip.title)
         self.refine([(clip.start, clip.end)])
+        render_words = self.words
+        sp_changes: tuple[float, ...] = ()
+        sents = sentences(self.words)
+        turns = self.speaker_turns(sents)
+        if len(set(t for t in turns if t)) >= 2:
+            sp_changes = tuple(speakers.changes(sents, turns))
+            labeled = []
+            si = 0
+            for w in self.words:
+                while si + 1 < len(sents) and sents[si]["end"] < w["start"]:
+                    si += 1
+                who = turns[si] if si < len(turns) else ""
+                labeled.append({**w, "speaker": who} if who else w)
+            render_words = labeled
+        preserve = ((max(clip.start, clip.punchline_at - 1.5), min(clip.end, clip.punchline_at + 0.5)),) if clip.punchline_at else ()
+        cold_open = None
+        want_cold = os.environ.get("CLIPPY_AUTO_COLD_OPEN", "off").strip().lower() in ("1", "on", "yes", "true")
+        if clip.punchline_at and clip.duration >= 30.0 and (want_cold or clip.hook_type == "payoff_first"):
+            ca = max(clip.start + 3.0, clip.punchline_at - 0.8)
+            cb = min(clip.end, ca + 2.0)
+            if cb - ca >= 1.2:
+                cold_open = (ca, cb)
+        settings = replace(settings, punchline_at=clip.punchline_at, speaker_changes=sp_changes,
+                           preserve_spans=preserve, cold_open=cold_open)
         analysis = self._prefetched(clip)
         out_file = dest / f"{name}.mp4"
         work = self.storage.scratch(self.scratch_root)
@@ -551,7 +594,7 @@ class Project:
             if keep_base:
                 settings = replace(settings, base_out=work / "base.mkv")
             draft = work / out_file.name
-            info = render_clip(self.video, self.words, clip.start, clip.end, draft, work,
+            info = render_clip(self.video, render_words, clip.start, clip.end, draft, work,
                                prepare_fonts(self.storage.cache("fonts")), settings, analysis)
             if info.get("hook"):
                 clip.hook = info["hook"]

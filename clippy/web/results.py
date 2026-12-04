@@ -10,6 +10,7 @@ import time
 from collections import defaultdict
 from datetime import datetime
 
+from .. import feedback
 from ..highlights import PEAK_REASON
 from ..publish.registry import LABELS
 from ..publish.stats import instagram_code, instagram_media, instagram_stats, youtube_stats
@@ -24,8 +25,8 @@ MIN_EFFECT = 0.3
 MIN_HOLD = 0.08
 AGREE = 2 / 3
 TOP = 8
-PICKING = ("hook", "length", "kind")
-HOLDING = ("hook", "kind")
+PICKING = ("hook", "length", "kind", "category", "formula", "variant")
+HOLDING = ("hook", "kind", "category", "formula", "variant")
 LENGTHS = ((20, "0-20"), (35, "20-35"), (50, "35-50"), (10 ** 6, "50+"))
 HOURS = ((6, "night"), (12, "morning"), (17, "afternoon"), (22, "evening"), (24, "night"))
 
@@ -86,14 +87,20 @@ def length_of(post: dict) -> float:
 
 def kept(db, chat_id: int) -> list[dict]:
     """What stays of a chat's posts when it is deleted: the platform's id and numbers, and the clip's hook type,
-    length and kind of moment, so Clippy keeps learning from them. No texts, links or files."""
+    length, category, title formula and kind of moment, so Clippy keeps learning from them. No texts, links or files."""
     out = []
     for p in db.chat_results(chat_id):
         clip = p.get("clip") or {}
         reaction = str(clip.get("reason") or "").startswith(PEAK_REASON)
+        saved = {"hook_type": str(clip.get("hook_type") or ""), "reason": PEAK_REASON if reaction else ""}
+        if clip.get("category"):
+            saved["category"] = str(clip["category"])
+        if clip.get("hook_formula"):
+            saved["hook_formula"] = str(clip["hook_formula"])
+        if p.get("variant"):
+            saved["variant"] = str(p["variant"]).lower()
         out.append({**{k: p[k] for k in ("platform", "state", "remote_id", "created", "stats", "stats_at")},
-                    "clip": {"hook_type": str(clip.get("hook_type") or ""), "reason": PEAK_REASON if reaction else ""},
-                    "info": {"duration_out": length_of(p)}})
+                    "clip": saved, "info": {"duration_out": length_of(p)}})
     return out
 
 
@@ -113,6 +120,13 @@ def features(post: dict) -> dict[str, str]:
            "kind": "reaction" if str(clip.get("reason") or "").startswith(PEAK_REASON) else "speech"}
     if clip.get("hook_type"):
         out["hook"] = str(clip["hook_type"])
+    if clip.get("category"):
+        out["category"] = str(clip["category"])
+    if clip.get("hook_formula"):
+        out["formula"] = str(clip["hook_formula"])
+    variant = str(post.get("variant") or clip.get("variant") or "").strip().lower()
+    if variant in ("a", "b"):
+        out["variant"] = variant
     return out
 
 
@@ -177,7 +191,10 @@ def lessons(found: dict, dimensions: tuple[str, ...] = PICKING) -> str:
     def what(f: dict) -> str:
         return {"hook": f"hook type '{f['value']}'", "length": f"clips of {f['value']} s",
                 "kind": "moments picked by reactions" if f["value"] == "reaction" else "moments picked by what is said",
-                "hour": f"posts in the {f['value']}"}[f["dimension"]]
+                "hour": f"posts in the {f['value']}",
+                "category": f"'{f['value']}' clips",
+                "formula": f"title formula '{f['value']}'",
+                "variant": f"title variant '{f['value'].upper()}'"}[f["dimension"]]
 
     lines = []
     for f in found.get("findings") or []:
@@ -189,3 +206,16 @@ def lessons(found: dict, dimensions: tuple[str, ...] = PICKING) -> str:
             lines.append(f"- {what(f)}: {round(100 * f['hold'])} of 100 viewers still watching after the first 3 s, "
                          f"against the usual {round(100 * f['usual'])} ({f['count']} clips)")
     return "\n".join(lines)
+
+
+def unified_lessons(db, storage, dimensions: tuple[str, ...] = PICKING) -> str:
+    """All performance lessons (in-app DB posts + outside logs), refreshing the saved Channel Playbook."""
+    db_text = lessons(insights(db), dimensions)
+    feedback.refresh(storage)
+    outside = feedback.lessons(storage)
+    if db_text or outside:
+        try:
+            feedback.save_playbook(storage, db_text)
+        except OSError:
+            pass
+    return "\n".join(x for x in (db_text, outside) if x)
