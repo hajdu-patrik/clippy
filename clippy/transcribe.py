@@ -18,7 +18,7 @@ from .i18n import CAPTION_LANGUAGES, DEFAULT, language_name
 from .text import fold, spoken
 from .tools import decode_audio, fmt_ts, log, read_json, report, report_span, write_json
 
-TRANSCRIBE_VERSION = "v3"
+TRANSCRIBE_VERSION = "v4"
 RATE = 16000
 SENTENCE_MARKS = (".", "?", "!", "…", "。", "？", "！")
 BARE_RUN = 30
@@ -27,6 +27,9 @@ FIRST_TAKE = 0.85
 DEFAULT_BATCH = 1
 DEFAULT_DRAFT = "large-v3-turbo"
 HOLE_WORDS = 5
+DEAF_REACH = 1.0
+DEAF_JOIN = 2.0
+DEAF_SPEECH = 5.0
 WINDOW = 29.0
 NO_SPEECH = 0.6
 LOW_LOGPROB = -1.0
@@ -163,6 +166,7 @@ def _transcribe(cache: Path, model_name: str, dev: str, language: str | None, vo
                                        batch_size() if used == "cuda" else 1)
         if out_segments is None:
             out_segments = _first_take(model, audio, options)
+        out_segments = _hear_deaf(model, audio, out_segments, options)
         _repunctuate(model, audio, out_segments, options, batch)
     except RuntimeError as exc:
         if used == "cuda" and ("cudnn" in str(exc).lower() or "cublas" in str(exc).lower()):
@@ -227,19 +231,24 @@ def fill(fresh: list[dict], reference: list[dict], lo: float, hi: float) -> list
     never says less than the first."""
     out = [dict(s) for s in fresh]
     for words in _unheard([w for s in fresh for w in s["words"]], reference, lo, hi):
-        piece = {"start": words[0]["start"], "end": words[-1]["end"], "text": " ".join(w["word"] for w in words),
-                 "words": words}
-        split = []
-        for s in out:
-            before = [w for w in s["words"] if w["start"] < piece["start"]]
-            after = [w for w in s["words"] if w["start"] >= piece["start"]]
-            if before and after:
-                split += [{**s, "end": before[-1]["end"], "text": " ".join(w["word"] for w in before), "words": before},
-                          {**s, "start": after[0]["start"], "text": " ".join(w["word"] for w in after), "words": after}]
-            else:
-                split.append(s)
-        out = sorted(split + [piece], key=lambda s: s["start"])
+        out = insert(out, {"start": words[0]["start"], "end": words[-1]["end"],
+                           "text": " ".join(w["word"] for w in words), "words": words})
     return out
+
+
+def insert(segments: list[dict], piece: dict) -> list[dict]:
+    """`piece` put among `segments` in time order, a line it falls inside split in two around it, so the words stay
+    in time order."""
+    split = []
+    for s in segments:
+        before = [w for w in s["words"] if w["start"] < piece["start"]]
+        after = [w for w in s["words"] if w["start"] >= piece["start"]]
+        if before and after:
+            split += [{**s, "end": before[-1]["end"], "text": " ".join(w["word"] for w in before), "words": before},
+                      {**s, "start": after[0]["start"], "text": " ".join(w["word"] for w in after), "words": after}]
+        else:
+            split.append(s)
+    return sorted(split + [piece], key=lambda s: s["start"])
 
 
 def retake(src: Path, spans: list[tuple[float, float]], model_name: str, device: str, language: str,
@@ -332,6 +341,41 @@ def _take(model, audio, lo: float, hi: float, options: dict) -> list[dict]:
     """audio[lo:hi] heard on its own, unbatched, with the times in the whole audio."""
     segments, _ = model.transcribe(audio[int(lo * RATE):int(hi * RATE)], **options)
     return [s for s in (_segment(seg, lo) for seg in segments) if s]
+
+
+def speech(audio, options: dict) -> list[tuple[float, float]]:
+    """The stretches the voice filter Whisper listens through (Silero VAD, same settings) hears speech in."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    return [(int(c["start"]) / RATE, int(c["end"]) / RATE)
+            for c in get_speech_timestamps(audio, VadOptions(**options["vad_parameters"]))]
+
+
+def deaf(segments: list[dict], talk: list[tuple[float, float]], duration: float) -> list[tuple[float, float]]:
+    """Stretches with DEAF_SPEECH seconds or more of speech in `talk` (pauses under DEAF_JOIN between) and no word
+    within DEAF_REACH: Whisper now and then skips a whole window of speech."""
+    near = merge_spans([(w["start"] - DEAF_REACH, w["end"] + DEAF_REACH) for s in segments for w in s["words"]])
+    runs: list[list[float]] = []
+    for lo, hi in talk:
+        for a, b in missing(near, lo, hi):
+            if runs and a - runs[-1][1] < DEAF_JOIN:
+                runs[-1][1:] = [b, runs[-1][2] + b - a]
+            else:
+                runs.append([a, b, b - a])
+    return [(max(0.0, a - REDO_PAD), min(duration, b + REDO_PAD)) for a, b, said in runs if said >= DEAF_SPEECH]
+
+
+def _hear_deaf(model, audio, segments: list[dict], options: dict) -> list[dict]:
+    """The lines of a take with every stretch of speech it left without words (see deaf) heard again on its own."""
+    spans = deaf(segments, speech(audio, options), len(audio) / RATE)
+    if not spans:
+        return segments
+    fresh = [s for lo, hi in spans for s in _take(model, audio, lo, hi, options) if lo <= s["start"] < hi]
+    log(f"[transcribe] {len(spans)} stretches of speech had no words ({sum(hi - lo for lo, hi in spans) / 60:.1f} min),"
+        f" heard again alone: {sum(len(s['words']) for s in fresh)} words back")
+    for piece in fresh:
+        segments = insert(segments, piece)
+    return segments
 
 
 def _first_take(model, audio, options: dict) -> list[dict]:

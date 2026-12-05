@@ -349,6 +349,10 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- Whisper no longer leaves whole windows of speech out of a transcript: a stretch where the voice filter hears five
+  seconds or more of speech and no word was written is heard again on its own, with any model and also when
+  `CLIPPY_WHISPER_DRAFT=off`. On three cached large-v3 podcasts every such stretch came back: 7-32% more words
+  (2295 on a one-hour episode that had 30 empty windows), in 30-150 s. Cached transcripts are made again once.
 - The web app works again on a fresh install: opentelemetry-api 1.46 broke every request through FastAPI's
   telemetry, so it is held below 1.46.
 - "No rough words" also leaves out the double-s forms of the rough verb ("basszák", "bassza"), which slipped

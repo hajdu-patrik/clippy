@@ -49,7 +49,8 @@ class Pipeline:
         return iter(segments), SimpleNamespace(duration_after_vad=self.speech)
 
 
-def _run(tmp_path, monkeypatch, model, pipeline, seconds=10):
+def _run(tmp_path, monkeypatch, model, pipeline, seconds=10, talk=()):
+    monkeypatch.setattr(transcribe, "speech", lambda audio, options: list(talk))
     monkeypatch.setattr(transcribe, "cuda_available", lambda: model.device == "cuda")
     monkeypatch.setattr(transcribe, "_load_model", lambda name, device: (model, model.device))
     monkeypatch.setattr(transcribe, "_pipeline", lambda m: pipeline)
@@ -211,3 +212,60 @@ def test_a_stretch_the_second_take_left_out_is_heard_again_alone(tmp_path, monke
     [take] = transcribe.retake(tmp_path / "voice.flac", [(2.0, 14.0)], "large-v3", "cuda", "hu", reference=first)
     assert len(model.calls) == 2
     assert [w["start"] for s in take for w in s["words"]] == [2.5, 2.9, 6.0, 6.4]
+
+
+def _said(start, end, step=0.5):
+    return {"words": [{"word": "szó", "start": t, "end": t + 0.4, "p": 0.9}
+                      for t in np.arange(start, end, step).round(3).tolist()]}
+
+
+def test_a_stretch_of_speech_without_words_is_found():
+    segments = [_said(0.0, 10.0), _said(40.0, 50.0)]
+    [(lo, hi)] = transcribe.deaf(segments, [(0.0, 50.0)], 60.0)
+    assert lo == pytest.approx(9.9 + transcribe.DEAF_REACH - transcribe.REDO_PAD)
+    assert hi == pytest.approx(40.0 - transcribe.DEAF_REACH + transcribe.REDO_PAD)
+    assert transcribe.deaf(segments, [(0.0, 10.0), (40.0, 50.0)], 60.0) == []
+    assert transcribe.deaf([_said(0.0, 10.0), _said(13.0, 20.0)], [(0.0, 20.0)], 20.0) == []
+
+
+def test_short_bursts_of_speech_close_together_count_as_one_stretch():
+    segments = [_said(0.0, 5.0), _said(30.0, 35.0)]
+    talk = [(0.0, 5.0), (8.0, 10.0), (11.0, 13.0), (14.0, 16.0), (30.0, 35.0)]
+    assert transcribe.deaf(segments, talk, 40.0) == [(8.0 - transcribe.REDO_PAD, 16.0 + transcribe.REDO_PAD)]
+    assert transcribe.deaf(segments, [(0.0, 5.0), (8.0, 10.0), (20.0, 22.0), (30.0, 35.0)], 40.0) == []
+
+
+class Takes(Model):
+    def __init__(self, *takes):
+        super().__init__(device="cpu")
+        self.takes = list(takes)
+
+    def transcribe(self, audio, **kwargs):
+        self.calls.append(kwargs)
+        return iter(self.takes.pop(0)), SimpleNamespace(language="hu", duration=len(audio) / 16000)
+
+
+def test_speech_the_first_take_left_without_words_is_heard_again_alone(tmp_path, monkeypatch):
+    first = [_seg("Elején mondom.", 1.0), _seg("Végén mondom.", 50.0)]
+    model = Takes(first, [_seg("Középen is beszéltünk ám.", 1.0)])
+    words = _run(tmp_path, monkeypatch, model, None, seconds=60, talk=[(0.5, 52.0)])
+    assert words == ["Elején", "mondom.", "Középen", "is", "beszéltünk", "ám.", "Végén", "mondom."]
+    assert len(model.calls) == 2 and model.calls[1]["hallucination_silence_threshold"] == 2.0
+    middle = [w for s in transcribe.read_json(next(tmp_path.glob("*.transcript.json")))["segments"]
+              for w in s["words"] if w["word"] == "Középen"][0]
+    assert 2.0 < middle["start"] < 50.0
+
+
+def test_quiet_gaps_without_speech_are_not_heard_again(tmp_path, monkeypatch):
+    model = Takes([_seg("Elején mondom.", 1.0), _seg("Végén mondom.", 50.0)])
+    words = _run(tmp_path, monkeypatch, model, None, seconds=60, talk=[(0.5, 2.0), (49.5, 51.0)])
+    assert words == ["Elején", "mondom.", "Végén", "mondom."] and len(model.calls) == 1
+
+
+def test_a_line_the_missing_speech_falls_inside_is_split_around_it(tmp_path, monkeypatch):
+    model = Takes([_seg("Tényleg? Komolyan?", 1.0, step=49.0)], [_seg("Hát persze, elmondom.", 1.0)])
+    words = _run(tmp_path, monkeypatch, model, None, seconds=60, talk=[(0.5, 51.0)])
+    assert words == ["Tényleg?", "Hát", "persze,", "elmondom.", "Komolyan?"]
+    segments = transcribe.read_json(next(tmp_path.glob("*.transcript.json")))["segments"]
+    assert [s["text"] for s in segments] == ["Tényleg?", "Hát persze, elmondom.", "Komolyan?"]
+    assert all(a["end"] <= b["start"] for a, b in zip(segments, segments[1:]))
