@@ -3,11 +3,12 @@ becomes a chat that makes clips with the watch's settings) and starts the posts 
 
 from __future__ import annotations
 
+from pathlib import Path
 import threading
 import time
 import traceback
 
-from ..download import latest_uploads, require_public_url
+from ..download import latest_uploads, require_public_url, sweep_partials
 from ..tools import ClippyError, log
 from . import cover_retry, results, schedule
 from .texts import NEW_TITLE, english, tx
@@ -80,6 +81,7 @@ class Watcher:
         with self._lock:
             self.post_due()
             now = self.clock()
+            self.sweep_pending_deletes()
             cover_retry.retry(self.db, self.runner.accounts, now)
             if now - self._measured >= MEASURE_EVERY:
                 self._measured = now
@@ -116,10 +118,29 @@ class Watcher:
             self.refresh_clip(item["chat_id"], item["number"])
         return started
 
+    def sweep_pending_deletes(self) -> int:
+        gone = 0
+        for row in self.db.list_pending_deletes():
+            target = Path(row["path"])
+            if self.runner.storage.safe_remove(target, retries=1):
+                self.db.drop_pending_delete(row["path"])
+                gone += 1
+            else:
+                self.db.bump_pending_delete(row["path"])
+        return gone
+
     def sweep_bases(self, now: float) -> int:
-        """Frees the disk: a chat's editor base (the largest file it keeps) goes after a week without use."""
+        """Frees the disk: editor bases unused for a week, stale partial downloads, orphan scratch dirs, and DB pages."""
         idle = [c["id"] for c in self.db.list_chats() if not self.runner.is_running(c["id"])]
         gone = self.runner.storage.drop_old_bases(idle, now, BASE_MAX_AGE)
+        sweep_partials(self.runner.storage.cache("downloads"), now)
+        active_chats = self.db.all_chat_ids() | self.runner.active_chat_ids()
+        active_stems = self.db.all_used_stems() | self.runner.sources_in_use()
+        self.runner.storage.gc(active_chats, active_stems, protect_golden=True, include_cache=False, now=now)
+        try:
+            self.db.maintenance()
+        except Exception:
+            pass
         if gone:
             log(f"[cleanup] editor bases of {gone} chat(s) unused for a week removed")
         return gone

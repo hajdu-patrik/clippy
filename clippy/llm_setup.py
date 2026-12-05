@@ -14,8 +14,8 @@ from collections.abc import Callable
 import requests
 
 from . import i18n
-from .llm import (DEFAULT_MODELS, MODEL_NAME, MODES, OLLAMA_URL, OPENROUTER_URL, CliLLM, build_llm, key_of, mode_of,
-                  model_of, setting, stored, unload_all)
+from .llm import (CHAIN_ROLES, DEFAULT_MODELS, HEALTH, MODEL_NAME, MODES, OLLAMA_URL, OPENROUTER_URL, CliLLM,
+                  build_llm, key_of, mode_of, model_of, setting, stored, unload_all)
 from .shell import command_doc, flags_of
 from .storage import Storage
 from .tools import ClippyError, write_json
@@ -24,7 +24,27 @@ KEY_FORMAT = re.compile(r"[\x21-\x7e]{8,300}")
 NAMED = ("ollama", "openrouter", "claude", "codex")
 KEYED = ("openrouter",)
 PROBE_TIMEOUT = 120
-PROBE_SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+PROBE_SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"],
+                "additionalProperties": False}
+CHAIN_PRESETS = {
+    "local_only": {
+        "bulk": [{"mode": "ollama", "model": ""}],
+        "editorial": [{"mode": "ollama", "model": ""}],
+        "chat": [{"mode": "ollama", "model": ""}],
+    },
+    "chatgpt_hybrid": {
+        "bulk": [{"mode": "ollama", "model": ""}],
+        "editorial": [{"mode": "codex", "model": ""}, {"mode": "openrouter", "model": ""}, {"mode": "ollama", "model": ""}],
+        "chat": [{"mode": "ollama", "model": ""}, {"mode": "codex", "model": ""}],
+    },
+    "cloud_fallback": {
+        "bulk": [{"mode": "openrouter", "model": ""}, {"mode": "ollama", "model": ""}],
+        "editorial": [{"mode": "codex", "model": ""}, {"mode": "openrouter", "model": ""}, {"mode": "ollama", "model": ""}],
+        "chat": [{"mode": "openrouter", "model": ""}, {"mode": "ollama", "model": ""}],
+    },
+}
+_or_quota_cache: tuple[float, str, dict | None] = (0.0, "", None)
+OR_QUOTA_TTL = 300.0
 
 
 CLI_MODELS = {"claude": ("sonnet", "opus", "haiku")}
@@ -104,9 +124,130 @@ def save(storage: Storage, mode: str, model: str = "", key: str = "") -> dict:
         raise ClippyError(key="error.llm_openrouter_key")
     if mode_of(config) == "ollama" and mode != "ollama":
         unload_all()
-    write_json(storage.llm_file, {"mode": mode, "models": models, "keys": keys})
+    updated = {**config, "mode": mode, "models": models, "keys": keys}
+    write_json(storage.llm_file, updated)
     PROBLEMS.clear()
+    HEALTH.reset()
     return public(storage)
+
+
+def openrouter_quota(storage: Storage, now: Callable[[], float] = time.time) -> dict | None:
+    """Reads OpenRouter key metadata (free call, never counts against rate caps) to show daily free quota/balance."""
+    global _or_quota_cache
+    key = key_of("openrouter", stored(storage))
+    if not key:
+        return None
+    ts, cached_key, cached = _or_quota_cache
+    if cached_key == key and now() - ts < OR_QUOTA_TTL:
+        return cached
+    try:
+        r = requests.get(f"{OPENROUTER_URL}/key", headers={"Authorization": f"Bearer {key}"}, timeout=LIST_TIMEOUT)
+        data = (r.json() or {}).get("data") if r.ok else None
+    except (requests.RequestException, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        return None
+    out = {
+        "is_free_tier": bool(data.get("is_free_tier")),
+        "usage_daily": round(float(data.get("usage_daily") or 0.0), 4),
+        "limit_remaining": None if data.get("limit_remaining") is None else round(float(data["limit_remaining"]), 4),
+        "label": str(data.get("label") or "")[:60],
+    }
+    _or_quota_cache = (now(), key, out)
+    return out
+
+
+def default_chains(config: dict) -> dict[str, list[dict]]:
+    mode = mode_of(config)
+    saved = config.get("chains") if isinstance(config.get("chains"), dict) else {}
+    out: dict[str, list[dict]] = {}
+    for role in CHAIN_ROLES:
+        raw = saved.get(role)
+        if isinstance(raw, list) and raw:
+            out[role] = [{"mode": str(x.get("mode") or ""), "model": str(x.get("model") or "")}
+                         for x in raw if isinstance(x, dict) and x.get("mode") in MODES]
+        else:
+            out[role] = [{"mode": mode if mode in MODES else "ollama", "model": ""}]
+    return out
+
+
+def save_chains(storage: Storage, chains: dict[str, list[dict]], keys: dict[str, str] | None = None,
+                models: dict[str, str] | None = None) -> dict:
+    """Saves per-role ordered provider fallback chains while preserving existing keys and primary mode."""
+    config = stored(storage)
+    saved_models = dict(config.get("models") or {})
+    saved_keys = dict(config.get("keys") or {})
+    for m, val in (models or {}).items():
+        if m in NAMED:
+            val = str(val or "").strip()
+            if not MODEL_NAME.fullmatch(val):
+                raise ClippyError(key="error.llm_model_name")
+            if val:
+                saved_models[m] = val
+            else:
+                saved_models.pop(m, None)
+    for m, val in (keys or {}).items():
+        if m in KEYED:
+            val = str(val or "").strip()
+            if val:
+                if not KEY_FORMAT.fullmatch(val):
+                    raise ClippyError(key="error.llm_key_format")
+                saved_keys[m] = val
+    cleaned: dict[str, list[dict]] = {}
+    for role in CHAIN_ROLES:
+        entries = chains.get(role)
+        if entries is None:
+            continue
+        if not isinstance(entries, list) or not entries:
+            raise ClippyError(key="error.llm_backend", name=role, choices=", ".join(MODES))
+        role_list = []
+        for item in entries[:5]:
+            mode = str((item or {}).get("mode") or "").strip().lower()
+            model = str((item or {}).get("model") or "").strip()
+            if mode not in MODES:
+                raise ClippyError(key="error.llm_backend", name=mode, choices=", ".join(MODES))
+            if not MODEL_NAME.fullmatch(model):
+                raise ClippyError(key="error.llm_model_name")
+            role_list.append({"mode": mode, "model": model})
+        cleaned[role] = role_list
+    merged_chains = {**default_chains(config), **cleaned}
+    primary_mode = merged_chains["bulk"][0]["mode"] if merged_chains.get("bulk") else mode_of(config)
+    updated = {**config, "mode": primary_mode, "models": saved_models, "keys": saved_keys, "chains": merged_chains}
+    write_json(storage.llm_file, updated)
+    PROBLEMS.clear()
+    HEALTH.reset()
+    return chain_status(storage)
+
+
+def chain_status(storage: Storage) -> dict:
+    config = stored(storage)
+    return {
+        **public(storage),
+        "chains": default_chains(config),
+        "health": HEALTH.snapshot(),
+        "openrouter_quota": openrouter_quota(storage),
+        "presets": CHAIN_PRESETS,
+    }
+
+
+def probe_chain(storage: Storage, role: str) -> dict:
+    if role not in CHAIN_ROLES:
+        raise ClippyError(key="error.llm_backend", name=role, choices=", ".join(CHAIN_ROLES))
+    config = stored(storage)
+    results = []
+    for entry in default_chains(config)[role]:
+        mode, model = entry["mode"], entry["model"]
+        cand = candidate(storage, mode, model)
+        err = cand.problem()
+        if err is not None:
+            results.append({"mode": mode, "model": cand.model, "ok": False, "error": str(err), "key": err.key})
+            continue
+        try:
+            done = probe(cand)
+            results.append({"mode": mode, "model": cand.model, "ok": True, "seconds": done["seconds"], "llm": done["llm"]})
+        except ClippyError as exc:
+            results.append({"mode": mode, "model": cand.model, "ok": False, "error": str(exc), "key": exc.key})
+    return {"role": role, "steps": results, "ok": any(r["ok"] for r in results)}
 
 
 def candidate(storage: Storage, mode: str, model: str = "", key: str = ""):

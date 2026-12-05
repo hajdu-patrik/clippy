@@ -275,6 +275,7 @@ def spawn_piped(cmd: list[str], out: bool, **kw) -> tuple[subprocess.Popen, Bina
         raise
     finally:
         os.close(theirs)
+    register_process(proc)
     return proc, open(ours, "rb", buffering=0) if out else open(ours, "wb")
 
 
@@ -299,6 +300,52 @@ _SINKS: dict[int, Callable] = {}
 _REPORTERS: dict[int, Callable] = {}
 _SPANS: dict[int, list[tuple[float, float]]] = {}
 _STOPS: dict[int, threading.Event] = {}
+_PROCS_LOCK = threading.Lock()
+_PROCS: dict[int, list[subprocess.Popen]] = {}
+
+
+def _kill_proc(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=5)
+        else:
+            proc.terminate()
+    except Exception:
+        pass
+    try:
+        if proc.poll() is None:
+            proc.kill()
+    except Exception:
+        pass
+
+
+def register_process(proc: subprocess.Popen) -> None:
+    """Binds a running child process to the active job's stop event so cancelling kills it immediately."""
+    stop = current_stop()
+    if stop is None:
+        return
+    if stop.is_set():
+        _kill_proc(proc)
+        return
+    key = id(stop)
+    with _PROCS_LOCK:
+        bucket = [p for p in _PROCS.get(key, ()) if p.poll() is None]
+        bucket.append(proc)
+        _PROCS[key] = bucket
+
+
+def cancel_stop(stop: threading.Event | None) -> None:
+    """Signals `stop` and terminates every child process registered under it."""
+    if stop is None:
+        return
+    stop.set()
+    with _PROCS_LOCK:
+        procs = _PROCS.pop(id(stop), [])
+    for proc in procs:
+        _kill_proc(proc)
 
 
 def check_stop() -> None:

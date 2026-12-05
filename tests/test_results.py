@@ -213,3 +213,29 @@ def test_a_turned_down_cover_is_tried_again_less_often_until_it_goes_through(db,
     assert accounts.youtube.calls == [("v1", "c.jpg")] * 3 and db.covers_due(NOW * 2) == []
     assert cover_retry.next_try(NOW, cover_retry.TRIES) == 0.0
     assert cover_retry.next_try(NOW, cover_retry.TRIES - 1) == NOW + cover_retry.LONGEST
+
+
+def test_results_2_0_csv_import_entity_learning_and_overview_route(tmp_path):
+    from clippy import feedback
+
+    storage = Storage(tmp_path / "data", tmp_path / "library")
+    db = DB(tmp_path / "t.db")
+    csv_data = (
+        "Title,Artist,Total Views,Likes,Comments,Duration,Average Watch Time,Watched Full Video,Post Time\n"
+        "Bagossy epic story,Bagossy,12000,900,80,30,27,72%,2026-11-01 18:00:00\n"
+        "Bagossy backstage,Bagossy,10000,700,60,28,25,68%,2026-11-02 18:00:00\n"
+        "Random clip A,OtherA,1000,20,1,45,10,15%,2026-11-03 10:00:00\n"
+        "Random clip B,OtherB,1200,30,2,50,12,18%,2026-11-04 10:00:00\n"
+        "Random clip C,OtherC,900,15,1,40,9,12%,2026-11-05 10:00:00\n"
+    )
+    runner = Runner(db, Hub(), storage, ClipPresenter(MediaStore(storage), db), ClipLibrary(storage), start=False)
+    client = TestClient(create_app(storage, db_path=tmp_path / "t.db", runner=runner, start_worker=False),
+                        headers={"X-Clippy-Request": "1"})
+    resp = client.post("/api/results/import-csv", json={"csv": csv_data, "platform": "tiktok"})
+    assert resp.status_code == 200 and resp.json()["imported"] == 5
+    ov = client.get("/api/results/overview").json()
+    assert ov["entities"][0]["name"] == "Bagossy" and ov["entities"][0]["factor"] > 1.5
+    assert any(r["kind"] == "entity" and "Bagossy" in r["title"] for r in ov["recommendations"])
+    weights = results.entity_weights(db, storage)
+    assert weights["bagossy"] > 1.4
+    assert feedback.load(storage)["posts"]["tiktok:csv:bagossyepicstory"]["watched"] == 0.72

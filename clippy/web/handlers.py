@@ -269,7 +269,12 @@ class GenerateJob(JobHandler):
                      **p.get("options", {})}
         ctx.db.update_chat(chat["id"], source=p["url"], options=chat_opts)
         proj = ctx.project(p["url"], ctx.options())
+        proj.on_stem = lambda stem, src: (ctx.runner.note_stem(chat["id"], stem),
+                                          ctx.db.register_chat_source(chat["id"], stem, src))
         proj.prepare()
+        if proj.video_stem:
+            ctx.runner.note_stem(chat["id"], proj.video_stem)
+            ctx.db.register_chat_source(chat["id"], proj.video_stem, p["url"])
         if getattr(proj, "is_stream", False) and chat_opts.get("layout", "auto") == "auto":
             log("stream: facecam on top, game below")
             chat_opts["layout"] = "stream"
@@ -281,7 +286,7 @@ class GenerateJob(JobHandler):
         ctx.runner.hub.publish(chat["id"], {"type": "chat", "chat": ctx.db.update_chat(chat["id"], **updates)})
         existing = [Clip.from_dict(c["clip"]) for c in ctx.current_clips()] if same_video else []
         clips = proj.select(n=p.get("n"), exclude=existing, instructions=p.get("instructions") or "",
-                            lessons=results.lessons(results.insights(ctx.db)))
+                            lessons=results.unified_lessons(ctx.db, ctx.runner.storage))
         first = ctx.db.next_number(chat["id"])
         n = self.render_new(ctx, proj, clips, render_options(chat_opts))
         self.apply_kit(ctx, proj, first)
@@ -360,7 +365,7 @@ class MoreJob(JobHandler):
         proj = ctx.project(chat["source"], opts)
         existing = [Clip.from_dict(c["clip"]) for c in ctx.current_clips()]
         clips = proj.select(n=p.get("n", 3), exclude=existing, instructions=p.get("instructions") or "", opts=opts,
-                            lessons=results.lessons(results.insights(ctx.db)))
+                            lessons=results.unified_lessons(ctx.db, ctx.runner.storage))
         first = ctx.db.next_number(chat["id"])
         n = self.render_new(ctx, proj, clips, render_options({**(chat.get("options") or {}), **p.get("options", {})}))
         self.apply_kit(ctx, proj, first)
@@ -401,6 +406,11 @@ class EditJob(JobHandler):
                 for number, task in zip(numbers, tasks):
                     try:
                         outcome = task.result()
+                    except ClippyError as exc:
+                        if exc.key == "error.chat_deleted":
+                            raise
+                        failed.append((number, exc))
+                        continue
                     except Exception as exc:
                         failed.append((number, exc))
                         continue
@@ -555,9 +565,12 @@ class PublishJob(JobHandler):
             log(f"[publish] {LABELS[name]}")
             with report_span(i / len(platforms), (i + 1) / len(platforms)):
                 try:
+                    plat_opts = dict((p.get("options") or {}).get(name) or {})
+                    if variant == "b":
+                        plat_opts["variant"] = "b"
                     result = accounts.platform(name).publish(
                         accounts.http, accounts.tokens(name), replace(upload, commit=partial(self.mark, ctx, name)),
-                        post_of(row, variant, name), (p.get("options") or {}).get(name) or {})
+                        post_of(row, variant, name), plat_opts)
                 except Exception as exc:
                     error = self.error_of(exc, name, p.get("sending") == name)
                     if error.key == "error.platform_network":

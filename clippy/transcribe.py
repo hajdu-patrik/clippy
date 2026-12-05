@@ -6,6 +6,7 @@ from __future__ import annotations
 import gc
 import hashlib
 import os
+import re
 import sys
 import zlib
 from bisect import bisect_right
@@ -592,30 +593,43 @@ def all_words(transcript: dict) -> list[dict]:
     return spoken([w for seg in transcript["segments"] for w in seg["words"]])
 
 
-def glossary_words(storage) -> str:
-    """Optional channel vocabulary (data/web/glossary.json: list of names/terms) merged into Whisper hotwords."""
+def read_glossary(storage) -> list[str]:
+    """Reads channel vocabulary terms (names, artists, streamers, slang) from data/web/glossary.json."""
     path = getattr(storage, "glossary_file", None)
     if path is None or not path.is_file():
-        return ""
+        return []
     try:
         raw = read_json(path)
     except (OSError, ValueError):
-        return ""
+        return []
     if isinstance(raw, list):
         items = [str(x).strip() for x in raw if str(x).strip()]
     elif isinstance(raw, dict):
         items = [str(x).strip() for x in (raw.get("terms") or raw.get("words") or []) if str(x).strip()]
     elif isinstance(raw, str):
-        items = [x.strip() for x in raw.split(",") if x.strip()]
+        items = [x.strip() for x in re.split(r"[\n,]+", raw) if x.strip()]
     else:
-        return ""
-    return ", ".join(dict.fromkeys(items))[:400]
+        return []
+    return list(dict.fromkeys(items))
+
+
+def save_glossary(storage, terms: list[str] | str) -> list[str]:
+    items = [x.strip()[:60] for x in (re.split(r"[\n,]+", terms) if isinstance(terms, str) else terms) if str(x).strip()]
+    cleaned = list(dict.fromkeys(items))[:200]
+    write_json(storage.glossary_file, cleaned)
+    return cleaned
+
+
+def glossary_words(storage) -> str:
+    """Optional channel vocabulary (data/web/glossary.json: list of names/terms) merged into Whisper hotwords."""
+    return ", ".join(read_glossary(storage))[:1200]
 
 
 ASR_POLISH_PROMPT = """You are a meticulous {language} subtitle proofreader for short clips from "{title}".
 Fix ONLY clear speech-recognition errors in the spoken transcript: misspelled proper nouns (match spelling in the
-title/glossary), obvious wrong homophones, missing accents, compound-word spacing and sentence punctuation.
-NEVER paraphrase, NEVER delete or add spoken words, and keep the exact same word count as far as possible.
+title/glossary), obvious wrong homophones, missing accents, compound-word spacing (e.g. Hungarian compounds split into
+two words or merged incorrectly) and sentence punctuation.
+NEVER paraphrase, NEVER delete or add spoken ideas, and keep the wording faithful to the speaker.
 Return ONLY JSON: {{"clips": [{{"id": <id>, "text": "..."}}]}}"""
 
 ASR_POLISH_SCHEMA = {
@@ -624,52 +638,92 @@ ASR_POLISH_SCHEMA = {
         "type": "object",
         "properties": {"id": {"type": "integer"}, "text": {"type": "string"}},
         "required": ["id", "text"],
+        "additionalProperties": False,
     }}},
     "required": ["clips"],
+    "additionalProperties": False,
 }
 
 
-def apply_word_fixes(target: list[dict], corrected: list[str]) -> int:
-    """Apply proofread spelling/punctuation fixes back onto word dicts without shifting timestamps."""
-    if not target or not corrected or not 0.85 <= len(corrected) / len(target) <= 1.15:
-        return 0
-    changed = 0
-    if len(corrected) == len(target):
-        for w, new in zip(target, corrected):
-            if new and new != w["word"]:
-                w["word"] = new
-                changed += 1
-        return changed
+def _spread_tokens(tokens: list[str], start: float, end: float, template: dict) -> list[dict]:
+    weights = [max(1, len(tok)) for tok in tokens]
+    total = float(sum(weights))
+    acc, out = 0.0, []
+    span = max(0.04, end - start)
+    for tok, weight in zip(tokens, weights):
+        s = start + span * acc / total
+        acc += weight
+        e = start + span * acc / total
+        out.append({**template, "word": tok, "start": round(s, 3), "end": round(max(s + 0.02, e), 3)})
+    return out
+
+
+def rewrite_word_span(target: list[dict], corrected: list[str]) -> tuple[list[dict], int]:
+    """Applies spelling, punctuation, compound-word merges (2+ -> 1) and splits (1 -> 2+) preserving timestamps."""
+    if not target or not corrected or not 0.75 <= len(corrected) / len(target) <= 1.25:
+        return [dict(w) for w in target], 0
     matcher = SequenceMatcher(None, [_key(w["word"]) for w in target], [_key(w) for w in corrected], autojunk=False)
+    out: list[dict] = []
+    changed = 0
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             for k in range(i2 - i1):
+                w = target[i1 + k]
                 new = corrected[j1 + k]
-                if new and new != target[i1 + k]["word"]:
-                    target[i1 + k]["word"] = new
+                if new and new != w["word"]:
+                    out.append({**w, "word": new})
                     changed += 1
-        elif tag == "replace" and (i2 - i1) == (j2 - j1):
-            for k in range(i2 - i1):
-                new = corrected[j1 + k]
-                if new and new != target[i1 + k]["word"]:
-                    target[i1 + k]["word"] = new
-                    changed += 1
+                else:
+                    out.append(dict(w))
+        elif tag == "replace":
+            orig_slice = target[i1:i2]
+            new_slice = [tok for tok in corrected[j1:j2] if tok]
+            if not new_slice:
+                out.extend(dict(w) for w in orig_slice)
+                continue
+            if len(orig_slice) == len(new_slice):
+                for w, new in zip(orig_slice, new_slice):
+                    if new != w["word"]:
+                        out.append({**w, "word": new})
+                        changed += 1
+                    else:
+                        out.append(dict(w))
+            elif max(len(orig_slice), len(new_slice)) <= 4:
+                out.extend(_spread_tokens(new_slice, orig_slice[0]["start"], orig_slice[-1]["end"], orig_slice[0]))
+                changed += max(len(orig_slice), len(new_slice))
+            else:
+                out.extend(dict(w) for w in orig_slice)
+        elif tag == "delete":
+            out.extend(dict(w) for w in target[i1:i2])
+        elif tag == "insert":
+            continue
+    return out, changed
+
+
+def apply_word_fixes(target: list[dict], corrected: list[str]) -> int:
+    """Apply proofread spelling/punctuation/compound fixes in place onto `target` word dicts."""
+    updated, changed = rewrite_word_span(target, corrected)
+    if changed:
+        target[:] = updated
     return changed
 
 
 def polish_clip_words(llm, clips, words: list[dict], title: str, language: str, glossary: str = "") -> int:
-    """One fast LLM proofreading pass over the words inside the final selected clips to fix ASR typos/names."""
+    """One fast LLM proofreading pass over the words inside the final selected clips to fix ASR typos, names and
+    compound-word spacing; splices merges/splits back into `words` in place."""
     if llm is None or getattr(llm, "backend", "none") == "none" or not clips or not words:
         return 0
     if os.environ.get("CLIPPY_ASR_POLISH", "on").strip().lower() in ("0", "off", "no", "false"):
         return 0
-    spans: dict[int, list[dict]] = {}
+    spans: dict[int, list[int]] = {}
     lines = []
+    used: set[int] = set()
     for idx, c in enumerate(clips):
-        clip_words = [w for w in words if c.start - 0.05 <= w["start"] <= c.end]
-        if len(clip_words) >= 4:
-            spans[idx] = clip_words
-            lines.append(f"id={idx}: " + " ".join(w["word"] for w in clip_words))
+        indices = [i for i, w in enumerate(words) if c.start - 0.05 <= w["start"] <= c.end and i not in used]
+        if len(indices) >= 4:
+            spans[idx] = indices
+            used.update(indices)
+            lines.append(f"id={idx}: " + " ".join(words[i]["word"] for i in indices))
     if not lines:
         return 0
     hint = f"\nKnown names/terms: {glossary}" if glossary else ""
@@ -680,13 +734,40 @@ def polish_clip_words(llm, clips, words: list[dict], title: str, language: str, 
         log(f"[transcribe] clip subtitle polish skipped ({type(exc).__name__})")
         return 0
     fixed = 0
+    replacements: dict[int, tuple[int, list[dict]]] = {}
     for item in reply.get("clips", []) if isinstance(reply, dict) else []:
         try:
             k, text = int(item["id"]), str(item["text"]).strip()
         except (KeyError, ValueError, TypeError):
             continue
-        if k in spans and text:
-            fixed += apply_word_fixes(spans[k], text.split())
+        if k not in spans or not text:
+            continue
+        idxs = spans[k]
+        if idxs != list(range(idxs[0], idxs[-1] + 1)):
+            sub = [words[i] for i in idxs]
+            updated, delta = rewrite_word_span(sub, text.split())
+            if delta and len(updated) == len(idxs):
+                for i, w in zip(idxs, updated):
+                    words[i] = w
+                fixed += delta
+            continue
+        sub = [words[i] for i in idxs]
+        updated, delta = rewrite_word_span(sub, text.split())
+        if delta:
+            replacements[idxs[0]] = (idxs[-1] + 1, updated)
+            fixed += delta
+    if replacements:
+        rebuilt: list[dict] = []
+        i = 0
+        while i < len(words):
+            if i in replacements:
+                end_i, chunk = replacements[i]
+                rebuilt.extend(chunk)
+                i = end_i
+            else:
+                rebuilt.append(words[i])
+                i += 1
+        words[:] = rebuilt
     if fixed:
         log(f"[transcribe] subtitle polish fixed {fixed} word(s) across {len(spans)} clip(s)")
     return fixed

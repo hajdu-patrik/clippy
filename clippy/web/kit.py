@@ -107,6 +107,17 @@ class StyleKit:
             ops.append(SetOutro(asset=outro.id))
         return ops
 
+    def asset_path(self, slot: str) -> Path | None:
+        if slot not in SLOTS:
+            return None
+        entry = self.load().get(slot)
+        if not entry or not entry.get("asset"):
+            return None
+        asset = self.files.index(0).find(entry["asset"])
+        return asset.path if asset is not None and asset.path.is_file() else None
+
     def present(self) -> dict:
         kit = self.load()
-        return {**kit, "fonts": list(FONTS), "highlights": list(HIGHLIGHTS), "positions": list(POSITIONS)}
+        logo_url = f"/api/kit/asset/logo?v={kit['logo']['asset']}" if kit.get("logo") else None
+        return {**kit, "logo_url": logo_url, "fonts": list(FONTS), "highlights": list(HIGHLIGHTS),
+                "positions": list(POSITIONS)}

@@ -49,12 +49,16 @@ def spread(text: str, line: list[dict]) -> list[dict]:
     if not tokens:
         return []
     t0, t1 = line[0]["start"], line[-1]["end"]
+    speaker = line[0].get("speaker", "")
     weights = [len(t) + 2 for t in tokens]
     total, acc, out = float(sum(weights)), 0.0, []
     for token, weight in zip(tokens, weights):
         start = t0 + (t1 - t0) * acc / total
         acc += weight
-        out.append({"start": round(start, 3), "end": round(t0 + (t1 - t0) * acc / total, 3), "word": token})
+        entry = {"start": round(start, 3), "end": round(t0 + (t1 - t0) * acc / total, 3), "word": token}
+        if speaker:
+            entry["speaker"] = speaker
+        out.append(entry)
     return out
 
 

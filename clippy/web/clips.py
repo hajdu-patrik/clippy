@@ -102,19 +102,51 @@ class ClipLibrary:
         self._remove(self._folder(chat), chat["id"], number)
 
     def _remove(self, folder: Path, chat_id: int, number: int) -> None:
-        for old in folder.glob(self._prefix(chat_id, number) + "*"):
-            old.unlink(missing_ok=True)
+        prefix = self._prefix(chat_id, number)
+        for pat in (prefix + "*", "." + prefix + "*"):
+            for old in folder.glob(pat):
+                self.storage.safe_remove(old)
+
+    def _chat_files(self, chat_id: int) -> list[Path]:
+        if not self.storage.library.is_dir():
+            return []
+        found: list[Path] = []
+        seen: set[Path] = set()
+        for pat in (f"*/chat{int(chat_id)}_clip_*", f"*/.chat{int(chat_id)}_clip_*"):
+            for entry in self.storage.library.glob(pat):
+                if entry not in seen:
+                    seen.add(entry)
+                    found.append(entry)
+        return found
+
+    def chat_bytes(self, chat_id: int) -> int:
+        total = 0
+        for item in self._chat_files(chat_id):
+            try:
+                total += item.stat().st_size
+            except OSError:
+                pass
+        return total
+
+    def remove_chat_safe(self, chat_id: int) -> tuple[list[Path], list[Path]]:
+        """Every library file a chat made, including hidden atomic parts; never raises on Windows lock errors."""
+        removed: list[Path] = []
+        failed: list[Path] = []
+        for old in self._chat_files(chat_id):
+            if self.storage.safe_remove(old):
+                removed.append(old)
+            else:
+                failed.append(old)
+        for folder in {p.parent for p in removed}:
+            try:
+                if folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
+            except OSError:
+                pass
+        return removed, failed
 
     def remove_chat(self, chat_id: int) -> list[Path]:
         """Every library file a chat made, in any folder (its video title may have changed since); a folder left
         empty goes too. Files the command line made, or other chats, stay."""
-        if not self.storage.library.is_dir():
-            return []
-        removed = []
-        for old in self.storage.library.glob(f"*/chat{int(chat_id)}_clip_*"):
-            old.unlink(missing_ok=True)
-            removed.append(old)
-        for folder in {p.parent for p in removed}:
-            if folder.is_dir() and not any(folder.iterdir()):
-                folder.rmdir()
+        removed, _ = self.remove_chat_safe(chat_id)
         return removed

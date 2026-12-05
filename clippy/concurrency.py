@@ -87,6 +87,37 @@ class KeyedLock(_Ordered):
         with self._meta:
             return key in self._locks
 
+    @contextmanager
+    def hold_all(self, keys) -> Iterator[None]:
+        """Acquires multiple keys in sorted order under one rank slot so parallel locks cannot deadlock."""
+        ordered = sorted(set(keys))
+        if not ordered:
+            yield
+            return
+        with self._ordered(f"{self.name}:{','.join(ordered)}"):
+            locks = []
+            with self._meta:
+                for key in ordered:
+                    lock, users = self._locks.get(key, (threading.Lock(), 0))
+                    self._locks[key] = (lock, users + 1)
+                    locks.append((key, lock))
+            acquired = []
+            try:
+                for _, lock in locks:
+                    lock.acquire()
+                    acquired.append(lock)
+                yield
+            finally:
+                for lock in reversed(acquired):
+                    lock.release()
+                with self._meta:
+                    for key, _ in locks:
+                        lock, users = self._locks[key]
+                        if users <= 1:
+                            del self._locks[key]
+                        else:
+                            self._locks[key] = (lock, users - 1)
+
 
 SOURCE = KeyedLock("source", rank=10)
 RENDER = Slots("render", int(os.environ.get("CLIPPY_RENDER_SLOTS", "3")), rank=20)

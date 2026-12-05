@@ -1,5 +1,4 @@
 import { api } from "./api.js";
-import { go } from "./views.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
 import { state } from "./state.js";
@@ -7,10 +6,17 @@ import { $, esc, store, toast } from "./util.js";
 
 const ASKED_KEY = "clippy-llm-asked";
 const WITH_MODEL = ["ollama", "openrouter", "claude", "codex"];
+const PILL_MODES = ["ollama", "codex", "openrouter", "claude"];
+const CHAIN_MODES = ["codex", "openrouter", "claude", "ollama", "none"];
+const ROLES = ["bulk", "editorial", "chat"];
 const CUSTOM = "__custom";
 const draft = { mode: "", models: {} };
 const offered = {};
+const pillStatus = {};
+let chainState = null;
+let chainDraft = { bulk: [], editorial: [], chat: [] };
 let checking = 0;
+let pillTicket = 0;
 
 const current = () => state.llm?.modes.find((m) => m.id === draft.mode);
 
@@ -75,6 +81,123 @@ function pickModel() {
   else check();
 }
 
+function chainSig(chains) {
+  return ROLES.map((r) => (chains?.[r] || []).map((s) => s.mode).join(",")).join("|");
+}
+
+function fullChainSig(chains) {
+  return ROLES.map((r) => (chains?.[r] || []).map((s) => `${s.mode}:${(s.model || "").trim()}`).join(",")).join("|");
+}
+
+function syncRecipeAndDirty() {
+  const sig = chainSig(chainDraft);
+  document.querySelectorAll(".recipe-card[data-recipe]").forEach((el) => {
+    const preset = chainState?.presets?.[el.dataset.recipe];
+    el.classList.toggle("active", Boolean(preset && chainSig(preset) === sig));
+  });
+  const dirty = Boolean(chainState?.chains && fullChainSig(chainDraft) !== fullChainSig(chainState.chains));
+  const status = $("#llmChainStatus");
+  if (status && dirty) {
+    status.textContent = t("llm.chainsUnsaved");
+    status.classList.remove("warn");
+  } else if (status && status.textContent === t("llm.chainsUnsaved")) {
+    status.textContent = "";
+  }
+}
+
+function renderProviderPills() {
+  const host = $("#llmProviderPills");
+  if (!host) return;
+  host.innerHTML = PILL_MODES.map((m) => {
+    const st = pillStatus[m];
+    const cls = st ? (st.ok ? "ok" : "warn") : "";
+    const label = st ? (st.ok ? t("llm.pillReady") : t("llm.pillSetup")) : t("llm.pillChecking");
+    const tip = st?.detail ? ` title="${esc(st.detail)}"` : "";
+    return `<span class="provider-pill ${cls}"${tip}><i></i><span>${esc(t(`llm.mode.${m}`))}</span><b>${esc(label)}</b></span>`;
+  }).join("");
+}
+
+async function probePills() {
+  const ticket = ++pillTicket;
+  renderProviderPills();
+  await Promise.all(PILL_MODES.map(async (mode) => {
+    try {
+      const model = draft.models[mode] || "";
+      const { problem } = await api.llmProblem({ mode, model, key: "" });
+      if (ticket !== pillTicket) return;
+      pillStatus[mode] = problem ? { ok: false, detail: tx(problem, problem.message) } : { ok: true, detail: "" };
+    } catch {
+      if (ticket !== pillTicket) return;
+      pillStatus[mode] = { ok: false, detail: "" };
+    }
+    renderProviderPills();
+  }));
+}
+
+function renderChainHealth() {
+  const badge = $("#orQuotaBadge");
+  const resetBtn = $("#llmHealthReset");
+  const note = $("#llmHealthNote");
+  if (!chainState) return;
+  const q = chainState.openrouter_quota;
+  if (badge) {
+    badge.hidden = !q;
+    if (q) {
+      badge.className = "badge ok";
+      badge.textContent = q.limit_remaining != null
+        ? `OpenRouter: $${q.limit_remaining} left`
+        : (q.is_free_tier ? `OpenRouter free · $${q.usage_daily} today` : `OpenRouter active`);
+    }
+  }
+  const providers = Object.entries(chainState.health?.providers || {});
+  const cooling = providers.filter(([, p]) => p.cooling);
+  const fb = chainState.health?.last_fallback;
+  if (resetBtn) resetBtn.hidden = !cooling.length;
+  if (note) {
+    const bits = [];
+    for (const [name, p] of cooling) {
+      bits.push(`${name} cooling down (${Math.ceil(p.remaining_s / 60)} min)`);
+    }
+    if (fb) bits.push(`Last fallback (${fb.role}): ${fb.from} → ${fb.to}`);
+    note.hidden = !bits.length;
+    note.textContent = bits.join(" · ");
+  }
+}
+
+function renderChains() {
+  const host = $("#llmChainRoles");
+  if (!host) return;
+  const here = chainState?.here !== false;
+  host.innerHTML = ROLES.map((role) => {
+    const steps = chainDraft[role] || [];
+    const rows = steps.map((step, idx) => {
+      const modeOpts = CHAIN_MODES.map((m) =>
+        `<option value="${m}" ${m === step.mode ? "selected" : ""}>${esc(t(`llm.mode.${m}`))}</option>`).join("");
+      return `<li class="chain-step" data-role="${role}" data-idx="${idx}">
+        <span class="chain-num">${idx + 1}</span>
+        <select class="chain-mode" ${here ? "" : "disabled"}>${modeOpts}</select>
+        <input class="field chain-model" value="${esc(step.model || "")}" placeholder="Default model" maxlength="100" ${here ? "" : "disabled"}>
+        <div class="chain-step-btns">
+          <button type="button" class="btn sm ghost" data-cact="up" ${idx === 0 || !here ? "disabled" : ""} aria-label="Move up">↑</button>
+          <button type="button" class="btn sm ghost" data-cact="down" ${idx === steps.length - 1 || !here ? "disabled" : ""} aria-label="Move down">↓</button>
+          <button type="button" class="btn sm ghost danger" data-cact="remove" ${steps.length <= 1 || !here ? "disabled" : ""} aria-label="Remove">×</button>
+        </div></li>`;
+    }).join("");
+    return `<div class="chain-role" data-role="${role}">
+      <div class="chain-role-head">
+        <b>${esc(t(`llm.role.${role}`))}</b>
+        <span>${esc(t(`llm.roleDesc.${role}`))}</span>
+      </div>
+      <ul class="chain-steps">${rows}</ul>
+      <div><button type="button" class="btn sm ghost" data-cact="add" data-role="${role}" ${steps.length >= 5 || !here ? "disabled" : ""}>${esc(t("llm.addStep"))}</button></div>
+    </div>`;
+  }).join("");
+  if ($("#llmChainSave")) $("#llmChainSave").disabled = !here;
+  if ($("#llmChainTest")) $("#llmChainTest").disabled = !here;
+  syncRecipeAndDirty();
+  renderChainHealth();
+}
+
 function render() {
   if (!state.llm) return;
   $("#llmModes").innerHTML = state.llm.modes.map(modeCard).join("");
@@ -82,6 +205,7 @@ function render() {
   $("#llmFirst").hidden = state.llm.chosen;
   renderFields();
   loadModels(draft.mode);
+  renderChains();
 }
 
 function say(text, bad = false) {
@@ -131,10 +255,48 @@ async function save() {
     render();
     toast(t("llm.saved"));
     check();
+    probePills();
   } catch (err) {
     say(tx(err.t, err.message), true);
   } finally {
     button.disabled = false;
+  }
+}
+
+async function saveChains() {
+  const btn = $("#llmChainSave");
+  const status = $("#llmChainStatus");
+  btn.disabled = true;
+  try {
+    const saved = await api.saveLlmChains({ chains: chainDraft });
+    chainState = { ...saved, here: true };
+    chainDraft = structuredClone(saved.chains);
+    state.llm = { ...saved, here: true };
+    fillDraft();
+    render();
+    if (status) status.textContent = t("llm.chainsSaved");
+    toast(t("llm.chainsSaved"));
+  } catch (err) {
+    if (status) status.textContent = tx(err.t, err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function testChain() {
+  const btn = $("#llmChainTest");
+  const status = $("#llmChainStatus");
+  btn.disabled = true;
+  if (status) status.textContent = t("llm.testing");
+  try {
+    const res = await api.testLlmChain("editorial");
+    const lines = (res.steps || []).map((s, i) =>
+      `${i + 1}. ${s.mode}: ${s.ok ? `OK (${s.seconds}s)` : s.error}`);
+    if (status) status.textContent = lines.join(" · ");
+  } catch (err) {
+    if (status) status.textContent = tx(err.t, err.message);
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -147,19 +309,24 @@ function pick(event) {
 }
 
 export async function loadLlm() {
-  try { state.llm = await api.llm(); } catch { return; }
+  try {
+    const [basic, chains] = await Promise.all([api.llm(), api.llmChains().catch(() => null)]);
+    state.llm = basic;
+    if (chains) {
+      chainState = chains;
+      chainDraft = structuredClone(chains.chains || { bulk: [], editorial: [], chat: [] });
+    }
+  } catch { return; }
   fillDraft();
   render();
   check();
+  probePills();
 }
 
 export async function askOnce() {
   if (store.get(ASKED_KEY)) return;
   await loadLlm();
   if (state.llm?.chosen) store.set(ASKED_KEY, "1");
-  if (!state.llm || state.llm.chosen || !state.llm.here) return;
-  store.set(ASKED_KEY, "1");
-  go("settings");
 }
 
 export function bindLlm() {
@@ -170,9 +337,63 @@ export function bindLlm() {
   $("#llmKey").addEventListener("change", check);
   $("#llmTest").addEventListener("click", test);
   $("#llmSave").addEventListener("click", save);
+  $("#llmChainSave")?.addEventListener("click", saveChains);
+  $("#llmChainTest")?.addEventListener("click", testChain);
+  $("#llmHealthReset")?.addEventListener("click", async () => {
+    try {
+      const res = await api.resetLlmHealth();
+      if (chainState) chainState.health = res.health;
+      renderChainHealth();
+      toast(t("llm.cooldownsReset"));
+    } catch (err) { toast(tx(err.t, err.message)); }
+  });
+  $("#llmRecipes")?.addEventListener("click", (e) => {
+    const card = e.target.closest("button[data-recipe]");
+    if (!card || !chainState?.presets?.[card.dataset.recipe]) return;
+    chainDraft = structuredClone(chainState.presets[card.dataset.recipe]);
+    document.querySelectorAll(".recipe-card").forEach((el) => el.classList.toggle("active", el === card));
+    renderChains();
+  });
+  $("#llmChainRoles")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-cact]");
+    if (!btn) return;
+    const act = btn.dataset.cact;
+    const row = btn.closest(".chain-step");
+    const role = btn.dataset.role || row?.dataset.role;
+    const idx = Number(row?.dataset.idx ?? -1);
+    const list = chainDraft[role];
+    if (!list) return;
+    if (act === "add" && list.length < 5) list.push({ mode: "ollama", model: "" });
+    else if (act === "remove" && list.length > 1 && idx >= 0) list.splice(idx, 1);
+    else if (act === "up" && idx > 0) [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
+    else if (act === "down" && idx >= 0 && idx < list.length - 1) [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]];
+    renderChains();
+  });
+  $("#llmChainRoles")?.addEventListener("change", (e) => {
+    const row = e.target.closest(".chain-step");
+    if (!row) return;
+    const step = chainDraft[row.dataset.role]?.[Number(row.dataset.idx)];
+    if (!step) return;
+    if (e.target.classList.contains("chain-mode")) step.mode = e.target.value;
+    if (e.target.classList.contains("chain-model")) step.model = e.target.value.trim();
+    syncRecipeAndDirty();
+  });
+  $("#llmChainRoles")?.addEventListener("input", (e) => {
+    const row = e.target.closest(".chain-step");
+    if (!row || !e.target.classList.contains("chain-model")) return;
+    const step = chainDraft[row.dataset.role]?.[Number(row.dataset.idx)];
+    if (step) {
+      step.model = e.target.value.trim();
+      syncRecipeAndDirty();
+    }
+  });
   onLive((event) => {
     if (event.type !== "llm" || !state.llm) return;
     state.llm = { ...event.llm, here: state.llm.here };
+    if (event.llm.chains) {
+      chainState = { ...event.llm, here: state.llm.here };
+      chainDraft = structuredClone(event.llm.chains);
+    }
     fillDraft();
     render();
   });

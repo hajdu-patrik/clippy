@@ -11,7 +11,7 @@ import traceback
 from typing import Callable
 
 from .. import recovery
-from ..concurrency import GuardedLLM
+from ..concurrency import SOURCE, GuardedLLM
 from ..editing.assets import AssetService
 from ..editing.planner import EditPlanner
 from ..editing.service import EditService
@@ -19,7 +19,7 @@ from ..llm import create_llm
 from ..pipeline import Options, Project
 from ..publish.accounts import AccountStore
 from ..storage import Storage
-from ..tools import ClippyError, log_sink
+from ..tools import ClippyError, cancel_stop, log_sink
 from .clips import ClipLibrary, ClipPresenter
 from .handlers import HANDLERS, Job, JobContext, expected_clips, problem_of
 from .hub import Hub
@@ -56,6 +56,8 @@ class Runner:
         self._wake = threading.Condition(self._lock)
         self._stops: dict[int, threading.Event] = {}
         self._stops_lock = threading.Lock()
+        self._deleting: set[int] = set()
+        self._chat_stems: dict[int, set[str]] = {}
         if start:
             self.resume()
             for i in range(workers):
@@ -139,11 +141,44 @@ class Runner:
         with self._lock:
             return any(j.chat_id == chat_id for j in self.running)
 
+    def is_deleting(self, chat_id: int) -> bool:
+        with self._lock:
+            return chat_id in self._deleting
+
+    def mark_deleting(self, chat_id: int) -> None:
+        with self._lock:
+            self._deleting.add(chat_id)
+
+    def unmark_deleting(self, chat_id: int) -> None:
+        with self._lock:
+            self._deleting.discard(chat_id)
+
+    def active_chat_ids(self) -> set[int]:
+        with self._lock:
+            return {j.chat_id for j in self.running + self.pending}
+
+    def note_stem(self, chat_id: int, stem: str) -> None:
+        if not stem:
+            return
+        with self._lock:
+            self._chat_stems.setdefault(chat_id, set()).add(stem)
+
+    def project_stems(self, chat_id: int) -> set[str]:
+        with self._lock:
+            stems = set(self._chat_stems.get(chat_id) or ())
+            proj = self.projects.get(chat_id)
+            if proj is not None and proj.video_stem:
+                stems.add(proj.video_stem)
+            return stems
+
     def sources_in_use(self) -> set[str]:
         """Video ids that a waiting or running job may still read (their cache must not be purged)."""
         with self._lock:
             chats = {j.chat_id for j in self.running + self.pending}
-            return {p.video_stem for c, p in self.projects.items() if c in chats and p.video_stem}
+            stems = {p.video_stem for c, p in self.projects.items() if c in chats and p.video_stem}
+            for c in chats:
+                stems.update(self._chat_stems.get(c) or ())
+            return stems
 
     def project_for(self, chat_id: int, source: str, opts: Options) -> Project:
         with self._lock:
@@ -154,13 +189,30 @@ class Runner:
             proj.opts = opts
             return proj
 
-    def forget(self, chat_id: int) -> None:
-        """A deleted chat: its project goes and its running job stops at its next step."""
-        with self._lock:
-            self.projects.pop(chat_id, None)
-            for job in self.running + self.pending:
-                if job.chat_id == chat_id:
-                    self.stop_of(job).set()
+    def forget(self, chat_id: int) -> set[str]:
+        """A deleted chat: removes pending jobs, signals stops, kills child processes, and returns known stems."""
+        stops: list[threading.Event] = []
+        with self._wake:
+            stems = set(self._chat_stems.pop(chat_id, set()))
+            proj = self.projects.pop(chat_id, None)
+            if proj is not None and proj.video_stem:
+                stems.add(proj.video_stem)
+            dropped = [j for j in self.pending if j.chat_id == chat_id]
+            self.pending = [j for j in self.pending if j.chat_id != chat_id]
+            for j in dropped:
+                self.progress.pop(j.id, None)
+                stops.append(self.stop_of(j))
+            for j in self.running:
+                if j.chat_id == chat_id:
+                    stops.append(self.stop_of(j))
+            self._wake.notify_all()
+        for stop in stops:
+            cancel_stop(stop)
+        if proj is not None and hasattr(proj, "cancel"):
+            proj.cancel()
+        if dropped:
+            self._broadcast_status()
+        return stems
 
     def stop_of(self, job: Job) -> threading.Event:
         with self._stops_lock:
@@ -213,10 +265,21 @@ class Runner:
             except Exception:
                 pass
         finally:
+            stems = self.project_stems(job.chat_id)
             self._release(job)
             if self.db.get_chat(job.chat_id) is None:
-                self.storage.purge_chat(job.chat_id)
-                self.library.remove_chat(job.chat_id)
+                failed = self.storage.purge_chat_safe(job.chat_id)
+                _, lib_failed = self.library.remove_chat_safe(job.chat_id)
+                for path in (*failed, *lib_failed):
+                    self.db.queue_pending_delete(path)
+                for stem in stems:
+                    with SOURCE.hold_all((stem, f"video:{stem}", f"audio:{stem}")):
+                        if not self.db.video_in_use(stem) and stem not in self.sources_in_use():
+                            _, src_failed = self.storage.purge_source_safe(stem)
+                            for path in src_failed:
+                                self.db.queue_pending_delete(path)
+                with self._lock:
+                    self._chat_stems.pop(job.chat_id, None)
             self._broadcast_status()
 
     def _attempts(self, job: Job, progress: Progress) -> dict:

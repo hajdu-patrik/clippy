@@ -103,6 +103,15 @@ class SettingsPatch(BaseModel):
     post_slots: str | None = Field(default=None, max_length=120)
 
 
+class GlossaryPatch(BaseModel):
+    terms: list[str] | str = ""
+
+
+class CsvImportBody(BaseModel):
+    csv: str = Field(min_length=5, max_length=2_000_000)
+    platform: Literal["tiktok", "youtube", "instagram", "facebook", "x"] = "tiktok"
+
+
 Platform = Literal[PLATFORMS]
 PostingPlatform = Literal[POSTING]
 
@@ -177,6 +186,21 @@ class LLMChoice(BaseModel):
     mode: str = Field(max_length=20)
     model: str = Field(default="", max_length=100)
     key: str = Field(default="", max_length=300)
+
+
+class ChainStep(BaseModel):
+    mode: str = Field(max_length=20)
+    model: str = Field(default="", max_length=100)
+
+
+class LLMChainsBody(BaseModel):
+    chains: dict[str, list[ChainStep]] = Field(default_factory=dict)
+    keys: dict[str, str] = Field(default_factory=dict)
+    models: dict[str, str] = Field(default_factory=dict)
+
+
+class ChainTestBody(BaseModel):
+    role: Literal["bulk", "editorial", "chat"] = "editorial"
 
 
 class InstagramToken(BaseModel):
@@ -352,6 +376,16 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         accounts_changed()
         return {"ok": True}
 
+    @app.get("/api/glossary")
+    def get_glossary():
+        from ..transcribe import read_glossary
+        return {"terms": read_glossary(storage)}
+
+    @app.put("/api/glossary")
+    def put_glossary(body: GlossaryPatch):
+        from ..transcribe import save_glossary
+        return {"terms": save_glossary(storage, body.terms)}
+
     @app.get("/api/settings")
     def get_settings():
         return settings.load()
@@ -397,6 +431,30 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         llm = llm_setup.candidate(storage, body.mode, body.model, body.key)
         return llm_setup.probe(GuardedLLM(llm))
 
+    @app.get("/api/llm/chains")
+    def get_llm_chains(request: Request):
+        return {**llm_setup.chain_status(storage), "here": is_local(request)}
+
+    @app.put("/api/llm/chains")
+    def put_llm_chains(body: LLMChainsBody, request: Request):
+        from_this_computer(request, "error.llm_here_only")
+        raw = {role: [s.model_dump() for s in steps] for role, steps in body.chains.items()}
+        saved = llm_setup.save_chains(storage, raw, keys=body.keys, models=body.models)
+        hub.publish(None, {"type": "llm", "llm": saved})
+        return saved
+
+    @app.post("/api/llm/health/reset")
+    def reset_llm_health(request: Request):
+        from_this_computer(request, "error.llm_here_only")
+        from ..llm import HEALTH
+        HEALTH.reset()
+        return {"ok": True, "health": HEALTH.snapshot()}
+
+    @app.post("/api/llm/chains/test")
+    async def test_llm_chain(body: ChainTestBody, request: Request):
+        from_this_computer(request, "error.llm_here_only")
+        return await run_in_threadpool(llm_setup.probe_chain, storage, body.role)
+
     @app.get("/api/i18n")
     def catalog():
         return {k: v for k, v in i18n.CATALOG.items() if k.split(".")[0] not in ("cli", "cmd", "flag", "help")}
@@ -413,10 +471,30 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     def rename_chat(chat_id: int, body: ChatPatch):
         return chats.rename(chat_id, body.title)
 
+    @app.get("/api/chats/{chat_id}/storage")
+    def chat_storage(chat_id: int):
+        return chats.storage_info(chat_id)
+
     @app.delete("/api/chats/{chat_id}")
     def delete_chat(chat_id: int):
-        chats.delete(chat_id)
-        return {"ok": True}
+        return chats.delete(chat_id)
+
+    @app.get("/api/storage")
+    def get_storage():
+        active_chats = db.all_chat_ids() | runner.active_chat_ids()
+        active_stems = db.all_used_stems() | runner.sources_in_use()
+        summary = storage.storage_summary(active_chats, active_stems, protect_golden=True)
+        return {**summary, "pending_deletes": len(db.list_pending_deletes())}
+
+    @app.post("/api/storage/gc")
+    def run_storage_gc(request: Request, protect_golden: bool = Query(default=True)):
+        from_this_computer(request)
+        active_chats = db.all_chat_ids() | runner.active_chat_ids()
+        active_stems = db.all_used_stems() | runner.sources_in_use()
+        watcher.sweep_pending_deletes()
+        out = storage.gc(active_chats, active_stems, protect_golden=protect_golden, include_cache=True)
+        db.maintenance()
+        return out
 
     @app.get("/api/chats/{chat_id}")
     def get_chat(chat_id: int):
@@ -506,6 +584,13 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     def get_kit():
         return kit.present()
 
+    @app.get("/api/kit/asset/{slot}")
+    def get_kit_asset(slot: Literal["logo", "intro", "outro"]):
+        target = kit.asset_path(slot)
+        if target is None:
+            raise HTTPException(404, "No such file")
+        return FileResponse(target)
+
     @app.put("/api/kit")
     def put_kit(body: KitPatch):
         kit.save(body.font, body.highlight, body.uppercase, body.position, body.width)
@@ -537,6 +622,18 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     @app.get("/api/results/playbook")
     def get_playbook():
         return feedback.build_playbook(storage, results.lessons(results.insights(db)))
+
+    @app.get("/api/results/overview")
+    def get_results_overview():
+        status = accounts.status()
+        return {**results.overview(db, storage), "analytics": status["youtube"].get("analytics", True)}
+
+    @app.post("/api/results/import-csv")
+    def import_results_csv(body: CsvImportBody):
+        imported = feedback.import_studio_csv(storage, body.csv, body.platform)
+        feedback.save_playbook(storage, results.lessons(results.insights(db)))
+        hub.publish(None, {"type": "results"})
+        return {"imported": imported, "overview": results.overview(db, storage)}
 
     @app.post("/api/results/sync")
     async def sync_channel_results():

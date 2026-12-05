@@ -49,7 +49,7 @@ RULES = (
     Rule("alignment", ("align.py", "wav2vec", "mms_fa"), steps=({"align": False},)),
     Rule("length", keys=("error.no_suitable_clip",), steps=({"min_len": 10.0, "max_len": 90.0},)),
     Rule("llm", ("ollama", "llm"), keys=("error.llm_unreachable", "error.ollama_unreachable", "error.llm_failed",
-                                         "error.llm_api", "error.llm_json", "error.llm_cli_timeout")),
+                                         "error.llm_api", "error.llm_json", "error.llm_cli_timeout", "error.llm_quota")),
     Rule("network", ("403", "429", "timed out", "timeout", "connection", "temporarily", "network", "unable to download",
                      "http error"), keys=("error.download_failed", "error.download_busy", "error.download_missing",
                            "error.platform_network")),

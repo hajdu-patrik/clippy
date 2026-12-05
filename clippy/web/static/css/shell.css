@@ -1,7 +1,20 @@
 .app { display: flex; height: 100vh; height: var(--vvh, 100dvh); overflow: hidden; background: var(--page); }
 .sidebar { width: var(--side-w); flex: 0 0 var(--side-w); background: var(--sidebar); display: flex; flex-direction: column;
-  padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-right: 1px solid var(--line); min-height: 0; }
-.side-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 12px; }
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); border-right: 1px solid var(--line); min-height: 0;
+  transition: width var(--dur) var(--ease), padding var(--dur) var(--ease); }
+.app.side-collapsed .sidebar { width: 0; flex-basis: 0; padding: 0; border-right: 0; overflow: hidden; }
+.side-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 10px; gap: 4px; }
+.side-top-btns { display: flex; align-items: center; gap: 2px; }
+.side-expand-btn[hidden] { display: none; }
+.side-search { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 0 10px; min-height: 34px;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.side-search svg { width: 15px; height: 15px; color: var(--fg-muted); flex: none; }
+.side-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: 400 var(--fs-xs)/1.3 var(--font);
+  padding: 4px 0; outline: none; }
+.side-search:focus-within { border-color: var(--accent-text); }
+.chat-bucket { padding: 10px 12px 4px; color: var(--fg-subtle); font-size: var(--fs-2xs); font-weight: 600; }
+.side-config { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; margin-bottom: 4px; }
+.side-config .nav-item { padding: 6px 10px; gap: 8px; font-size: var(--fs-xs); white-space: nowrap; }
 .brand { display: flex; align-items: center; gap: 10px; min-height: var(--tap); color: var(--fg); text-decoration: none;
   border-radius: var(--r-sm); }
 .brand-mark { width: 28px; height: 28px; }
@@ -17,9 +30,9 @@
   .new-chat:hover { background: color-mix(in srgb, var(--accent) 34%, transparent); }
 }
 .new-chat:active { transform: scale(.98); }
-.side-nav { display: grid; gap: 2px; margin-top: 4px; }
+.side-nav { display: grid; gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); flex: none; }
 .nav-group, .chat-list-label { color: var(--fg-subtle); font-size: var(--fs-2xs); font-weight: 600; }
-.nav-group { padding: 16px 12px 6px; }
+.nav-group { padding: 4px 12px 4px; }
 .nav-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 6px 12px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--fg); font: 500 var(--fs-sm)/1.3 var(--font);
   text-align: left; text-decoration: none; cursor: pointer;
@@ -31,8 +44,8 @@
 }
 .nav-item[aria-current="page"] { background: var(--accent-tint); color: var(--fg); }
 .nav-item[aria-current="page"] svg { color: var(--accent-text); }
-.chat-list-label { padding: 20px 12px 6px; }
-.chat-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-right: 2px;
+.chat-list-label { padding: 12px 12px 4px; }
+.chat-list { flex: 1 1 180px; min-height: 96px; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 2px; padding-right: 2px;
   overscroll-behavior: contain; scroll-padding: 8px; }
 .chat-item { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px 0 12px;
   border-radius: var(--r-sm); color: var(--fg); position: relative;
@@ -57,10 +70,11 @@
 .worker { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); font-weight: 500; color: var(--fg-muted);
   min-width: 0; flex: 1; padding-left: 12px; }
 .worker-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.worker-bar { display: none; height: 3px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.worker-bar { display: block; height: 3px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden;
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .worker-bar i { display: block; height: 100%; border-radius: var(--r-pill); background: var(--accent-text); transform: scaleX(0);
   transform-origin: left; transition: transform .6s var(--ease); }
-.worker.busy .worker-bar { display: block; }
+.worker.busy .worker-bar { opacity: 1; }
 .worker .dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--ok); flex: 0 0 8px; }
 .worker.busy .dot { background: var(--accent-text); }
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; background: var(--page); }
@@ -71,9 +85,9 @@
 .topbar .sub { color: var(--fg-muted); font: 400 var(--fs-xs)/1.3 var(--font); }
 .scrim { display: none; }
 .main[data-view="page"] .thread, .main[data-view="page"] .composer-wrap, .main[data-view="page"] .to-bottom { display: none; }
-.page { flex: 1; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 24px; }
+.page { flex: 1; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; scroll-padding: 24px; }
 .page[hidden] { display: none; }
-.page-head, .page-body { width: min(760px, 100%); margin: 0 auto; padding: 0 var(--gutter); }
+.page-head, .page-body { width: min(980px, 100%); margin: 0 auto; padding: 0 var(--gutter); }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap;
   padding-top: 20px; padding-bottom: 24px; }
 .page-head > div { min-width: 0; flex: 1 1 18rem; }
@@ -92,9 +106,9 @@
   .page-head h1 { font-size: var(--fs-2xl); }
 }
 @media (min-width: 901px) {
-  .page-head { padding-top: 40px; }
-  .page-head, .page-body { padding-left: 24px; padding-right: 24px; }
-  .main[data-view="page"] .topbar { display: none; }
+  .page-head { padding-top: 36px; }
+  .page-head, .page-body { padding-left: 28px; padding-right: 28px; }
+  .app:not(.side-collapsed) .main[data-view="page"] .topbar { display: none; }
 }
 @media (pointer: coarse) {
   .nav-item, .chat-item, .new-chat { min-height: 44px; }

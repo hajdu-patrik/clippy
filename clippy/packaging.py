@@ -7,13 +7,14 @@ from typing import Sequence
 
 from . import playbook
 from .llm import LLM, thinks
-from .text import post_clean
+from .text import fold, post_clean
 from .tools import ClippyError, log
 
 SPEECH_CHARS = 2400
 TITLE_CHARS = 100
 DESC_CHARS = 300
 PLATFORM_CHARS = 280
+QUOTE_CHARS = 160
 ARCHETYPE_KEYS = tuple(k for k, _ in playbook.TITLE_ARCHETYPES)
 
 PACKAGING_PROMPT = """You are a viral short-form packaging strategist for TikTok, YouTube Shorts and Instagram Reels
@@ -24,15 +25,17 @@ For EACH clip:
 1. Brainstorm mentally at least 5 title angles from these proven clickbait archetypes (honest clickbait only:
    every claim must be supported by what the speaker actually says, never invent numbers, records or fake quotes):
 {archetypes}
-2. Pick the SINGLE highest-CTR "title" (max 70 chars, searchable guest/topic keyword early, no emojis, creates an
-   irresistible curiosity gap without giving away the punchline) and record its "hook_formula" archetype.
-3. Pick an "alt_title" for A/B testing from a DIFFERENT archetype.
+2. Pick the SINGLE highest-CTR "title" (max 70 chars, searchable guest/topic keyword early, e.g. "Entity: curiosity hook",
+   no emojis, creates an irresistible curiosity gap without giving away the punchline) and record its "hook_formula".
+3. Pick an "alt_title" for A/B testing from a DIFFERENT archetype (must differ meaningfully from "title").
 4. Write "hook" (max {max_words} words, ideally 3-6) for the first 3 seconds on screen: adds curiosity/stakes that
    the first spoken sentence does NOT already say (no "Name:" prefix, no quotes, no emojis), and "alt_hook" from
    another angle.
-5. Write "description" (1-2 punchy teaser sentences, no emojis/hashtags/links), "question" (max {q_words} words,
-   easy-to-answer viewer opinion/experience question for comments), "topic" (1-3 words for the whole video's subject),
-   and "hashtags" (3-5 specific niche tags, no #fyp/#viral).
+5. Write "description" (1-2 punchy teaser sentences naming the speaker/subject, no emojis/hashtags/links),
+   "quote" (ONE short verbatim scroll-stopping sentence copied word-for-word from SPEECH, 5-18 words, empty if no clear
+   standout line), "question" (max {q_words} words, easy-to-answer viewer opinion/experience question for comments),
+   "topic" (1-3 words for the whole video's subject), "hashtags" (3-5 specific niche tags, no #fyp/#viral),
+   and "yt_tags" (5-8 plain search keywords without # for YouTube).
 6. Write short platform-native captions:
    - "youtube": 1-sentence curiosity teaser optimized for Shorts viewers
    - "tiktok": short conversational SEO hook + subtle comment trigger
@@ -41,8 +44,8 @@ For EACH clip:
 {dash_rule}
 {lessons_block}
 Return ONLY JSON: {{"clips": [{{"id": <id>, "title": "...", "alt_title": "...", "hook_formula": "...",
-"hook": "...", "alt_hook": "...", "description": "...", "question": "...", "topic": "...",
-"hashtags": ["#..."], "youtube": "...", "tiktok": "...", "instagram": "..."}}]}}"""
+"hook": "...", "alt_hook": "...", "description": "...", "quote": "...", "question": "...", "topic": "...",
+"hashtags": ["#..."], "yt_tags": ["..."], "youtube": "...", "tiktok": "...", "instagram": "..."}}]}}"""
 
 PACKAGING_SCHEMA = {
     "type": "object",
@@ -56,17 +59,21 @@ PACKAGING_SCHEMA = {
             "hook": {"type": "string"},
             "alt_hook": {"type": "string"},
             "description": {"type": "string"},
+            "quote": {"type": "string"},
             "question": {"type": "string"},
             "topic": {"type": "string"},
             "hashtags": {"type": "array", "items": {"type": "string"}},
+            "yt_tags": {"type": "array", "items": {"type": "string"}},
             "youtube": {"type": "string"},
             "tiktok": {"type": "string"},
             "instagram": {"type": "string"},
         },
-        "required": ["id", "title", "alt_title", "hook_formula", "hook", "alt_hook", "description", "question",
-                     "topic", "hashtags", "youtube", "tiktok", "instagram"],
+        "required": ["id", "title", "alt_title", "hook_formula", "hook", "alt_hook", "description", "quote", "question",
+                     "topic", "hashtags", "yt_tags", "youtube", "tiktok", "instagram"],
+        "additionalProperties": False,
     }}},
     "required": ["clips"],
+    "additionalProperties": False,
 }
 
 REWRITE_PROMPT = """You are a viral short-form copywriter in native {text_language}.
@@ -86,9 +93,41 @@ REWRITE_SCHEMA = {
         "type": "object",
         "properties": {"field": {"type": "string"}, "text": {"type": "string"}},
         "required": ["field", "text"],
+        "additionalProperties": False,
     }}},
     "required": ["rewrites"],
+    "additionalProperties": False,
 }
+
+
+def _quote_supported(quote: str, speech: str) -> bool:
+    """Deterministic MaKoncert verification gate: keeps a pull-quote only when its words actually occur in speech."""
+    q_words = [w for w in fold(quote).split() if any(ch.isalnum() for ch in w)]
+    if len(q_words) < 3:
+        return False
+    s_norm = fold(speech)
+    hits = sum(1 for w in q_words if w in s_norm)
+    return hits / len(q_words) >= 0.8
+
+
+def verify_packaging(clip, speech: str, text_language: str) -> None:
+    """Enforces deterministic quality invariants on packaged clip texts (no duplicate A/B, verified quote, clean tags)."""
+    if clip.alt_title and clip.alt_title.casefold() == clip.title.casefold():
+        clip.alt_title = ""
+    if clip.alt_hook and clip.alt_hook.casefold() == clip.hook.casefold():
+        clip.alt_hook = ""
+    if clip.quote:
+        cleaned_quote = post_clean(clip.quote.strip(" \"'„”«»"), text_language)[:QUOTE_CHARS]
+        clip.quote = cleaned_quote if _quote_supported(cleaned_quote, speech) else ""
+    cleaned_tags = []
+    for raw in clip.hashtags or []:
+        tag = "#" + str(raw).strip().lstrip("#").replace(" ", "")
+        if len(tag) > 1 and tag.casefold() not in ("#fyp", "#viral", "#foryou", "#shorts"):
+            cleaned_tags.append(tag)
+    if cleaned_tags:
+        clip.hashtags = list(dict.fromkeys(cleaned_tags))[:5]
+    if clip.yt_tags:
+        clip.yt_tags = list(dict.fromkeys(str(x).strip().lstrip("#")[:40] for x in clip.yt_tags if str(x).strip()))[:8]
 
 
 def _clip_speech(clip, words: Sequence[dict]) -> str:
@@ -150,6 +189,9 @@ def package_clips(llm: LLM, clips: Sequence, words: Sequence[dict], title: str, 
         desc = post_clean(str(item.get("description") or ""), text_language)[:DESC_CHARS]
         if desc:
             c.description = desc
+        quote = str(item.get("quote") or "").strip()
+        if quote:
+            c.quote = quote
         question = post_clean(str(item.get("question") or ""), text_language)[:160]
         if question:
             c.question = question
@@ -159,10 +201,14 @@ def package_clips(llm: LLM, clips: Sequence, words: Sequence[dict], title: str, 
         tags = [str(h).strip() for h in (item.get("hashtags") or []) if str(h).strip()][:5]
         if tags:
             c.hashtags = tags
+        yt_tags = [str(h).strip() for h in (item.get("yt_tags") or []) if str(h).strip()][:8]
+        if yt_tags:
+            c.yt_tags = yt_tags
         ptexts = {plat: post_clean(str(item.get(plat) or ""), text_language)[:PLATFORM_CHARS]
                   for plat in ("youtube", "tiktok", "instagram") if str(item.get(plat) or "").strip()}
         if ptexts:
             c.platform_texts = ptexts
+        verify_packaging(c, _clip_speech(c, words), text_language)
         changed += 1
     if changed:
         log(f"[packaging] viral titles & hooks crafted for {changed} clip(s)")

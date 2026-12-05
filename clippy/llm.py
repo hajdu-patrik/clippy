@@ -12,13 +12,16 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 
 import requests
 
+from .concurrency import GPU
 from .storage import Storage
-from .tools import ClippyError, check_stop, log, read_json
+from .tools import ClippyError, check_stop, log, read_json, register_process, write_json
 
 OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "clippy-qwen3:14b-q6k"
@@ -267,6 +270,7 @@ class OllamaLLM(LLM):
 
 class OpenAICompatibleLLM(LLM):
     backend = "openai"
+    parallel = 2
     extra_headers: dict[str, str] = {}
 
     def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
@@ -281,11 +285,24 @@ class OpenAICompatibleLLM(LLM):
             payload.pop("response_format")
             r = self._post(url, payload, headers)
         if r.status_code == 429:
-            raise ClippyError(key="error.llm_quota")
+            retry_after = _parse_retry_after(r.headers.get("Retry-After"))
+            raise ClippyError(key="error.llm_quota", retry_after=retry_after)
         if r.status_code in (401, 403):
             raise ClippyError(key="error.llm_auth", status=r.status_code)
         if not r.ok:
             raise ClippyError(key="error.llm_api", status=r.status_code, detail=r.text[:300])
+        try:
+            body = r.json()
+        except ValueError as exc:
+            raise ClippyError(key="error.llm_failed", detail=r.text[:300]) from exc
+        if isinstance(body, dict) and isinstance(body.get("error"), dict):
+            code = int(body["error"].get("code") or 500)
+            msg = str(body["error"].get("message") or "")[:300]
+            if code == 429:
+                raise ClippyError(key="error.llm_quota")
+            if code in (401, 403):
+                raise ClippyError(key="error.llm_auth", status=code)
+            raise ClippyError(key="error.llm_api", status=code, detail=msg)
         return _answer(r, "choices", 0, "message", "content")
 
     @staticmethod
@@ -344,6 +361,7 @@ class CliLLM(LLM):
                                     cwd=cwd, env=cli_env(), **extra)
         except OSError as exc:
             raise ClippyError(key=f"error.{self.backend}_missing") from exc
+        register_process(proc)
         wait = timeout or self.timeout or cli_timeout()
         try:
             out, err = proc.communicate(text.encode("utf-8"), timeout=wait)
@@ -461,6 +479,245 @@ class NoLLM(LLM):
 BACKENDS: dict[str, type[LLM]] = {
     c.backend: c for c in (OllamaLLM, OpenAICompatibleLLM, OpenRouterLLM, ClaudeLLM, CodexLLM, NoLLM)}
 
+COOLDOWN_BY_KEY = {
+    "error.llm_cli_limit": 1800.0,
+    "error.llm_quota": 300.0,
+    "error.llm_auth": 3600.0,
+    "error.llm_openrouter_key": 3600.0,
+    "error.claude_login": 3600.0,
+    "error.codex_login": 3600.0,
+    "error.codex_not_subscription": 3600.0,
+    "error.claude_missing": 3600.0,
+    "error.codex_missing": 3600.0,
+    "error.ollama_no_model": 3600.0,
+    "error.ollama_unreachable": 60.0,
+    "error.llm_api": 60.0,
+    "error.llm_failed": 60.0,
+    "error.llm_cli_timeout": 120.0,
+    "error.llm_json": 30.0,
+}
+RETRYABLE_KEYS = frozenset({"error.llm_api", "error.llm_failed", "error.llm_json"})
+CHAIN_ROLES = ("bulk", "editorial", "chat")
+
+
+def _parse_retry_after(raw: str | None) -> float:
+    if not raw:
+        return 0.0
+    try:
+        return max(0.0, float(raw.strip()))
+    except ValueError:
+        return 0.0
+
+
+def normalize_strict_schema(schema):
+    """Converts a JSON Schema object tree into strict structured-output form (additionalProperties: false, all keys
+    required with previously optional properties nullable)."""
+    if isinstance(schema, list):
+        return [normalize_strict_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: normalize_strict_schema(v) for k, v in schema.items()}
+    if out.get("type") == "object" and isinstance(out.get("properties"), dict):
+        orig_req = set(out.get("required") or ())
+        props = {}
+        for name, sub in out["properties"].items():
+            if name not in orig_req and isinstance(sub, dict) and "type" in sub:
+                t = sub["type"]
+                if isinstance(t, str) and t != "null":
+                    sub = {**sub, "type": [t, "null"]}
+                elif isinstance(t, list) and "null" not in t:
+                    sub = {**sub, "type": [*t, "null"]}
+            props[name] = sub
+        out["properties"] = props
+        out["required"] = list(props.keys())
+        out["additionalProperties"] = False
+    return out
+
+
+class ProviderHealth:
+    """Thread-safe circuit breaker & cooldown registry shared across LLM fallback chains."""
+
+    def __init__(self, clock=time.time):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._state: dict[str, dict] = {}
+        self._last_fallback: dict | None = None
+
+    def is_cooling(self, provider: str) -> bool:
+        return self.cooldown_remaining(provider) > 0.0
+
+    def cooldown_remaining(self, provider: str) -> float:
+        with self._lock:
+            entry = self._state.get(provider)
+            if not entry:
+                return 0.0
+            return max(0.0, float(entry.get("until") or 0.0) - self._clock())
+
+    def record_failure(self, provider: str, exc: ClippyError, retry_after: float = 0.0) -> float:
+        key = exc.key or "error.llm_failed"
+        base = COOLDOWN_BY_KEY.get(key, 60.0)
+        wait = max(base, retry_after) if retry_after > 10.0 else base
+        now = self._clock()
+        with self._lock:
+            prev = self._state.get(provider) or {}
+            self._state[provider] = {
+                "until": now + wait, "reason": key, "failures": int(prev.get("failures") or 0) + 1,
+                "last_error": str(exc)[:200], "updated": now,
+            }
+        return wait
+
+    def record_success(self, provider: str, latency_ms: float = 0.0) -> None:
+        now = self._clock()
+        with self._lock:
+            prev = self._state.get(provider) or {}
+            self._state[provider] = {
+                "until": 0.0, "reason": "", "failures": 0, "last_error": "",
+                "calls": int(prev.get("calls") or 0) + 1, "latency_ms": round(latency_ms, 1), "updated": now,
+            }
+
+    def note_fallback(self, role: str, failed_provider: str, active_provider: str, reason: str) -> None:
+        with self._lock:
+            self._last_fallback = {
+                "role": role, "from": failed_provider, "to": active_provider, "reason": reason, "at": self._clock(),
+            }
+
+    def reset(self, provider: str | None = None) -> None:
+        with self._lock:
+            if provider is None:
+                self._state.clear()
+                self._last_fallback = None
+            else:
+                self._state.pop(provider, None)
+
+    def snapshot(self) -> dict:
+        now = self._clock()
+        with self._lock:
+            providers = {}
+            for name, entry in self._state.items():
+                rem = max(0.0, float(entry.get("until") or 0.0) - now)
+                providers[name] = {**entry, "cooling": rem > 0.0, "remaining_s": round(rem, 1)}
+            return {"providers": providers, "last_fallback": dict(self._last_fallback) if self._last_fallback else None}
+
+    def persist(self, storage: Storage | None) -> None:
+        if storage is None:
+            return
+        try:
+            write_json(storage.llm_health_file, self.snapshot())
+        except OSError:
+            pass
+
+
+HEALTH = ProviderHealth()
+
+
+class FallbackLLM(LLM):
+    """Ordered multi-provider LLM chain with automatic circuit-breaker failover and GPU-safe local fallback."""
+
+    local = False
+
+    def __init__(self, candidates: list[LLM], role: str = "primary", health: ProviderHealth | None = None,
+                 storage: Storage | None = None, on_fallback=None):
+        if not candidates:
+            raise ClippyError(key="error.llm_none")
+        self.candidates = list(candidates)
+        self.role = role
+        self.health = health or HEALTH
+        self.storage = storage
+        self.on_fallback = on_fallback
+        super().__init__(candidates[0].model)
+
+    @property
+    def backend(self) -> str:
+        return self.candidates[0].backend
+
+    @property
+    def parallel(self) -> int:
+        first = self.candidates[0]
+        return first.parallel if not self.health.is_cooling(first.describe()) else 1
+
+    def describe(self) -> str:
+        return " -> ".join(c.describe() for c in self.candidates)
+
+    def problem(self) -> ClippyError | None:
+        first_err = None
+        for cand in self.candidates:
+            err = cand.problem()
+            if err is None:
+                return None
+            if first_err is None:
+                first_err = err
+        return first_err
+
+    def unload(self) -> None:
+        for cand in self.candidates:
+            cand.unload()
+
+    def warm(self) -> None:
+        for cand in self.candidates:
+            if not self.health.is_cooling(cand.describe()):
+                cand.warm()
+                return
+
+    def _call_candidate(self, cand: LLM, system: str, user: str, think: bool, schema: dict | None) -> dict:
+        if cand.local:
+            with GPU.hold():
+                return cand.chat_json(system, user, think=think, schema=schema)
+        return cand.chat_json(system, user, think=think, schema=schema)
+
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+        return json.dumps(self.chat_json(system, user, think=think, schema=schema), ensure_ascii=False)
+
+    def chat_json(self, system: str, user: str, think: bool = False, schema: dict | None = None) -> dict:
+        ready = [c for c in self.candidates if not self.health.is_cooling(c.describe())]
+        if not ready:
+            ready = sorted(self.candidates, key=lambda c: self.health.cooldown_remaining(c.describe()))
+        last_exc: ClippyError | None = None
+        failed_first: tuple[str, str] | None = None
+        for idx, cand in enumerate(ready):
+            check_stop()
+            name = cand.describe()
+            started = time.monotonic()
+            try:
+                out = self._attempt(cand, system, user, think, schema)
+            except ClippyError as exc:
+                if exc.key == "error.chat_deleted":
+                    raise
+                last_exc = exc
+                retry_after = float(exc.params.get("retry_after") or 0.0) if isinstance(exc.params, dict) else 0.0
+                self.health.record_failure(name, exc, retry_after=retry_after)
+                self.health.persist(self.storage)
+                if failed_first is None:
+                    failed_first = (name, exc.key or "error.llm_failed")
+                if idx + 1 < len(ready):
+                    nxt = ready[idx + 1].describe()
+                    log(f"[llm] {name} failed ({exc.key or exc}); falling back to {nxt}")
+                continue
+            self.health.record_success(name, (time.monotonic() - started) * 1000.0)
+            if failed_first is not None:
+                self.health.note_fallback(self.role, failed_first[0], name, failed_first[1])
+                if self.on_fallback is not None:
+                    self.on_fallback(self.role, failed_first[0], name, failed_first[1])
+            self.health.persist(self.storage)
+            return out
+        raise last_exc or ClippyError(key="error.llm_failed", detail="All providers in fallback chain failed")
+
+    def _attempt(self, cand: LLM, system: str, user: str, think: bool, schema: dict | None) -> dict:
+        try:
+            return self._call_candidate(cand, system, user, think, schema)
+        except ClippyError as exc:
+            if exc.key == "error.chat_deleted":
+                raise
+            retry_after = float(exc.params.get("retry_after") or 0.0) if isinstance(exc.params, dict) else 0.0
+            if exc.key == "error.llm_quota" and 0.0 < retry_after <= 10.0:
+                time.sleep(retry_after)
+                return self._call_candidate(cand, system, user, think, schema)
+            if exc.key in RETRYABLE_KEYS:
+                if exc.key == "error.llm_json":
+                    return self._call_candidate(cand, system, user + "\n\nReturn strictly valid JSON only.", think, schema)
+                time.sleep(1.0)
+                return self._call_candidate(cand, system, user, think, schema)
+            raise
+
 
 def mode_of(config: dict, backend: str | None = None) -> str:
     """The backend in force: the one asked for, else the user's choice, else CLIPPY_LLM_BACKEND, else Ollama."""
@@ -491,20 +748,73 @@ def build_llm(name: str, model: str, key: str = "", base_url_override: str = "")
     return BACKENDS[name](model, base_url, key)
 
 
-def create_llm(backend: str | None = None, model: str | None = None, storage: Storage | None = None) -> LLM:
+def _build_chain(entries: list[dict], config: dict, role: str, storage: Storage | None,
+                 tail: LLM | None = None) -> LLM | None:
+    built: list[LLM] = []
+    seen: set[tuple[str, str]] = set()
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        mode = str(item.get("mode") or "").strip().lower()
+        if not mode or mode not in BACKENDS:
+            continue
+        model = str(item.get("model") or "").strip() or model_of(mode, config)
+        key = str(item.get("key") or "").strip() or key_of(mode, config)
+        base_url = str(item.get("base_url") or "").strip()
+        sig = (mode, model)
+        if sig in seen:
+            continue
+        try:
+            cand = build_llm(mode, model, key, base_url_override=base_url)
+        except ClippyError:
+            continue
+        seen.add(sig)
+        built.append(cand)
+    if tail is not None:
+        if isinstance(tail, FallbackLLM):
+            for cand in tail.candidates:
+                csig = (getattr(cand, "backend", ""), getattr(cand, "model", ""))
+                if csig not in seen:
+                    seen.add(csig)
+                    built.append(cand)
+        else:
+            sig = (getattr(tail, "backend", ""), getattr(tail, "model", ""))
+            if sig not in seen:
+                built.append(tail)
+    if not built:
+        return tail
+    return built[0] if len(built) == 1 else FallbackLLM(built, role=role, storage=storage)
+
+
+def create_llm(backend: str | None = None, model: str | None = None, storage: Storage | None = None,
+               role: str = "bulk") -> LLM:
     config = stored(storage)
+    if backend is None and model is None:
+        chains = config.get("chains") if isinstance(config.get("chains"), dict) else {}
+        entries = chains.get(role) if isinstance(chains.get(role), list) else None
+        if entries:
+            built = _build_chain(entries, config, role, storage)
+            if built is not None:
+                return built
     name = mode_of(config, backend)
     return build_llm(name, model or model_of(name, config), key_of(name, config))
 
 
 def create_smart_llm(fallback: LLM | None = None, storage: Storage | None = None) -> LLM:
-    """Optional stronger LLM for reranking, viral packaging and Hungarian copywriting (CLIPPY_LLM_SMART_* or
-    llm.json's 'smart' block); falls back to the primary LLM when unset or unavailable."""
+    """Optional stronger LLM or fallback chain for reranking, viral packaging, claims and Hungarian copywriting;
+    always falls back to the primary LLM at runtime when quota runs out or a provider fails."""
     config = stored(storage)
+    primary = fallback if fallback is not None else create_llm(storage=storage)
+    chains = config.get("chains") if isinstance(config.get("chains"), dict) else {}
+    entries = chains.get("editorial") if isinstance(chains.get("editorial"), list) else None
+    if entries:
+        built = _build_chain(entries, config, "editorial", storage, tail=primary)
+        if built is not None:
+            return built
     saved = config.get("smart") if isinstance(config.get("smart"), dict) else {}
     backend = (setting("SMART_BACKEND") or str(saved.get("mode") or "")).strip().lower()
     if not backend or backend == "none":
-        return fallback if fallback is not None else create_llm(storage=storage)
+        return primary
     model = (setting("SMART_MODEL") or str(saved.get("model") or "")).strip() or model_of(backend, config)
     key = (setting("SMART_API_KEY") or str(saved.get("key") or "")).strip() or key_of(backend, config)
     base_url = (setting("SMART_BASE_URL") or str(saved.get("base_url") or "")).strip()
@@ -512,8 +822,10 @@ def create_smart_llm(fallback: LLM | None = None, storage: Storage | None = None
         built = build_llm(backend, model, key, base_url_override=base_url)
     except ClippyError as exc:
         log(f"[llm] smart backend skipped ({exc}); using primary LLM")
-        return fallback if fallback is not None else create_llm(storage=storage)
-    return built
+        return primary
+    if (built.backend, built.model) == (getattr(primary, "backend", None), getattr(primary, "model", None)):
+        return built
+    return FallbackLLM([built, primary], role="editorial", storage=storage)
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:

@@ -136,11 +136,13 @@ def post_text(clip: Clip, source: str, info: dict, links: list[str] | tuple = ()
                 else i18n.t(key, **params))
 
     question = f"{clip.question} {tr('post.comments')}" if clip.question else ""
+    quote = f"„{clip.quote}”" if clip.quote and hungarian else f'"{clip.quote}"' if clip.quote else ""
     link = source if is_url(source) else ""
-    blocks = (clip.description or clip.title, question, tr("post.original", url=link) if link else "",
+    blocks = (clip.description or clip.title, quote, question, tr("post.original", url=link) if link else "",
               "\n".join(link_lines(links, clip.topic, tr)), " ".join(clip.hashtags))
     caption = "\n\n".join(x for x in blocks if x)
-    kind = f" ({tr('hooktype.' + clip.hook_type)})" if clip.hook_type else ""
+    hook_key = f"hooktype.{clip.hook_type}" if clip.hook_type else ""
+    kind = f" ({tr(hook_key)})" if hook_key and hook_key in i18n.CATALOG else ""
     notes = [f"{tr('post.title')}: {clip.title}"]
     if clip.alt_title:
         notes.append(f"{tr('post.alt_title')}: {clip.alt_title}")
@@ -189,6 +191,19 @@ class Project:
         self._analyzer: ThreadPoolExecutor | None = None
         self.llm_desc = ""
         self.meta: dict = {"heatmap": [], "chapters": []}
+        self.on_stem = None
+
+    def cancel(self) -> None:
+        """Stops background download/chat/analysis executors immediately when a chat is deleted."""
+        for attr in ("_downloader", "_side", "_analyzer"):
+            pool = getattr(self, attr, None)
+            if pool is not None:
+                try:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        self._analyses.clear()
 
     @property
     def video(self) -> Path | None:
@@ -219,19 +234,26 @@ class Project:
         if not is_url(self.source):
             self.video, self.title = fetch(self.source, downloads)
             key = self.video
+            self._stem = key.stem
+            if self.on_stem is not None:
+                self.on_stem(self._stem, self.source)
             if key.parent.resolve() == downloads.resolve():
                 self.meta = read_meta(downloads, key.stem)
         else:
             remote = probe(self.source, downloads, cookies_from_browser=o.cookies_from_browser)
             self.title, self.source_duration = remote.title, remote.duration
             self.is_stream = remote.is_stream
+            self._stem = remote.vid
+            if self.on_stem is not None:
+                self.on_stem(remote.vid, self.source)
             try:
                 self.meta = keep_meta(remote, downloads)
             except OSError as exc:
                 log(f"[download] most replayed and chapters not kept ({type(exc).__name__})")
             if remote.has_chat:
                 self._side = self._side or ThreadPoolExecutor(max_workers=1, thread_name_prefix="clippy-chat")
-                self._chat_task = self._side.submit(fetch_chat, remote, downloads, o.cookies_from_browser)
+                self._chat_task = self._side.submit(
+                    ThreadContext(stop=current_stop()).wrap(fetch_chat), remote, downloads, o.cookies_from_browser)
             key = cached_video(downloads, remote.vid)
             if key is not None:
                 log(f"[download] already here: {key.name}")
@@ -388,13 +410,23 @@ class Project:
         avoid = content.wanted(o.avoid, wishes)
         feedback.refresh(self.storage)
         lessons = "\n".join(x for x in (lessons, feedback.lessons(self.storage)) if x)
+        spoken_lang = LANG_NAMES.get((self.transcript or {}).get("language") or "", "English")
+        glossary = glossary_words(self.storage)
+
+        def _polish_and_persist(model_llm, chosen_clips, clip_words):
+            fixed = polish_clip_words(model_llm, chosen_clips, clip_words, self.title, spoken_lang, glossary)
+            if fixed:
+                self.words = list(clip_words)
+                self._persist_polished_words(clip_words)
+            return clip_words
+
         clips = find_highlights(self.transcript, llm, max_clips=n, min_len=min_len, max_len=max_len,
                                 title=self.title, exclude=list(exclude), text_language=o.captions,
                                 instructions=wishes, avoid=avoid,
                                 cache=PickCache(self.storage.cache("picks"), self.video_stem) if self.video_stem else None,
                                 signals=reactions, lessons=lessons, speakers=self.speaker_turns,
                                 chapters=self.meta["chapters"], refine=self.refine, smart_llm=smart_llm,
-                                video=self.video if ready else None)
+                                video=self.video if ready else None, on_polish=_polish_and_persist)
         if not clips and short and o.whole and not avoid:
             log("[hook] the picker found nothing: the whole moment becomes the clip")
             clips = [self.whole_moment(llm, duration, o, re.findall(r"#\w+", wishes or "")[:5])]
@@ -406,9 +438,20 @@ class Project:
             clips = clips[:1]
         else:
             clips = self.land(clips, duration)
-        spoken_lang = LANG_NAMES.get((self.transcript or {}).get("language") or "", "English")
-        polish_clip_words(smart_llm, clips, self.words, self.title, spoken_lang, glossary_words(self.storage))
         return clips
+
+    def _persist_polished_words(self, polished: list[dict]) -> None:
+        """Persists LLM-proofread clip words into the refined cache so EditJob and render() never revert them."""
+        second = self._second
+        if second is None or not second.get("path"):
+            return
+        try:
+            base = read_json(second["path"]) if second["path"].exists() else {**(self.transcript or {}), "refined": []}
+            segments = [{"start": polished[0]["start"], "end": polished[-1]["end"],
+                         "text": " ".join(w["word"] for w in polished), "words": polished}] if polished else []
+            write_json(second["path"], {**base, "segments": segments})
+        except OSError:
+            pass
 
     def land(self, clips: list[Clip], duration: float) -> list[Clip]:
         """Each clip stays open after its last word until the moment has landed: a beat at least, and the laughter,
@@ -538,8 +581,9 @@ class Project:
             return
         if self._analyzer is None:
             self._analyzer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clippy-analysis")
-        self._analyses[key] = self._analyzer.submit(prepare, self.storage, self.video, clip.start,
-                                                   clip.end - clip.start)
+        self._analyses[key] = self._analyzer.submit(
+            ThreadContext(stop=current_stop()).wrap(prepare), self.storage, self.video, clip.start,
+            clip.end - clip.start)
 
     def _prefetched(self, clip: Clip) -> ClipAnalysis | None:
         future = self._analyses.pop((round(clip.start, 3), round(clip.end, 3)), None)

@@ -7,6 +7,8 @@ the picker compares candidates with and into labelled good moments for `clippy e
 from __future__ import annotations
 
 import difflib
+import csv
+import io
 import math
 import re
 import statistics
@@ -259,12 +261,109 @@ def scores(data: dict) -> list[dict]:
     for key, items in effects.items():
         clip = data["clips"][key]
         engs = [e for _, _, _, e in items if e is not None]
+        watched_vals = [float(p["watched"]) for p in data["posts"].values()
+                        if p.get("clip") == key and p.get("watched") is not None]
+        hold_vals = [float(p["hold"]) for p in data["posts"].values()
+                     if p.get("clip") == key and p.get("hold") is not None]
         out.append({**{k: clip[k] for k in ("video", "start", "end", "seconds", "artist", "title")}, "key": key,
                     "factor": round(2 ** statistics.fmean(e for _, e, _, _ in items), 2),
                     "engagement": round(statistics.fmean(engs), 4) if engs else None,
+                    "watched": round(statistics.fmean(watched_vals), 3) if watched_vals else None,
+                    "hold": round(statistics.fmean(hold_vals), 3) if hold_vals else None,
                     "platforms": sorted(p for p, _, _, _ in items), "exact": all(x for _, _, x, _ in items)})
     out.sort(key=lambda s: s["factor"], reverse=True)
     return out
+
+
+def entity_rankings(scored: list[dict]) -> list[dict]:
+    """Ranks artists/streamers/channels by empirical-Bayes performance factor so Clippy learns who to clip next."""
+    by_entity: dict[str, list[dict]] = {}
+    for s in scored:
+        who = str(s.get("artist") or "").strip()
+        if who:
+            by_entity.setdefault(who, []).append(s)
+    out = []
+    for who, items in by_entity.items():
+        logs = [math.log2(max(0.05, i["factor"])) for i in items]
+        weight = len(items) / (len(items) + 2.0)
+        factor = round(2 ** (weight * statistics.fmean(logs)), 2)
+        engs = [i["engagement"] for i in items if i.get("engagement") is not None]
+        holds = [i["hold"] for i in items if i.get("hold") is not None]
+        out.append({
+            "name": who, "factor": factor, "count": len(items),
+            "engagement": round(statistics.fmean(engs), 4) if engs else None,
+            "hold": round(statistics.fmean(holds), 2) if holds else None,
+        })
+    out.sort(key=lambda e: (e["factor"], e["count"]), reverse=True)
+    return out
+
+
+def import_studio_csv(storage: Storage, csv_text: str, platform: str = "tiktok") -> int:
+    """Imports creator-studio CSV exports (TikTok Studio, YouTube Studio, Meta Business Suite) including avg watch
+    time and completion rate that public APIs do not expose."""
+    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    if not reader.fieldnames:
+        return 0
+    data = load(storage)
+    now = time.time()
+    added = 0
+
+    def pick(row: dict, *keys: str) -> str:
+        lower = {str(k).strip().lower(): v for k, v in row.items() if k is not None}
+        for k in keys:
+            for col, val in lower.items():
+                if k in col and val not in (None, ""):
+                    return str(val).strip()
+        return ""
+
+    def num(raw: str) -> float:
+        cleaned = re.sub(r"[^0-9.,-]", "", raw or "").replace(",", ".")
+        try:
+            return float(cleaned) if cleaned else 0.0
+        except ValueError:
+            return 0.0
+
+    for idx, row in enumerate(reader):
+        title = pick(row, "title", "caption", "video title", "content", "post")
+        views = int(num(pick(row, "total views", "video views", "views", "plays")))
+        if not title and views <= 0:
+            continue
+        likes = int(num(pick(row, "likes", "reactions")))
+        comments = int(num(pick(row, "comments")))
+        duration = num(pick(row, "duration", "length"))
+        avg_watch = num(pick(row, "average watch", "avg watch", "average view duration"))
+        full_pct = num(pick(row, "watched full", "completion", "average percentage viewed"))
+        raw_date = pick(row, "post time", "date", "published", "created")
+        created = now - 3 * 86400
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d.%m.%Y"):
+            try:
+                created = datetime.strptime(raw_date[:19], fmt).timestamp()
+                break
+            except ValueError:
+                continue
+        artist = pick(row, "artist", "creator", "streamer", "channel")
+        slug = re.sub(r"\W+", "", title.lower())[:24] or f"row{idx}"
+        key = f"csv:{platform}:{slug}"
+        data["clips"][key] = {
+            "video": slug, "url": pick(row, "link", "url"), "where": f"csv:{platform}",
+            "start": None, "end": None, "seconds": round(duration, 1) if duration > 0 else None,
+            "artist": artist, "date": datetime.fromtimestamp(created).strftime("%Y-%m-%d"),
+            "title": title[:TITLE_CHARS], "texts": [title],
+        }
+        pid = f"{platform}:csv:{slug}"
+        entry = data["posts"].setdefault(pid, {"platform": platform, "created": created, "clip": key, "snapshots": []})
+        snap = [now, views, likes, comments]
+        if not any(abs(s[0] - now) < 3600 for s in entry["snapshots"]):
+            entry["snapshots"].append(snap)
+            entry["snapshots"].sort()
+            added += 1
+        if full_pct > 0:
+            entry["watched"] = round(min(1.5, full_pct / 100.0 if full_pct > 1.5 else full_pct), 3)
+        elif avg_watch > 0 and duration > 0:
+            entry["watched"] = round(min(1.5, avg_watch / duration), 3)
+    if added:
+        write_json(store_path(storage), data)
+    return added
 
 
 LENGTH_BUCKETS = ((20, "0-20s"), (35, "20-35s"), (50, "35-50s"), (10 ** 6, "50+s"))
@@ -299,13 +398,16 @@ def patterns(scored: list[dict]) -> list[str]:
             if f >= BETTER or f <= WORSE:
                 notes.append(f"- {label}: {f}x the usual views ({len(hits)} clips)")
     engs = [(s, s["engagement"]) for s in scored if s.get("engagement") is not None]
-    if len(engs) >= MIN_CLIPS:
+    if engs and len(engs) >= MIN_CLIPS:
         med_eng = statistics.median(e for _, e in engs)
         if med_eng > 0:
             top_eng = [s for s, e in engs if e >= 1.6 * med_eng and s["factor"] >= 1.0][:2]
             for s in top_eng:
                 if s["title"]:
                     notes.append(f'- high engagement ("{s["title"]}"): {round(100 * s["engagement"], 1)}% like/comment rate')
+    for ent in entity_rankings(scored)[:3]:
+        if ent["count"] >= 2 and ent["factor"] >= BETTER:
+            notes.append(f"- subject/creator '{ent['name']}': {ent['factor']}x the usual views ({ent['count']} clips)")
     return notes
 
 
@@ -385,9 +487,11 @@ def build_playbook(storage: Storage, db_lessons: str = "") -> dict:
     brief_parts = [x for x in (db_lessons.strip(), lessons(storage).strip()) if x]
     doc = {
         "format": 1, "updated": round(time.time(), 1), "total_clips": len(scored),
-        "winners": [{"title": s["title"], "factor": s["factor"], "seconds": s["seconds"],
-                     "engagement": s["engagement"]} for s in best],
-        "losers": [{"title": s["title"], "factor": s["factor"], "seconds": s["seconds"]} for s in worst],
+        "winners": [{"title": s["title"], "artist": s.get("artist", ""), "factor": s["factor"], "seconds": s["seconds"],
+                     "engagement": s["engagement"], "watched": s.get("watched"), "hold": s.get("hold")} for s in best],
+        "losers": [{"title": s["title"], "artist": s.get("artist", ""), "factor": s["factor"],
+                    "seconds": s["seconds"]} for s in worst],
+        "entities": entity_rankings(scored)[:10],
         "patterns": patterns(scored), "brief": "\n".join(brief_parts),
     }
     return doc

@@ -13,7 +13,8 @@ from datetime import datetime
 from .. import feedback
 from ..highlights import PEAK_REASON
 from ..publish.registry import LABELS
-from ..publish.stats import instagram_code, instagram_media, instagram_stats, youtube_stats
+from ..publish.stats import (facebook_stats, instagram_code, instagram_media, instagram_stats, tiktok_stats,
+                             youtube_stats)
 from ..tools import ClippyError, log
 
 EVERY = 6 * 3600
@@ -25,7 +26,8 @@ MIN_EFFECT = 0.3
 MIN_HOLD = 0.08
 AGREE = 2 / 3
 TOP = 8
-PICKING = ("hook", "length", "kind", "category", "formula", "variant")
+HALF_LIFE_DAYS = 90.0
+PICKING = ("hook", "length", "kind", "category", "formula", "variant", "topic", "entity", "layout")
 HOLDING = ("hook", "kind", "category", "formula", "variant")
 LENGTHS = ((20, "0-20"), (35, "20-35"), (50, "35-50"), (10 ** 6, "50+"))
 HOURS = ((6, "night"), (12, "morning"), (17, "afternoon"), (22, "evening"), (24, "night"))
@@ -52,7 +54,7 @@ def refresh(db, accounts, now: float | None = None) -> int:
         log(f"[results] Instagram posts not looked up: {type(exc).__name__}: {exc}")
     due = db.posts_to_measure(now, EVERY, MAX_AGE)
     done = 0
-    for platform in ("youtube", "instagram"):
+    for platform in ("youtube", "instagram", "facebook", "tiktok"):
         posts = [p for p in due if p["platform"] == platform]
         if not posts:
             continue
@@ -65,8 +67,13 @@ def refresh(db, accounts, now: float | None = None) -> int:
                 for p in posts:
                     if p["state"] == "linked" and read[p["id"]] is not None and read[p["id"]].published:
                         db.set_post_found(p["id"], p["remote_id"], read[p["id"]].published)
-            else:
+            elif platform == "instagram":
                 read = {p["id"]: instagram_stats(accounts.http, tokens, p["remote_id"], length_of(p)) for p in posts}
+            elif platform == "facebook":
+                read = {p["id"]: facebook_stats(accounts.http, tokens, p["remote_id"], length_of(p)) for p in posts}
+            else:
+                found = tiktok_stats(accounts.http, tokens, [p["remote_id"] for p in posts])
+                read = {p["id"]: found.get(p["remote_id"]) for p in posts}
         except (ClippyError, OSError) as exc:
             log(f"[results] {LABELS[platform]} skipped: {exc}")
             continue
@@ -97,10 +104,16 @@ def kept(db, chat_id: int) -> list[dict]:
             saved["category"] = str(clip["category"])
         if clip.get("hook_formula"):
             saved["hook_formula"] = str(clip["hook_formula"])
+        if clip.get("topic"):
+            saved["topic"] = str(clip["topic"])[:40]
         if p.get("variant"):
             saved["variant"] = str(p["variant"]).lower()
+        info = p.get("info") or {}
+        kept_info = {"duration_out": length_of(p)}
+        if info.get("layout_frames"):
+            kept_info["layout"] = max(info["layout_frames"], key=info["layout_frames"].get)
         out.append({**{k: p[k] for k in ("platform", "state", "remote_id", "created", "stats", "stats_at")},
-                    "clip": saved, "info": {"duration_out": length_of(p)}})
+                    "clip": saved, "info": kept_info})
     return out
 
 
@@ -124,6 +137,13 @@ def features(post: dict) -> dict[str, str]:
         out["category"] = str(clip["category"])
     if clip.get("hook_formula"):
         out["formula"] = str(clip["hook_formula"])
+    if clip.get("topic"):
+        out["topic"] = str(clip["topic"]).strip()[:40]
+    info = post.get("info") or {}
+    layout = info.get("layout") or (max(info["layout_frames"], key=info["layout_frames"].get)
+                                    if isinstance(info.get("layout_frames"), dict) and info["layout_frames"] else "")
+    if layout:
+        out["layout"] = str(layout)
     variant = str(post.get("variant") or clip.get("variant") or "").strip().lower()
     if variant in ("a", "b"):
         out["variant"] = variant
@@ -194,6 +214,9 @@ def lessons(found: dict, dimensions: tuple[str, ...] = PICKING) -> str:
                 "hour": f"posts in the {f['value']}",
                 "category": f"'{f['value']}' clips",
                 "formula": f"title formula '{f['value']}'",
+                "topic": f"topic '{f['value']}'",
+                "entity": f"creator/subject '{f['value']}'",
+                "layout": f"layout '{f['value']}'",
                 "variant": f"title variant '{f['value'].upper()}'"}[f["dimension"]]
 
     lines = []
@@ -219,3 +242,100 @@ def unified_lessons(db, storage, dimensions: tuple[str, ...] = PICKING) -> str:
         except OSError:
             pass
     return "\n".join(x for x in (db_text, outside) if x)
+
+
+def _engagement_score(stats: dict) -> float:
+    views = max(1, int(stats.get("engaged") if stats.get("engaged") is not None else stats.get("views") or 0))
+    weighted = (int(stats.get("likes") or 0) + 3 * int(stats.get("comments") or 0)
+                + 4 * int(stats.get("shares") or 0) + 4 * int(stats.get("saved") or 0)
+                + 6 * int(stats.get("subscribers") or 0))
+    return weighted / views
+
+
+def _decay_weight(created: float, now: float) -> float:
+    age_days = max(0.0, (now - created) / 86400.0)
+    return 0.5 ** (age_days / HALF_LIFE_DAYS)
+
+
+def entity_weights(db, storage) -> dict[str, float]:
+    """Multipliers (>1.0 outperformers, <1.0 underperformers) for streamers/artists learned from channel results."""
+    scored = feedback.scores(feedback.load(storage))
+    out: dict[str, float] = {}
+    for ent in feedback.entity_rankings(scored):
+        if ent["count"] >= 2:
+            out[ent["name"].lower()] = max(0.5, min(2.0, float(ent["factor"])))
+    return out
+
+
+def overview(db, storage, now: float | None = None) -> dict:
+    """Results 2.0 unified dashboard payload: composite performance score, top subjects/streamers, best formats,
+    optimal posting hours, platform breakdown, and concrete next-video recommendations."""
+    now = now or time.time()
+    base = insights(db, now)
+    playbook = feedback.build_playbook(storage, lessons(base))
+    posts = [p for p in db.measured_posts() if p.get("stats")]
+    ripe = [p for p in posts if now - p["created"] >= MIN_AGE]
+    by_platform: dict[str, dict] = {}
+    for p in posts:
+        plat = p["platform"]
+        slot = by_platform.setdefault(plat, {"platform": plat, "posts": 0, "views": 0, "likes": 0, "comments": 0,
+                                             "shares": 0, "saved": 0})
+        st = p["stats"]
+        slot["posts"] += 1
+        slot["views"] += int(st.get("engaged") if st.get("engaged") is not None else st.get("views") or 0)
+        slot["likes"] += int(st.get("likes") or 0)
+        slot["comments"] += int(st.get("comments") or 0)
+        slot["shares"] += int(st.get("shares") or 0)
+        slot["saved"] += int(st.get("saved") or 0)
+    hour_buckets: dict[int, list[tuple[float, float]]] = defaultdict(list)
+    if ripe:
+        measure = measures(ripe)
+        med_views = {pl: statistics.median([p["stats"].get(n, 0) for p in ripe if p["platform"] == pl])
+                     for pl, n in measure.items()}
+        med_eng = {pl: max(0.001, statistics.median([_engagement_score(p["stats"]) for p in ripe if p["platform"] == pl]))
+                   for pl in measure}
+        for p in ripe:
+            pl = p["platform"]
+            st = p["stats"]
+            v_ratio = math.log2((st.get(measure[pl], 0) + 1) / (med_views[pl] + 1))
+            e_ratio = math.log2((_engagement_score(st) + 0.001) / (med_eng[pl] + 0.001))
+            ret = (st.get("watched") or 0.5) - 0.5
+            composite = 0.45 * v_ratio + 0.30 * e_ratio + 0.25 * (ret * 2.0)
+            w = _decay_weight(p["created"], now)
+            hour_buckets[datetime.fromtimestamp(p["created"]).hour].append((composite, w))
+    best_hours = []
+    for hr, pairs in hour_buckets.items():
+        if len(pairs) >= 2:
+            wsum = sum(w for _, w in pairs) or 1.0
+            score = sum(c * w for c, w in pairs) / wsum
+            best_hours.append({"hour": f"{hr:02d}:00", "factor": round(2 ** score, 2), "count": len(pairs)})
+    best_hours.sort(key=lambda h: h["factor"], reverse=True)
+    recommendations: list[dict] = []
+    top_entities = playbook.get("entities") or []
+    if top_entities and top_entities[0]["factor"] >= 1.2:
+        top = top_entities[0]
+        recommendations.append({
+            "kind": "entity", "title": f"Feature {top['name']} next",
+            "detail": f"{top['factor']}x usual views across {top['count']} clips.",
+        })
+    for f in (base.get("findings") or [])[:3]:
+        if f["factor"] >= 1.25:
+            recommendations.append({
+                "kind": f["dimension"], "title": f"Double down on {f['dimension']}: {f['value']}",
+                "detail": f"{f['factor']}x usual views ({f['count']} clips).",
+            })
+    if best_hours and best_hours[0]["factor"] >= 1.15:
+        recommendations.append({
+            "kind": "hour", "title": f"Post around {best_hours[0]['hour']}",
+            "detail": f"{best_hours[0]['factor']}x composite performance ({best_hours[0]['count']} clips).",
+        })
+    last_read = max((float(p.get("stats_at") or 0.0) for p in posts), default=0.0)
+    return {
+        **base,
+        "playbook": playbook,
+        "platforms": list(by_platform.values()),
+        "entities": top_entities,
+        "best_hours": best_hours[:5],
+        "recommendations": recommendations,
+        "last_synced": last_read or float(playbook.get("updated") or 0.0),
+    }

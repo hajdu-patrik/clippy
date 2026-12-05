@@ -159,6 +159,12 @@ def _text_events(e: TextEvent, play_w: int = PLAY_W) -> list[str]:
     return lines
 
 
+NO_BREAK_AFTER = frozenset({
+    "a", "az", "egy", "és", "de", "hogy", "ha", "mint", "vagy", "se", "sem",
+    "the", "an", "and", "or", "to", "of", "in", "on", "for",
+})
+
+
 def group_words(words: list[dict], max_words: int, max_chars: int, gap: float = 0.5) -> list[list[dict]]:
     groups: list[list[dict]] = []
     cur: list[dict] = []
@@ -173,8 +179,15 @@ def group_words(words: list[dict], max_words: int, max_chars: int, gap: float = 
                 or ends_clause(prev["word"])
             )
             if breaks:
-                groups.append(cur)
-                cur = []
+                orphan = (len(cur) >= 2 and not ends_clause(prev["word"]) and w["start"] - prev["end"] <= gap
+                          and re.sub(r"[^\wáéíóöőúüű]", "", prev["word"].lower()) in NO_BREAK_AFTER)
+                if orphan:
+                    carry = cur.pop()
+                    groups.append(cur)
+                    cur = [carry]
+                else:
+                    groups.append(cur)
+                    cur = []
         cur.append(w)
     if cur:
         groups.append(cur)

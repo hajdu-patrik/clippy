@@ -10,8 +10,83 @@ import { bindResults, loadResults } from "./results.js";
 import { bindPicks, loadPicks } from "./picks.js";
 import { bindWatches, loadWatches } from "./watches.js";
 import { isActive, onView } from "./views.js";
+import { formatBytes } from "./sidebar.js";
 import { $, copyText, esc, toast } from "./util.js";
 import { actions, button } from "./ui.js";
+
+let storageCache = null;
+
+function showSettingsTab(tab) {
+  document.querySelectorAll("#settingsTabs [data-stab]").forEach((btn) =>
+    btn.setAttribute("aria-selected", btn.dataset.stab === tab ? "true" : "false"));
+  document.querySelectorAll("#view-settings [data-spanel]").forEach((panel) => {
+    panel.hidden = panel.dataset.spanel !== tab;
+  });
+  if (tab === "asr") loadGlossary();
+  if (tab === "storage") loadStorage();
+}
+
+async function loadGlossary() {
+  const box = $("#glossaryInput");
+  if (!box) return;
+  try {
+    const res = await api.glossary();
+    box.value = (res.terms || []).join("\n");
+  } catch {}
+}
+
+async function saveGlossary() {
+  const btn = $("#glossarySave");
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    const res = await api.saveGlossary($("#glossaryInput").value);
+    $("#glossaryInput").value = (res.terms || []).join("\n");
+    toast(t("asr.glossarySaved", { n: (res.terms || []).length }));
+  } catch (err) {
+    toast(tx(err.t, err.message));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderStorage(s) {
+  storageCache = s;
+  const grid = $("#storageKpis");
+  if (!grid || !s) return;
+  grid.innerHTML = [
+    ["Active chats", formatBytes(s.chats_bytes)],
+    ["Shared cache", formatBytes(s.cache_bytes)],
+    ["Video library", formatBytes(s.library_bytes)],
+    ["Reclaimable orphan cache", formatBytes(s.orphan_bytes)],
+  ].map(([label, val]) => `<div class="kpi"><span>${esc(label)}</span><b>${esc(val)}</b></div>`).join("");
+  const btn = $("#storageGcBtn");
+  if (btn) btn.disabled = !(s.orphan_bytes > 0 || s.pending_deletes > 0);
+}
+
+async function loadStorage() {
+  try { renderStorage(await api.storage()); } catch {}
+}
+
+async function runStorageGc() {
+  const size = formatBytes(storageCache?.orphan_bytes || 0);
+  if (!confirm(t("storage.confirmGc", { size }))) return;
+  const btn = $("#storageGcBtn");
+  const status = $("#storageStatus");
+  btn.disabled = true;
+  try {
+    const protect = Boolean($("#storageProtectGolden")?.checked);
+    const res = await api.storageGc(protect);
+    const msg = t("storage.gcDone", { size: formatBytes(res.freed_bytes), n: res.removed || 0 });
+    if (status) status.textContent = msg;
+    toast(msg);
+    await loadStorage();
+  } catch (err) {
+    if (status) status.textContent = tx(err.t, err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
 
 export async function loadSettings() {
   try { state.settings = await api.settings(); } catch { return; }
@@ -113,6 +188,8 @@ function openSettings() {
   renderAccounts();
   refreshAccounts();
   loadLlm();
+  loadGlossary();
+  loadStorage();
   document.dispatchEvent(new CustomEvent("clippy:settingsOpen"));
 }
 
@@ -225,6 +302,13 @@ export function bindSettings() {
   onView("watched", loadWatches);
   onView("results", loadResults);
   $("#linksSave").addEventListener("click", saveLinks);
+  $("#settingsTabs")?.addEventListener("click", (e) => {
+    const tab = e.target.closest("button[data-stab]")?.dataset.stab;
+    if (tab) showSettingsTab(tab);
+  });
+  $("#glossarySave")?.addEventListener("click", saveGlossary);
+  $("#storageRefresh")?.addEventListener("click", loadStorage);
+  $("#storageGcBtn")?.addEventListener("click", runStorageGc);
   $("#accountList").addEventListener("click", onAccount);
   $("#accountList").addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
