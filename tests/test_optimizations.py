@@ -233,3 +233,50 @@ def test_ab_variant_tracking_platform_captions_and_playbook_route(tmp_path):
     assert pb.status_code == 200 and pb.json()["format"] == 1
     assert not storage.channel_playbook.exists()
 
+
+def test_hungarian_compound_merges_and_splits_in_asr_polish():
+    words = [
+        {"word": "A", "start": 0.0, "end": 0.2},
+        {"word": "színpad", "start": 0.2, "end": 0.5},
+        {"word": "on", "start": 0.5, "end": 0.7},
+        {"word": "volt", "start": 0.7, "end": 1.0},
+        {"word": "megvan", "start": 1.0, "end": 1.5},
+    ]
+
+    class CompoundLLM:
+        backend = "fake"
+
+        def chat_json(self, system, user, think=False, schema=None):
+            return {"clips": [{"id": 0, "text": "A színpadon volt meg van."}]}
+
+    fixed = transcribe.polish_clip_words(CompoundLLM(), [Clip(0.0, 2.0, 90)], words, "Koncert", "Hungarian")
+    assert fixed > 0
+    assert [w["word"] for w in words] == ["A", "színpadon", "volt", "meg", "van."]
+    assert words[1]["start"] == 0.2 and words[1]["end"] == 0.7
+
+
+def test_packaging_verifies_verbatim_quote_and_post_text_hides_unknown_hooktype():
+    from clippy.pipeline import post_text
+
+    clip = Clip(0.0, 20.0, 90, title="Bagossy: ettől megőrült a közönség",
+                alt_title="Bagossy: ettől megőrült a közönség", hook_type="confession",
+                description="A Bagossy Brothers a dalról.", quote="tényleg felrobbant a hely",
+                hashtags=["#fyp", "bagossy", "#koncert"])
+    packaging.verify_packaging(clip, "Ez volt az amikor tényleg felrobbant a hely este.", "Hungarian")
+    assert clip.alt_title == "" and clip.quote == "tényleg felrobbant a hely"
+    assert clip.hashtags == ["#bagossy", "#koncert"]
+    text = post_text(clip, "https://youtu.be/abc", {"duration_out": 20.0, "dead_air_removed": 1.0})
+    assert "„tényleg felrobbant a hely”" in text
+    assert "hooktype." not in text
+    clip_fake = Clip(0.0, 20.0, 90, title="T", quote="ezt soha nem mondta ki senki")
+    packaging.verify_packaging(clip_fake, "Teljesen más szöveg hangzott el.", "Hungarian")
+    assert clip_fake.quote == ""
+
+
+def test_captions_avoid_trailing_hungarian_orphan_article():
+    ws = [{"word": w, "start": i * 0.3, "end": i * 0.3 + 0.25}
+          for i, w in enumerate("Utána jön a következő nagy rész".split())]
+    groups = captions.group_words(ws, 3, 18)
+    assert [w["word"] for w in groups[0]] == ["Utána", "jön"]
+    assert groups[1][0]["word"] == "a"
+

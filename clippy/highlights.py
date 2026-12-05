@@ -142,6 +142,8 @@ class Clip:
     hook_formula: str = ""
     punchline_at: float | None = None
     platform_texts: dict[str, str] = field(default_factory=dict)
+    quote: str = ""
+    yt_tags: list[str] = field(default_factory=list)
 
     @property
     def duration(self) -> float:
@@ -1030,7 +1032,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
                     signals: Signals | None = None, lessons: str = "", speakers=None,
                     chapters: list[dict] = (), avoid: tuple[str, ...] = (), splits: int | None = None,
                     borders: bool | None = None, refine=None, smart_llm: LLM | None = None,
-                    video: Path | None = None) -> list[Clip]:
+                    video: Path | None = None, on_polish=None) -> list[Clip]:
     """`exclude`: clips that already exist (new picks must not overlap them).
     `instructions`: free-text wishes from the user ("the funniest parts", "only the parts about music"…).
     `cache`: earlier window answers for this video; when they no longer hold enough new moments, the windows are
@@ -1142,6 +1144,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             for c in chosen:
                 if not c.reason.startswith(PEAK_REASON) and _heard(c, old) != _heard(c, words):
                     _snap(c, words, min_len, max_len, bounds)
+    if on_polish is not None and chosen:
+        words = on_polish(smart, chosen, words)
     untitled = [c for c in chosen if not c.description]
     if llm.backend != "none" and untitled:
         try:

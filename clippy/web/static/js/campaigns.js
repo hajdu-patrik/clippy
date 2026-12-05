@@ -35,11 +35,11 @@ function cardHtml(c) {
   const posts = c.posts.length
     ? `<ul class="camp-posts">${c.posts.map((p) => postRow(c, p)).join("")}</ul>`
     : `<p class="hint">${esc(t("camp.noPosts"))}</p>`;
-  return `<li class="sched-item camp-item${c.active ? "" : " is-live"}">
+  return `<li class="sched-item camp-item${c.active ? "" : " is-paused"}">
     <div class="sched-body">
       <div class="sched-head"><strong class="sched-title">${esc(c.name)}</strong>
         ${c.client ? `<span class="hint">${esc(c.client)}</span>` : ""}
-        ${c.active ? "" : `<span class="hint">${esc(t("camp.paused"))}</span>`}</div>
+        ${c.active ? "" : `<span class="badge">${esc(t("camp.paused"))}</span>`}</div>
       <p class="hint">${esc(rate)} · ${esc(t(`watch.preset.${c.preset}`))}</p>
       ${c.brief ? `<p class="camp-brief">${esc(c.brief)}</p>` : ""}
       <p class="hint">${esc(t("camp.sourcesCount", { n: (c.sources || []).length, chats }))}</p>
@@ -47,8 +47,9 @@ function cardHtml(c) {
       <div class="sched-actions">
         ${button(t("camp.clip"), { variant: "primary", data: { camp: "clip", id: c.id } })}
         ${button(t("camp.refresh"), { variant: "", data: { camp: "refresh", id: c.id } })}
+        ${button(t(c.active ? "camp.pause" : "camp.resume"), { data: { camp: "toggle", id: c.id } })}
         ${button(t("camp.edit"), { data: { camp: "edit", id: c.id } })}
-        ${button(t("camp.delete"), { data: { camp: "delete", id: c.id } })}
+        ${button(t("camp.delete"), { variant: "ghost danger", data: { camp: "delete", id: c.id } })}
       </div>
       <h4 class="camp-sub">${esc(t("camp.posts"))}</h4>
       ${posts}
@@ -133,6 +134,14 @@ async function onAction(event) {
     } else if (act === "refresh") {
       await api.refreshCampaign(id);
       toast(t("camp.refreshed"));
+    } else if (act === "toggle") {
+      const c = data.campaigns.find((x) => x.id === id);
+      if (c) {
+        await api.saveCampaign(id, {
+          name: c.name, client: c.client || "", brief: c.brief || "", preset: c.preset || "gameplay",
+          cpm: Number(c.cpm || 0), cap: Number(c.cap || 0), sources: c.sources || [], active: !c.active,
+        });
+      }
     } else if (act === "delete") {
       await api.deleteCampaign(id);
     } else if (act === "removePost") {

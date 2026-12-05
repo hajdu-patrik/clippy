@@ -582,3 +582,80 @@ def test_model_choices_list_what_a_mode_can_use(tmp_path, monkeypatch):
     llm_setup._listed.clear()
     monkeypatch.setitem(llm_setup.LISTERS, "openrouter", down)
     assert llm_setup.choices(storage, "openrouter") == [llm_setup.DEFAULT_MODELS["openrouter"]]
+
+
+def test_fallback_llm_fails_over_on_cli_limit_and_respects_cooldown(clean, monkeypatch):
+    from contextlib import contextmanager
+
+    from clippy import concurrency
+
+    gpu_holds = []
+
+    class FakeGpu:
+        @contextmanager
+        def hold(self):
+            gpu_holds.append(1)
+            yield
+
+    monkeypatch.setattr(concurrency, "GPU", FakeGpu())
+    monkeypatch.setattr(llm, "GPU", FakeGpu())
+
+    class CloudLimit(llm.LLM):
+        backend = "codex"
+        local = False
+
+        def __init__(self):
+            super().__init__("gpt-5")
+            self.calls = 0
+
+        def _complete(self, system, user, think, schema):
+            self.calls += 1
+            raise ClippyError(key="error.llm_cli_limit", tool="codex", detail="usage limit")
+
+    class LocalOK(llm.LLM):
+        backend = "ollama"
+        local = True
+
+        def __init__(self):
+            super().__init__("qwen3")
+            self.calls = 0
+
+        def _complete(self, system, user, think, schema):
+            self.calls += 1
+            return '{"ok": true}'
+
+    now = [1000.0]
+    health = llm.ProviderHealth(clock=lambda: now[0])
+    primary, backup = CloudLimit(), LocalOK()
+    chain = llm.FallbackLLM([primary, backup], role="editorial", health=health, storage=clean)
+    assert GuardedLLM(chain).chat_json("s", "u") == {"ok": True}
+    assert primary.calls == 1 and backup.calls == 1 and gpu_holds == [1]
+    assert health.is_cooling("codex:gpt-5")
+    assert health.snapshot()["last_fallback"]["from"] == "codex:gpt-5"
+    assert GuardedLLM(chain).chat_json("s", "u") == {"ok": True}
+    assert primary.calls == 1 and backup.calls == 2 and gpu_holds == [1, 1]
+    health.reset()
+    assert not health.is_cooling("codex:gpt-5")
+
+
+def test_save_chains_and_save_preserve_each_other_and_wire_smart_llm(clean):
+    llm_setup.save_chains(clean, {
+        "bulk": [{"mode": "ollama", "model": ""}],
+        "editorial": [{"mode": "codex", "model": ""}, {"mode": "ollama", "model": ""}],
+        "chat": [{"mode": "ollama", "model": ""}],
+    })
+    assert llm.create_llm(storage=clean).backend == "ollama"
+    smart = llm.create_smart_llm(storage=clean)
+    assert isinstance(smart, llm.FallbackLLM)
+    assert [c.backend for c in smart.candidates] == ["codex", "ollama"]
+    llm_setup.save(clean, "ollama")
+    assert llm_setup.chain_status(clean)["chains"]["editorial"][0]["mode"] == "codex"
+
+
+def test_normalize_strict_schema_closes_objects_and_marks_optional_nullable():
+    raw = {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "integer"}}, "required": ["a"]}
+    strict = llm.normalize_strict_schema(raw)
+    assert llm.strict_schema(strict)
+    assert strict["additionalProperties"] is False
+    assert set(strict["required"]) == {"a", "b"}
+    assert strict["properties"]["b"]["type"] == ["integer", "null"]

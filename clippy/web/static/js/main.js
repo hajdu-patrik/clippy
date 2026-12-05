@@ -16,7 +16,7 @@ import { bindNotify } from "./notify.js";
 import { bindVoice } from "./voice.js";
 import { bindCopyDialog } from "./cards.js";
 import { bindScroll } from "./messages.js";
-import { loadChats, setWorker } from "./sidebar.js";
+import { bindSidebarChrome, loadChats, setWorker } from "./sidebar.js";
 import { state } from "./state.js";
 import { $, store } from "./util.js";
 
@@ -82,6 +82,7 @@ function bindChrome() {
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
   bindDrawer();
+  bindSidebarChrome();
   bindScroll();
   bindSettings();
   bindPublish();

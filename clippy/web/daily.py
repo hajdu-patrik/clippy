@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from .. import categories
 from ..download import require_public_url
 from ..tools import ClippyError, log
-from . import schedule
+from . import results, schedule
 from .clips import caption_of
 from .texts import english, tx
 from .watch import generate_payload
@@ -81,10 +81,13 @@ def post_times(times: list[str], count: int, now: float) -> list[float]:
     return out
 
 
-def choose(moments: list, seen: set[str], count: int, taken: set[str] = frozenset()) -> list:
-    """The most viewed new moments, one per streamer (and none of the streamers in `taken`)."""
+def choose(moments: list, seen: set[str], count: int, taken: set[str] = frozenset(),
+           weights: dict[str, float] | None = None) -> list:
+    """The strongest new moments (boosted by learned creator weights), one per streamer."""
+    ranked = (sorted(moments, key=lambda m: float(getattr(m, "views", 0) or 0) * weights.get(m.streamer.lower(), 1.0),
+                     reverse=True) if weights else moments)
     out, streamers = [], {s.lower() for s in taken}
-    for m in moments:
+    for m in ranked:
         if m.vid in seen or m.streamer.lower() in streamers:
             continue
         out.append(m)
@@ -145,7 +148,9 @@ class Daily:
             used = {p.get("slot") or eastern_clock(p["due"]) for p in today}
             free = [slot for slot in times if slot not in used]
             want = min(int(settings.get("n") or DEFAULT_N), len(times)) - len(today)
-            picked = (choose(self.finder(game, "en"), set(seen), min(want, len(free)), {p["streamer"] for p in today})
+            weights = results.entity_weights(self.db, self.runner.storage)
+            picked = (choose(self.finder(game, "en"), set(seen), min(want, len(free)), {p["streamer"] for p in today},
+                             weights=weights)
                       if want > 0 and free else [])
             dues = post_times(free, len(picked), now)
             made = []

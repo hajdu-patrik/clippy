@@ -158,9 +158,8 @@ def results_main(argv: list[str] | None = None) -> int:
             log(i18n.t("cli.results_import", **done))
         elif args.action == "sync":
             from .publish.accounts import AccountStore
-            from .publish.registry import PLATFORMS
 
-            store = AccountStore(storage, PLATFORMS)
+            store = AccountStore(storage)
             added = feedback.sync_youtube_channel(storage, store.http, store.tokens("youtube"))
             feedback.save_playbook(storage)
             log(f"[results] synced {added} YouTube Short snapshot(s) into channel results")

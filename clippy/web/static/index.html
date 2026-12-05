@@ -82,6 +82,13 @@
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 4v16" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2-2.5 3.4M12 17.2v.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-game" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5v4M6 12.5h4M15.5 11.5h.01M17.5 13.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-mega" viewBox="0 0 24 24"><path d="M4 13v-2l12-5v12L4 13zm0 0l2 6h3l-1-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2.2 6.2L20 11.5l-5.8 2.3L12 20l-2.2-6.2L4 11.5l5.8-2.3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6.5" cy="7.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6.5" cy="16.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 9l10 7.5M8.5 15l10-7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   </svg>
 
   <div class="app" id="app">
@@ -92,30 +99,36 @@
           <svg class="brand-mark" aria-hidden="true"><use href="#mark"/></svg>
           <span class="wordmark">Clippy</span>
         </a>
-        <button class="icon-btn only-mobile" id="closeSide" aria-label="Close sidebar" data-i18n-attr="aria-label:side.close">
-          <svg aria-hidden="true"><use href="#i-close"/></svg>
-        </button>
+        <div class="side-top-btns">
+          <button class="icon-btn only-desktop" id="toggleSide" aria-label="Collapse sidebar" title="Collapse sidebar" data-i18n-attr="aria-label:side.collapse;title:side.collapse">
+            <svg aria-hidden="true"><use href="#i-panel"/></svg>
+          </button>
+          <button class="icon-btn only-mobile" id="closeSide" aria-label="Close sidebar" data-i18n-attr="aria-label:side.close">
+            <svg aria-hidden="true"><use href="#i-close"/></svg>
+          </button>
+        </div>
       </div>
       <button class="new-chat" id="newChat">
         <svg aria-hidden="true"><use href="#i-plus"/></svg><span data-i18n="side.newClip">New clip</span><kbd>Ctrl Shift O</kbd>
       </button>
-      <nav class="side-nav" aria-label="Clippy" data-i18n-attr="aria-label:side.menu">
-        <div class="nav-group" data-i18n="side.groupClip">Clip</div>
-        <a class="nav-item" href="#/projects" data-view="projects"><svg aria-hidden="true"><use href="#i-film"/></svg><span data-i18n="side.projects">Projects</span></a>
-        <div class="nav-group" data-i18n="side.groupPost">Post</div>
-        <a class="nav-item" href="#/calendar" data-view="calendar"><svg aria-hidden="true"><use href="#i-calendar"/></svg><span data-i18n="side.calendar">Calendar</span></a>
-        <a class="nav-item" href="#/results" data-view="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span data-i18n="side.results">Results</span></a>
-        <div class="nav-group" data-i18n="side.groupAuto">Automate</div>
-        <a class="nav-item" href="#/daily" data-view="daily"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
-        <a class="nav-item" href="#/watched" data-view="watched"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="side.watched">Watched channels</span></a>
-        <a class="nav-item" href="#/campaigns" data-view="campaigns"><svg aria-hidden="true"><use href="#i-flag"/></svg><span data-i18n="side.campaigns">Campaigns</span></a>
-        <div class="nav-group" data-i18n="side.groupBrand">Brand</div>
-        <a class="nav-item" href="#/brand" data-view="brand"><svg aria-hidden="true"><use href="#i-palette"/></svg><span data-i18n="side.brand">Brand kit</span></a>
-      </nav>
+      <div class="side-search">
+        <svg aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="chatSearch" type="search" autocomplete="off" placeholder="Filter chats…" aria-label="Filter chats" data-i18n-attr="placeholder:side.search;aria-label:side.search">
+      </div>
       <div class="chat-list-label" data-i18n="side.recent">Recent chats</div>
       <div class="chat-list" id="chatList" aria-label="Chats" data-i18n-attr="aria-label:side.chats" role="list"></div>
+      <nav class="side-nav" aria-label="Clippy" data-i18n-attr="aria-label:side.menu">
+        <div class="nav-group" data-i18n="side.groupWork">Workspace</div>
+        <a class="nav-item" href="#/results" data-view="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span data-i18n="side.results">Results</span></a>
+        <a class="nav-item" href="#/calendar" data-view="calendar"><svg aria-hidden="true"><use href="#i-calendar"/></svg><span data-i18n="side.calendar">Calendar</span></a>
+        <a class="nav-item" href="#/daily" data-view="automate"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.groupAuto">Automate</span></a>
+        <a class="nav-item" href="#/projects" data-view="projects"><svg aria-hidden="true"><use href="#i-film"/></svg><span data-i18n="side.projects">Projects</span></a>
+      </nav>
       <div class="side-footer">
-        <a class="nav-item side-settings" href="#/settings" data-view="settings"><svg aria-hidden="true"><use href="#i-gear"/></svg><span data-i18n="side.settings">Settings</span></a>
+        <div class="side-config">
+          <a class="nav-item" href="#/brand" data-view="brand"><svg aria-hidden="true"><use href="#i-palette"/></svg><span data-i18n="side.brand">Brand kit</span></a>
+          <a class="nav-item" href="#/settings" data-view="settings"><svg aria-hidden="true"><use href="#i-gear"/></svg><span data-i18n="side.settings">Settings</span></a>
+        </div>
         <div class="worker" id="worker" role="status" aria-live="polite">
           <span class="dot" aria-hidden="true"></span>
           <span class="worker-text"><span id="workerText">Idle</span><span class="worker-bar" aria-hidden="true"><i id="workerBar"></i></span></span>
@@ -132,6 +145,9 @@
         <button class="icon-btn only-mobile" id="openSide" aria-label="Open sidebar" data-i18n-attr="aria-label:side.open" aria-controls="sidebar" aria-expanded="false">
           <svg aria-hidden="true"><use href="#i-menu"/></svg>
         </button>
+        <button class="icon-btn side-expand-btn" id="expandSide" aria-label="Expand sidebar" title="Expand sidebar" data-i18n-attr="aria-label:side.expand;title:side.expand" hidden>
+          <svg aria-hidden="true"><use href="#i-panel"/></svg>
+        </button>
         <div class="topbar-title">
           <div id="chatTitle">Clippy</div>
           <div id="chatSub" class="sub"></div>
@@ -147,12 +163,12 @@
           <h1 data-i18n="empty.title">What should we clip today?</h1>
           <p data-i18n="empty.text">Paste a video link and describe the clips you want.</p>
           <div class="chips" id="chips">
-            <button class="chip" type="button" data-prompt="podcast" data-i18n="chip.podcast">🎙️ Podcast</button>
-            <button class="chip" type="button" data-prompt="gameplay" data-i18n="chip.gameplay">🎮 Facecam stream</button>
-            <button class="chip" type="button" data-prompt="promo" data-i18n="chip.promo">📣 Video &amp; promo</button>
-            <button class="chip" type="button" data-prompt="quick" data-i18n="chip.quick">⚡ Quick shorts</button>
-            <button class="chip" type="button" data-prompt="montage" data-i18n="chip.montage">🤣 Funny montage</button>
-            <button class="chip" type="button" data-prompt="edit" data-i18n="chip.edit">✂️ Edit my video</button>
+            <button class="chip" type="button" data-prompt="podcast"><svg aria-hidden="true"><use href="#i-mic"/></svg><span data-i18n="chip.podcast">Podcast</span></button>
+            <button class="chip" type="button" data-prompt="gameplay"><svg aria-hidden="true"><use href="#i-game"/></svg><span data-i18n="chip.gameplay">Facecam stream</span></button>
+            <button class="chip" type="button" data-prompt="promo"><svg aria-hidden="true"><use href="#i-mega"/></svg><span data-i18n="chip.promo">Video &amp; promo</span></button>
+            <button class="chip" type="button" data-prompt="quick"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="chip.quick">Quick shorts</span></button>
+            <button class="chip" type="button" data-prompt="montage"><svg aria-hidden="true"><use href="#i-spark"/></svg><span data-i18n="chip.montage">Funny montage</span></button>
+            <button class="chip" type="button" data-prompt="edit"><svg aria-hidden="true"><use href="#i-scissors"/></svg><span data-i18n="chip.edit">Edit my video</span></button>
           </div>
         </div>
         <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
@@ -161,7 +177,7 @@
       <div class="page" id="view-projects" hidden>
         <header class="page-head"><div><h1 id="projectsTitle" data-i18n="page.projects">Projects</h1><p class="page-lead" data-i18n="page.projectsLead">Every chat with its clips, newest first.</p></div></header>
         <div class="page-body">
-<input class="field" id="projectSearch" type="search" autocomplete="off" enterkeyhint="search" placeholder="xQc GTA" aria-label="Search projects" data-i18n-attr="aria-label:projects.search"><ul class="project-grid" id="projectList"></ul>
+<input class="field" id="projectSearch" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search by video, guest, or game…" aria-label="Search projects" data-i18n-attr="aria-label:projects.search"><ul class="project-grid" id="projectList"></ul>
         </div>
       </div>
       <div class="page" id="view-calendar" hidden>
@@ -227,28 +243,83 @@
         </div>
       </div>
       <div class="page" id="view-results" hidden>
-        <header class="page-head"><div><h1 id="resultsPageTitle" data-i18n="results.title">Results</h1><p class="page-lead" data-i18n="results.lead">How your posted clips do, and what Clippy learns from them.</p></div></header>
+        <header class="page-head">
+          <div>
+            <h1 id="resultsPageTitle" data-i18n="results.title">Results</h1>
+            <p class="page-lead" data-i18n="results.lead">How your posted clips perform, who resonates most, and what Clippy learns for the next video.</p>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn sm ghost" id="resultsRefresh" data-i18n="results.refresh">Read the numbers now</button>
+            <button type="button" class="btn sm primary" id="resultsSync" data-i18n="results.sync">Sync YouTube Shorts</button>
+          </div>
+        </header>
         <div class="page-body">
-<section class="results" aria-labelledby="resultsPageTitle">
-        <p class="hint" id="resultsSummary" data-i18n="results.hint">Clippy reads back how your posted clips do and picks more of what works.</p>
-        <p class="hint warn" id="resultsAnalytics" hidden data-i18n="results.reconnect">Connect YouTube again so Clippy can also read how much of each clip people watch.</p>
-        <ul class="findings" id="resultsList"></ul>
-        <h2 class="results-sub" id="resultsHoldsTitle" hidden data-i18n="results.holdsTitle">Openings that keep viewers past 3 seconds</h2>
-        <p class="hint" id="resultsHoldsSummary" hidden></p>
-        <ul class="findings" id="resultsHolds" aria-labelledby="resultsHoldsTitle"></ul>
-        <h2 class="results-sub" id="resultsPlaybookTitle" hidden data-i18n="results.playbookTitle">Channel playbook</h2>
-        <p class="hint" id="resultsPlaybookSummary" hidden></p>
-        <ul class="findings" id="resultsPlaybook" aria-labelledby="resultsPlaybookTitle"></ul>
-        <div class="row-actions">
-          <button type="button" class="btn sm ghost" id="resultsRefresh" data-i18n="results.refresh">Read the numbers now</button>
-          <button type="button" class="btn sm ghost" id="resultsSync" data-i18n="results.sync">Sync YouTube Shorts</button>
-        </div>
-      </section>
+          <section class="results" aria-labelledby="resultsPageTitle">
+            <div class="kpi-grid" id="resultsKpis"></div>
+            <p class="hint" id="resultsSummary" data-i18n="results.hint">Clippy reads back how your posted clips do and picks more of what works.</p>
+            <p class="hint" id="resultsLastSynced" hidden></p>
+            <p class="hint warn" id="resultsAnalytics" hidden data-i18n="results.reconnect">Connect YouTube again so Clippy can also read how much of each clip people watch.</p>
+
+            <div class="results-block" id="resultsRecsBox" hidden>
+              <h2 class="results-sub" data-i18n="results.recsTitle">What to make next</h2>
+              <p class="hint" data-i18n="results.recsHint">Actionable guidance learned from your views, likes, comments, saves, and 3-second retention.</p>
+              <ul class="rec-grid" id="resultsRecs"></ul>
+            </div>
+
+            <div class="results-block" id="resultsEntitiesBox" hidden>
+              <h2 class="results-sub" data-i18n="results.entitiesTitle">Top subjects &amp; creators</h2>
+              <p class="hint" data-i18n="results.entitiesHint">Who performs best on your channels; Clippy boosts them in Daily picks and clip ranking.</p>
+              <ul class="findings" id="resultsEntities"></ul>
+            </div>
+
+            <div class="results-block" id="resultsHoursBox" hidden>
+              <h2 class="results-sub" data-i18n="results.hoursTitle">Best posting hours</h2>
+              <div class="pill-row" id="resultsHours"></div>
+            </div>
+
+            <ul class="findings" id="resultsList"></ul>
+            <h2 class="results-sub" id="resultsHoldsTitle" hidden data-i18n="results.holdsTitle">Openings that keep viewers past 3 seconds</h2>
+            <p class="hint" id="resultsHoldsSummary" hidden></p>
+            <ul class="findings" id="resultsHolds" aria-labelledby="resultsHoldsTitle"></ul>
+            <h2 class="results-sub" id="resultsPlaybookTitle" hidden data-i18n="results.playbookTitle">Channel playbook</h2>
+            <p class="hint" id="resultsPlaybookSummary" hidden></p>
+            <ul class="findings" id="resultsPlaybook" aria-labelledby="resultsPlaybookTitle"></ul>
+
+            <details class="watch-add" id="resultsImportBox">
+              <summary data-i18n="results.importTitle">Import Creator Studio CSV (TikTok, YouTube, Meta, X)</summary>
+              <p class="hint" data-i18n="results.importHint">TikTok and X APIs hide watch time and completion rate. Export Content.csv from TikTok Studio or YouTube Studio and drop it here so Clippy learns from full retention too.</p>
+              <div class="post-options">
+                <div>
+                  <label for="resultsImportPlatform" data-i18n="results.importPlatform">Platform</label>
+                  <select id="resultsImportPlatform">
+                    <option value="tiktok">TikTok Studio</option>
+                    <option value="youtube">YouTube Studio</option>
+                    <option value="instagram">Instagram / Meta Business</option>
+                    <option value="facebook">Facebook Reels</option>
+                    <option value="x">X Analytics</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="resultsImportFile" data-i18n="results.importFile">CSV file</label>
+                  <input class="field" id="resultsImportFile" type="file" accept=".csv,text/csv">
+                </div>
+              </div>
+              <textarea class="field" id="resultsImportText" rows="4" placeholder="Or paste CSV rows here (Title, Artist, Total Views, Likes, Comments, Average Watch Time, Watched Full Video)…"></textarea>
+              <div class="dialog-btns">
+                <button type="button" class="btn primary" id="resultsImportBtn" data-i18n="results.importBtn">Import &amp; Learn</button>
+              </div>
+            </details>
+          </section>
         </div>
       </div>
       <div class="page" id="view-daily" hidden>
         <header class="page-head"><div><h1 id="picksTitle" data-i18n="picks.title">Daily picks</h1><p class="page-lead" data-i18n="picks.hint">Every day the most watched streamer moments of a game become clips, each with a time to post it.</p></div></header>
         <div class="page-body">
+          <nav class="sub-tabs" aria-label="Automations">
+            <a class="seg-tab" href="#/daily" aria-current="page"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
+            <a class="seg-tab" href="#/watched"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="side.watched">Watched channels</span></a>
+            <a class="seg-tab" href="#/campaigns"><svg aria-hidden="true"><use href="#i-flag"/></svg><span data-i18n="side.campaigns">Campaigns</span></a>
+          </nav>
 <section class="watches" aria-labelledby="picksTitle">
         
         <ul class="account-list" id="picksList"></ul>
@@ -287,6 +358,11 @@
       <div class="page" id="view-watched" hidden>
         <header class="page-head"><div><h1 id="watchesTitle" data-i18n="watch.title">Watched channels</h1><p class="page-lead" data-i18n="watch.hint">New videos of these channels become clips by themselves.</p></div></header>
         <div class="page-body">
+          <nav class="sub-tabs" aria-label="Automations">
+            <a class="seg-tab" href="#/daily"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
+            <a class="seg-tab" href="#/watched" aria-current="page"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="side.watched">Watched channels</span></a>
+            <a class="seg-tab" href="#/campaigns"><svg aria-hidden="true"><use href="#i-flag"/></svg><span data-i18n="side.campaigns">Campaigns</span></a>
+          </nav>
 <section class="watches" aria-labelledby="watchesTitle">
         
         <ul class="account-list" id="watchList"></ul>
@@ -341,6 +417,11 @@
       <div class="page" id="view-campaigns" hidden>
         <header class="page-head"><div><h1 id="campaignsTitle" data-i18n="camp.title">Campaigns</h1><p class="page-lead" data-i18n="camp.hint">Clipping campaigns for a streamer, a podcast or a brand: the brief, the moments to clip, the clippers' posts and what each one earns.</p></div><button type="button" class="btn primary" id="campNew" data-i18n="camp.new">New campaign</button></header>
         <div class="page-body">
+          <nav class="sub-tabs" aria-label="Automations">
+            <a class="seg-tab" href="#/daily"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
+            <a class="seg-tab" href="#/watched"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="side.watched">Watched channels</span></a>
+            <a class="seg-tab" href="#/campaigns" aria-current="page"><svg aria-hidden="true"><use href="#i-flag"/></svg><span data-i18n="side.campaigns">Campaigns</span></a>
+          </nav>
 <section id="campList" aria-labelledby="campaignsTitle">
       <div class="notice" role="note">
         <svg aria-hidden="true"><use href="#i-flag"/></svg>
@@ -354,7 +435,7 @@
     <form id="campForm" hidden aria-labelledby="campFormTitle">
       <h3 id="campFormTitle" data-i18n="camp.formTitle">Campaign</h3>
       <div class="field-box"><label for="campName" data-i18n="camp.name">Name</label>
-        <input class="field" id="campName" maxlength="80" required autocomplete="off" placeholder="xQc GTA VI, December" aria-describedby="campNameHint">
+        <input class="field" id="campName" maxlength="80" required autocomplete="off" placeholder="Podcast launch, December" aria-describedby="campNameHint">
         <p class="hint" id="campNameHint" data-i18n="camp.nameHint">Your own name for it; the chats it makes start with it.</p></div>
       <div class="field-box"><label for="campClient" data-i18n="camp.client">Client (streamer, podcast or brand)</label>
         <input class="field" id="campClient" maxlength="80" autocomplete="off" placeholder="xQc"></div>
@@ -382,91 +463,215 @@
         </div>
       </div>
       <div class="page" id="view-brand" hidden>
-        <header class="page-head"><div><h1 id="kitTitle" data-i18n="kit.title">Brand kit</h1><p class="page-lead" data-i18n="kit.hint">Every new clip gets this look by itself: the caption style, and your logo, intro and outro when you add them. Nothing here is required.</p></div></header>
+        <header class="page-head"><div><h1 id="kitTitle" data-i18n="kit.title">Brand kit</h1><p class="page-lead" data-i18n="kit.hint">Every new clip gets this look automatically: captions, highlight colour, logo placement, intro, outro, and footer links.</p></div></header>
         <div class="page-body">
-<section class="kit" aria-labelledby="kitTitle">
-        
-        <div class="post-options">
-          <div><label for="kitFont" data-i18n="kit.font">Caption font</label><select id="kitFont"></select></div>
-          <div><label for="kitHighlight" data-i18n="kit.highlight">Highlight colour</label><select id="kitHighlight"></select></div>
-          <div>
-            <label for="kitUpper" data-i18n="kit.upper">Capital letters</label>
-            <select id="kitUpper">
-              <option value="" data-i18n="kit.default">Default</option>
-              <option value="true" data-i18n="kit.upperOn">Captions in capitals</option>
-              <option value="false" data-i18n="kit.upperOff">Captions as spoken</option>
-            </select>
-          </div>
-          <div><label for="kitPosition" data-i18n="kit.position">Logo position</label><select id="kitPosition"></select></div>
-        </div>
-        <ul class="account-list kit-files">
-          <li class="account"><div><b id="kit-logo-title" data-i18n="kit.logo">Logo</b><span class="account-state" id="kit-logo-name"></span></div>
-            <div class="watch-btns">
-              <input type="file" class="sr-only file-input" id="kit-logo-file" accept="image/*" aria-labelledby="kit-logo-title kit-logo-choose" aria-describedby="kit-logo-name">
-              <label class="btn sm file-btn" for="kit-logo-file" id="kit-logo-choose" data-i18n="kit.choose">Choose file</label>
-              <button type="button" class="btn sm ghost" id="kit-logo-remove" data-i18n="kit.remove" hidden>Remove</button>
-            </div></li>
-          <li class="account"><div><b id="kit-intro-title" data-i18n="kit.intro">Intro</b><span class="account-state" id="kit-intro-name"></span>
-            <span class="hint kit-note" data-i18n="kit.introHint">Keep it under 1.5 s: a slow start loses viewers.</span></div>
-            <div class="watch-btns">
-              <input type="file" class="sr-only file-input" id="kit-intro-file" accept="video/*,image/*" aria-labelledby="kit-intro-title kit-intro-choose" aria-describedby="kit-intro-name">
-              <label class="btn sm file-btn" for="kit-intro-file" id="kit-intro-choose" data-i18n="kit.choose">Choose file</label>
-              <button type="button" class="btn sm ghost" id="kit-intro-remove" data-i18n="kit.remove" hidden>Remove</button>
-            </div></li>
-          <li class="account"><div><b id="kit-outro-title" data-i18n="kit.outro">Outro</b><span class="account-state" id="kit-outro-name"></span></div>
-            <div class="watch-btns">
-              <input type="file" class="sr-only file-input" id="kit-outro-file" accept="video/*,image/*" aria-labelledby="kit-outro-title kit-outro-choose" aria-describedby="kit-outro-name">
-              <label class="btn sm file-btn" for="kit-outro-file" id="kit-outro-choose" data-i18n="kit.choose">Choose file</label>
-              <button type="button" class="btn sm ghost" id="kit-outro-remove" data-i18n="kit.remove" hidden>Remove</button>
-            </div></li>
-        </ul>
-        <button type="button" class="btn primary" id="kitSave" data-i18n="kit.save">Save style</button>
-      </section>
-<section class="links" aria-labelledby="linksTitle"><h3 id="linksTitle" data-i18n="settings.links">Your profile links</h3>
-<p class="hint" id="profileLinksHint" data-i18n="settings.hint">One per line. They go under every clip's post text.</p>
-      <textarea class="field" id="profileLinks" rows="4" maxlength="2000" autocomplete="off" spellcheck="false" aria-labelledby="linksTitle" aria-describedby="profileLinksHint"
-        placeholder="TikTok: https://www.tiktok.com/@…&#10;Instagram: https://www.instagram.com/…/"></textarea>
-<button type="button" class="btn" id="linksSave" data-i18n="settings.linksSave">Save links</button></section>
+          <section class="kit" aria-labelledby="kitTitle">
+            <div class="kit-studio">
+              <div class="kit-controls">
+                <div class="post-options">
+                  <div>
+                    <label class="lbl-tip" for="kitFont"><span data-i18n="kit.font">Caption font</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitFont">Font used for animated word-by-word captions. Arial Black is crisp on phone screens; Impact is taller and tighter.</span></span></label>
+                    <select id="kitFont"></select>
+                  </div>
+                  <div>
+                    <label class="lbl-tip" for="kitUpper"><span data-i18n="kit.upper">Capital letters</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitUpper">ALL CAPS gives high-energy short-form punch; Sentence case reads calmer for interviews and podcasts.</span></span></label>
+                    <select id="kitUpper">
+                      <option value="" data-i18n="kit.default">Default</option>
+                      <option value="true" data-i18n="kit.upperOn">Captions in capitals</option>
+                      <option value="false" data-i18n="kit.upperOff">Captions as spoken</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field-box">
+                  <label class="lbl-tip" for="kitHighlight"><span data-i18n="kit.highlight">Highlight colour</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitHighlight">Accent colour for the active spoken word. Yellow and Cyan stay legible against dark and bright scenes alike.</span></span></label>
+                  <div class="swatch-row" id="kitSwatches" role="radiogroup" aria-label="Highlight colour"></div>
+                  <select id="kitHighlight" hidden></select>
+                </div>
+
+                <div class="post-options">
+                  <div>
+                    <label class="lbl-tip" for="kitPosition"><span data-i18n="kit.position">Logo position</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitPosition">Corner where your watermark sits. Top left or top right avoids TikTok and Reels bottom buttons.</span></span></label>
+                    <div class="corner-grid" id="kitCorners" role="radiogroup" aria-label="Logo position"></div>
+                    <select id="kitPosition" hidden></select>
+                  </div>
+                  <div>
+                    <label class="lbl-tip" for="kitWidth"><span data-i18n="kit.width">Logo size</span> <span class="kit-width-val" id="kitWidthVal">22%</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitWidth">Width of your logo as a share of the 9:16 frame (8%–40%). Example: 18%–22% is subtle and readable.</span></span></label>
+                    <input class="range-field" id="kitWidth" type="range" min="8" max="40" step="1" value="22">
+                  </div>
+                </div>
+
+                <ul class="account-list kit-files">
+                  <li class="account"><div><b id="kit-logo-title" data-i18n="kit.logo">Logo</b><span class="account-state" id="kit-logo-name"></span></div>
+                    <div class="watch-btns">
+                      <input type="file" class="sr-only file-input" id="kit-logo-file" accept="image/*" aria-labelledby="kit-logo-title kit-logo-choose" aria-describedby="kit-logo-name">
+                      <label class="btn sm file-btn" for="kit-logo-file" id="kit-logo-choose" data-i18n="kit.choose">Choose file</label>
+                      <button type="button" class="btn sm ghost danger" id="kit-logo-remove" data-i18n="kit.remove" hidden>Remove</button>
+                    </div></li>
+                  <li class="account"><div><b id="kit-intro-title" data-i18n="kit.intro">Intro</b><span class="account-state" id="kit-intro-name"></span>
+                    <span class="hint kit-note" data-i18n="kit.introHint">Keep it under 1.5 s: a slow start loses viewers.</span></div>
+                    <div class="watch-btns">
+                      <input type="file" class="sr-only file-input" id="kit-intro-file" accept="video/*,image/*" aria-labelledby="kit-intro-title kit-intro-choose" aria-describedby="kit-intro-name">
+                      <label class="btn sm file-btn" for="kit-intro-file" id="kit-intro-choose" data-i18n="kit.choose">Choose file</label>
+                      <button type="button" class="btn sm ghost danger" id="kit-intro-remove" data-i18n="kit.remove" hidden>Remove</button>
+                    </div></li>
+                  <li class="account"><div><b id="kit-outro-title" data-i18n="kit.outro">Outro</b><span class="account-state" id="kit-outro-name"></span></div>
+                    <div class="watch-btns">
+                      <input type="file" class="sr-only file-input" id="kit-outro-file" accept="video/*,image/*" aria-labelledby="kit-outro-title kit-outro-choose" aria-describedby="kit-outro-name">
+                      <label class="btn sm file-btn" for="kit-outro-file" id="kit-outro-choose" data-i18n="kit.choose">Choose file</label>
+                      <button type="button" class="btn sm ghost danger" id="kit-outro-remove" data-i18n="kit.remove" hidden>Remove</button>
+                    </div></li>
+                </ul>
+                <div class="row-actions">
+                  <button type="button" class="btn primary" id="kitSave" data-i18n="kit.save">Save style</button>
+                </div>
+              </div>
+
+              <div class="kit-stage" aria-label="Live 9:16 preview">
+                <div class="phone-frame" id="kitPreview" data-pos="top-right" data-color="yellow">
+                  <div class="phone-notch" aria-hidden="true"></div>
+                  <div class="phone-logo" id="kitPreviewLogo">LOGO</div>
+                  <div class="phone-hook">Opening hook in first 3 s</div>
+                  <div class="phone-captions" id="kitPreviewCap"><span>THIS</span> <mark>MOMENT</mark> <span>WENT VIRAL</span></div>
+                  <div class="phone-safe-right" aria-hidden="true"></div>
+                  <div class="phone-safe-bottom" aria-hidden="true">Platform UI safe zone</div>
+                </div>
+                <p class="hint kit-stage-note" data-i18n="kit.previewNote">Live 9:16 preview with TikTok / Shorts / Reels safe zones.</p>
+              </div>
+            </div>
+          </section>
+          <section class="links" aria-labelledby="linksTitle">
+            <h3 id="linksTitle" data-i18n="settings.links">Your profile links</h3>
+            <p class="hint" id="profileLinksHint" data-i18n="settings.hint">One per line (max 6). They go under every clip's post text.</p>
+            <textarea class="field" id="profileLinks" rows="4" maxlength="2000" autocomplete="off" spellcheck="false" aria-labelledby="linksTitle" aria-describedby="profileLinksHint"
+              placeholder="TikTok: https://www.tiktok.com/@…&#10;Instagram: https://www.instagram.com/…/"></textarea>
+            <button type="button" class="btn" id="linksSave" data-i18n="settings.linksSave">Save links</button>
+          </section>
         </div>
       </div>
+
       <div class="page" id="view-settings" hidden>
-        <header class="page-head"><div><h1 id="settingsTitle" data-i18n="settings.title">Settings</h1><p class="page-lead" data-i18n="settings.lead">The AI that picks the moments, the accounts clips are posted to, and notifications.</p></div></header>
+        <header class="page-head">
+          <div>
+            <h1 id="settingsTitle" data-i18n="settings.title">Settings</h1>
+            <p class="page-lead" data-i18n="settings.lead">Configure AI models &amp; fallback order, channel glossary, connected accounts, and disk cleanup.</p>
+          </div>
+        </header>
         <div class="page-body">
-<section class="llm" aria-labelledby="llmTitle">
-        <h3 id="llmTitle" data-i18n="llm.title">AI</h3>
-        <p class="hint" data-i18n="llm.hint">Which AI picks the moments and writes the titles and texts. Change it any time.</p>
-        <p class="hint warn" id="llmFirst" hidden data-i18n="llm.first">Choose how Clippy thinks. Ollama runs on this computer and is the default.</p>
-        <p class="hint warn" id="llmHere" hidden data-i18n="llm.hereOnly">The AI can be changed on the computer that runs Clippy.</p>
-        <ul class="account-grid" id="llmModes" role="radiogroup" aria-labelledby="llmTitle"></ul>
-        <div class="post-options">
-          <div id="llmModelBox"><label for="llmModelPick" data-i18n="llm.model">Model</label>
-            <select id="llmModelPick"></select>
-            <input class="field" id="llmModel" autocomplete="off" spellcheck="false" maxlength="100" hidden
-              aria-label="Model name" data-i18n-attr="aria-label:llm.modelName"></div>
-          <div id="llmKeyBox" hidden><label for="llmKey" data-i18n="llm.key">OpenRouter API key</label>
-            <input class="field" id="llmKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300"
-              aria-describedby="llmKeyHint"></div>
-        </div>
-        <p class="hint" id="llmKeyHint" data-i18n="llm.keyHint">The key stays on this computer and is never shown again.</p>
-        <p class="hint" id="llmModelHint" hidden data-i18n="llm.modelHint">Any model id from openrouter.ai/models; ids ending in :free cost nothing.</p>
-        <p class="hint" id="llmStatus" role="status"></p>
-        <p class="hint" data-i18n="llm.note">A change applies from the next request, no restart needed.</p>
-        <div class="watch-btns">
-          <button type="button" class="btn sm ghost" id="llmTest" data-i18n="llm.test">Test</button>
-          <button type="button" class="btn sm primary" id="llmSave" data-i18n="llm.save">Save AI</button>
-        </div>
-      </section>
-<section class="accounts" aria-labelledby="accountsTitle">
-        <h3 id="accountsTitle" data-i18n="accounts.title">Accounts</h3>
-        <p class="hint" data-i18n="accounts.hint">Sign in to your own accounts. Each platform needs a free developer app of yours once: Set up on its card walks you through it, then you sign in. Clips can be posted to YouTube, Instagram, Facebook, TikTok and X.</p>
-        <p class="hint warn" id="accountsHere" hidden data-i18n="accounts.hereOnly">Connect accounts on the computer that runs Clippy; posting works from here too.</p>
-        <ul class="account-grid account-list" id="accountList"></ul>
-      </section>
-<section class="notify" aria-labelledby="notifyTitle">
-        <h3 id="notifyTitle" data-i18n="notify.title">Notifications</h3>
-        <label class="check inline"><input type="checkbox" id="notifyToggle"><span data-i18n="notify.toggle">Tell me when a job is done (also when this window is in the background)</span></label>
-        <p class="hint" id="notifyHint" hidden data-i18n="notify.unavailable">This browser cannot show notifications here; on the computer that runs Clippy it works.</p>
-      </section>
+          <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections">
+            <button type="button" class="seg-tab" role="tab" aria-selected="true" data-stab="ai" data-i18n="settings.tabAi">AI &amp; Fallback</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="asr" data-i18n="settings.tabAsr">Transcript &amp; Glossary</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="accounts" data-i18n="settings.tabAccounts">Accounts</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="storage" data-i18n="settings.tabStorage">Storage &amp; Cleanup</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="notify" data-i18n="settings.tabNotify">Notifications</button>
+          </div>
+
+          <section class="llm settings-panel" data-spanel="ai" aria-labelledby="llmTitle">
+            <div class="section-head">
+              <div>
+                <h3 id="llmTitle" data-i18n="llm.title">AI &amp; Fallback Chain</h3>
+                <p class="hint" data-i18n="llm.hint">Pick a ready-made setup or order your own fallback chain. If your primary model hits a quota limit, Clippy switches automatically to the next one.</p>
+              </div>
+            </div>
+            <p class="hint warn" id="llmFirst" hidden data-i18n="llm.first">Choose how Clippy thinks. Ollama runs on this computer and is the default.</p>
+            <p class="hint warn" id="llmHere" hidden data-i18n="llm.hereOnly">The AI can be changed on the computer that runs Clippy.</p>
+            <div class="provider-pills" id="llmProviderPills" aria-live="polite"></div>
+
+            <div class="recipe-row" id="llmRecipes">
+              <button type="button" class="recipe-card" data-recipe="local_only">
+                <b data-i18n="llm.recipeLocal">Local only (Free)</b>
+                <span data-i18n="llm.recipeLocalDesc">Ollama handles everything privately on your GPU with zero rate limits.</span>
+              </button>
+              <button type="button" class="recipe-card" data-recipe="chatgpt_hybrid">
+                <b data-i18n="llm.recipeHybrid">ChatGPT Go + Local Hybrid</b>
+                <span data-i18n="llm.recipeHybridDesc">Local Ollama scans the whole video; ChatGPT (Codex) polishes hooks &amp; captions, falling back to OpenRouter / Ollama.</span>
+              </button>
+              <button type="button" class="recipe-card" data-recipe="cloud_fallback">
+                <b data-i18n="llm.recipeCloud">Cloud + Local Safety Net</b>
+                <span data-i18n="llm.recipeCloudDesc">OpenRouter &amp; ChatGPT lead with automatic failover to local Ollama if quota runs out.</span>
+              </button>
+            </div>
+
+            <div class="chain-panel" id="llmChainPanel">
+              <div class="chain-head">
+                <label class="lbl-tip"><span data-i18n="llm.chainsTitle">Priority &amp; Fallback Order</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.llmChains">Order providers from 1st choice to backup. Example: 1. ChatGPT (Codex) -> 2. OpenRouter -> 3. Ollama. When a limit or error hits, Clippy switches without failing the job.</span></span></label>
+                <div class="row-actions">
+                  <span class="badge" id="orQuotaBadge" hidden></span>
+                  <button type="button" class="btn sm ghost" id="llmHealthReset" hidden data-i18n="llm.resetCooldowns">Reset cooldowns</button>
+                </div>
+              </div>
+              <p class="hint" id="llmHealthNote" hidden></p>
+              <div class="chain-roles" id="llmChainRoles"></div>
+              <div class="row-actions">
+                <button type="button" class="btn sm ghost" id="llmChainTest" data-i18n="llm.testChain">Test editorial chain</button>
+                <button type="button" class="btn primary" id="llmChainSave" data-i18n="llm.saveChains">Save fallback chains</button>
+              </div>
+              <p class="hint status-slot" id="llmChainStatus" role="status"></p>
+            </div>
+
+            <details class="watch-add" id="llmSingleDetails">
+              <summary data-i18n="llm.providerSetup">Provider models &amp; API keys (Ollama, OpenRouter, Claude, ChatGPT)</summary>
+              <ul class="account-grid" id="llmModes" role="radiogroup" aria-labelledby="llmTitle"></ul>
+              <div class="post-options">
+                <div id="llmModelBox"><label for="llmModelPick" data-i18n="llm.model">Model</label>
+                  <select id="llmModelPick"></select>
+                  <input class="field" id="llmModel" autocomplete="off" spellcheck="false" maxlength="100" hidden
+                    aria-label="Model name" data-i18n-attr="aria-label:llm.modelName"></div>
+                <div id="llmKeyBox" hidden><label for="llmKey" data-i18n="llm.key">OpenRouter API key</label>
+                  <input class="field" id="llmKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300"
+                    aria-describedby="llmKeyHint"></div>
+              </div>
+              <p class="hint" id="llmKeyHint" data-i18n="llm.keyHint">The key stays on this computer and is never shown again.</p>
+              <p class="hint" id="llmModelHint" hidden data-i18n="llm.modelHint">Any model id from openrouter.ai/models; ids ending in :free cost nothing.</p>
+              <p class="hint status-slot" id="llmStatus" role="status"></p>
+              <p class="hint" data-i18n="llm.note">A change applies from the next request, no restart needed.</p>
+              <div class="watch-btns">
+                <button type="button" class="btn sm ghost" id="llmTest" data-i18n="llm.test">Test</button>
+                <button type="button" class="btn primary" id="llmSave" data-i18n="llm.save">Save AI</button>
+              </div>
+            </details>
+          </section>
+
+          <section class="settings-panel" data-spanel="asr" hidden aria-labelledby="asrTitle">
+            <h3 id="asrTitle" data-i18n="asr.title">Transcription &amp; Channel Glossary</h3>
+            <p class="hint" data-i18n="asr.hint">Names, artists, streamers, venues, and gaming slang listed here are fed into Whisper and the Hungarian subtitle proofreader so proper nouns and compounds are spelled right.</p>
+            <div class="field-box">
+              <label class="lbl-tip" for="glossaryInput"><span data-i18n="asr.glossaryLabel">Custom vocabulary (one per line or comma-separated)</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.glossary">Example: Bagossy Brothers, Telex After, MVM Dome, Budapest Park, clutch, timeout. Up to 200 terms.</span></span></label>
+              <textarea class="field" id="glossaryInput" rows="6" placeholder="Bagossy Brothers&#10;Telex After&#10;Budapest Park&#10;MVM Dome&#10;clutch"></textarea>
+            </div>
+            <div class="row-actions">
+              <button type="button" class="btn primary" id="glossarySave" data-i18n="asr.glossarySave">Save glossary</button>
+            </div>
+            <div class="info-card">
+              <b data-i18n="asr.pipelineTitle">How Clippy keeps transcripts accurate</b>
+              <p class="hint" data-i18n="asr.pipelineDesc">Demucs separates voice from music/game sound → faster-whisper large-v3-turbo drafts the full video → chosen clips are re-transcribed with large-v3 → forced word alignment snaps timestamps → your Editorial AI chain fixes names and Hungarian compound words before titles and captions are built.</p>
+            </div>
+          </section>
+
+          <section class="accounts settings-panel" data-spanel="accounts" hidden aria-labelledby="accountsTitle">
+            <h3 id="accountsTitle" data-i18n="accounts.title">Accounts</h3>
+            <p class="hint" data-i18n="accounts.hint">Sign in to your own accounts. Each platform needs a free developer app of yours once: Set up on its card walks you through it, then you sign in. Clips can be posted to YouTube, Instagram, Facebook, TikTok and X.</p>
+            <p class="hint warn" id="accountsHere" hidden data-i18n="accounts.hereOnly">Connect accounts on the computer that runs Clippy; posting works from here too.</p>
+            <ul class="account-grid" id="accountList"></ul>
+          </section>
+
+          <section class="settings-panel" data-spanel="storage" hidden aria-labelledby="storageTitle">
+            <h3 id="storageTitle" data-i18n="storage.title">Storage &amp; Cleanup</h3>
+            <p class="hint" data-i18n="storage.hint">Deleting a chat removes all of its clips, covers, transcripts, temp files, and exclusive source caches. Use cleanup below to reclaim any orphaned cache left by old runs or crashes.</p>
+            <div class="kpi-grid" id="storageKpis"></div>
+            <label class="check inline"><input type="checkbox" id="storageProtectGolden" checked><span data-i18n="storage.protectGolden">Keep golden-set transcripts &amp; signals for clippy eval (still removes large audio stems)</span></label>
+            <div class="row-actions">
+              <button type="button" class="btn sm ghost" id="storageRefresh" data-i18n="storage.refresh">Refresh usage</button>
+              <button type="button" class="btn primary" id="storageGcBtn" data-i18n="storage.gc">Clean orphaned cache</button>
+            </div>
+            <p class="hint status-slot" id="storageStatus" role="status"></p>
+          </section>
+
+          <section class="notify settings-panel" data-spanel="notify" hidden aria-labelledby="notifyTitle">
+            <h3 id="notifyTitle" data-i18n="notify.title">Notifications</h3>
+            <label class="check inline"><input type="checkbox" id="notifyToggle"><span data-i18n="notify.toggle">Tell me when a job is done (also when this window is in the background)</span></label>
+            <p class="hint" id="notifyHint" hidden data-i18n="notify.unavailable">This browser cannot show notifications here; on the computer that runs Clippy it works.</p>
+          </section>
         </div>
       </div>
       <button class="to-bottom" id="toBottom" aria-label="Scroll to the newest message" data-i18n-attr="aria-label:thread.toBottom" hidden>
@@ -544,7 +749,7 @@
         </div>
       </div>
       <label for="postCaption" data-i18n="publish.caption">Post text</label>
-      <textarea id="postCaption" rows="7" readonly aria-describedby="postNote"></textarea>
+      <textarea id="postCaption" rows="7" aria-describedby="postNote"></textarea>
       <p class="hint" id="postNote" role="status"></p>
       <div class="dialog-btns">
         <button type="button" class="btn ghost" id="postSettings" hidden data-i18n="publish.toSettings">Settings</button>

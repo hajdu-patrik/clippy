@@ -122,6 +122,35 @@ CREATE TABLE IF NOT EXISTS kept_results (
     stats_at REAL NOT NULL DEFAULT 0,
     UNIQUE (platform, remote_id)
 );
+CREATE TABLE IF NOT EXISTS chat_sources (
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    video_stem TEXT NOT NULL,
+    source_url TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL,
+    PRIMARY KEY (chat_id, video_stem)
+);
+CREATE TABLE IF NOT EXISTS pending_deletes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'path',
+    added REAL NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS post_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_key TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    measured_at REAL NOT NULL,
+    views INTEGER NOT NULL DEFAULT 0,
+    likes INTEGER NOT NULL DEFAULT 0,
+    comments INTEGER NOT NULL DEFAULT 0,
+    shares INTEGER NOT NULL DEFAULT 0,
+    saved INTEGER NOT NULL DEFAULT 0,
+    watched REAL,
+    hold REAL
+);
+CREATE INDEX IF NOT EXISTS idx_post_snapshots_key ON post_snapshots(post_key, measured_at);
+CREATE INDEX IF NOT EXISTS idx_chat_sources_stem ON chat_sources(video_stem);
 CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled(state, due);
 CREATE INDEX IF NOT EXISTS idx_campaign_posts ON campaign_posts(campaign_id, id);
 CREATE INDEX IF NOT EXISTS idx_post_clip ON posts(chat_id, number, platform, id);
@@ -163,6 +192,8 @@ class DB:
         self.conn.row_factory = sqlite3.Row
         with self.lock:
             self.conn.execute("PRAGMA foreign_keys = ON")
+            self.conn.execute("PRAGMA secure_delete = ON")
+            self.conn.execute("PRAGMA auto_vacuum = INCREMENTAL")
             self.conn.execute("PRAGMA journal_mode = WAL")
             self.conn.executescript(SCHEMA)
             columns = {r[1] for r in self.conn.execute("PRAGMA table_info(chats)")}
@@ -228,7 +259,7 @@ class DB:
         self._exec("UPDATE chats SET updated = ? WHERE id = ?", (time.time(), chat_id))
 
     def delete_chat(self, chat_id: int, kept: list[dict] | tuple = ()) -> None:
-        """The chat with everything in it; `kept` (results.kept) is stored in the same transaction."""
+        """The chat with everything in it; `kept` (results.kept) is stored and stale JSON refs scrubbed in one txn."""
         with self.lock, self.conn:
             for k in kept:
                 self.conn.execute(
@@ -236,17 +267,90 @@ class DB:
                     "stats_at) VALUES (?,?,?,?,?,?,?,?)",
                     (k["platform"], k["state"], k["remote_id"], json.dumps(k["clip"]), json.dumps(k["info"]),
                      k["created"], json.dumps(k["stats"]), k["stats_at"]))
+            for row in self.conn.execute("SELECT id, picks FROM daily").fetchall():
+                try:
+                    picks = json.loads(row["picks"] or "[]")
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(picks, list):
+                    cleaned = [p for p in picks if not (isinstance(p, dict) and p.get("chat_id") == chat_id)]
+                    if len(cleaned) != len(picks):
+                        self.conn.execute("UPDATE daily SET picks = ? WHERE id = ?",
+                                          (json.dumps(cleaned, ensure_ascii=False), row["id"]))
+            for row in self.conn.execute("SELECT id, chat_ids FROM campaigns").fetchall():
+                try:
+                    mapping = json.loads(row["chat_ids"] or "{}")
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(mapping, dict):
+                    cleaned = {k: v for k, v in mapping.items() if v != chat_id}
+                    if len(cleaned) != len(mapping):
+                        self.conn.execute("UPDATE campaigns SET chat_ids = ? WHERE id = ?",
+                                          (json.dumps(cleaned, ensure_ascii=False), row["id"]))
+                elif isinstance(mapping, list):
+                    cleaned = [v for v in mapping if v != chat_id]
+                    if len(cleaned) != len(mapping):
+                        self.conn.execute("UPDATE campaigns SET chat_ids = ? WHERE id = ?",
+                                          (json.dumps(cleaned, ensure_ascii=False), row["id"]))
             self.conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+
+    def register_chat_source(self, chat_id: int, video_stem: str, source_url: str = "") -> None:
+        if not video_stem:
+            return
+        with self.lock, self.conn:
+            if self.conn.execute("SELECT 1 FROM chats WHERE id = ?", (chat_id,)).fetchone() is None:
+                return
+            self.conn.execute(
+                "INSERT OR IGNORE INTO chat_sources (chat_id, video_stem, source_url, created) VALUES (?,?,?,?)",
+                (chat_id, video_stem, source_url or "", time.time()))
+
+    def chat_sources(self, chat_id: int) -> list[str]:
+        rows = self._all("SELECT video_stem FROM chat_sources WHERE chat_id = ?", (chat_id,))
+        stems = {r["video_stem"] for r in rows if r.get("video_stem")}
+        chat = self.get_chat(chat_id)
+        if chat and chat.get("video_id"):
+            stems.add(chat["video_id"])
+        return sorted(stems)
+
+    def all_chat_ids(self) -> set[int]:
+        return {int(r["id"]) for r in self._all("SELECT id FROM chats")}
+
+    def all_used_stems(self) -> set[str]:
+        rows = self._all(
+            "SELECT video_id AS stem FROM chats WHERE video_id IS NOT NULL AND video_id != '' "
+            "UNION SELECT video_stem AS stem FROM chat_sources WHERE video_stem != ''")
+        return {r["stem"] for r in rows if r.get("stem")}
+
+    def queue_pending_delete(self, path: str | Path, kind: str = "path") -> None:
+        self._exec("INSERT OR IGNORE INTO pending_deletes (path, kind, added, tries) VALUES (?,?,?,0)",
+                   (str(path), kind, time.time()))
+
+    def list_pending_deletes(self) -> list[dict]:
+        return self._all("SELECT * FROM pending_deletes ORDER BY id")
+
+    def drop_pending_delete(self, path: str | Path) -> None:
+        self._exec("DELETE FROM pending_deletes WHERE path = ?", (str(path),))
+
+    def bump_pending_delete(self, path: str | Path) -> None:
+        self._exec("UPDATE pending_deletes SET tries = tries + 1 WHERE path = ?", (str(path),))
+
+    def maintenance(self) -> None:
+        with self.lock:
+            self.conn.execute("PRAGMA incremental_vacuum(200)")
+            self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
     def chat_results(self, chat_id: int) -> list[dict]:
         """A chat's posts whose results can be read back, with their clips."""
         return self._all(
             "SELECT p.*, c.clip AS clip, c.info AS info FROM posts p JOIN clips c ON c.id = p.clip_id "
             "WHERE p.chat_id = ? AND p.state NOT IN ('failed', 'unconfirmed') AND p.remote_id != '' "
-            "AND p.platform IN ('youtube', 'instagram') ORDER BY p.id", (chat_id,))
+            "AND p.platform IN ('youtube', 'instagram', 'facebook', 'tiktok') ORDER BY p.id", (chat_id,))
 
     def video_in_use(self, video_id: str) -> bool:
-        return self._one("SELECT 1 AS used FROM chats WHERE video_id = ? LIMIT 1", (video_id,)) is not None
+        return self._one(
+            "SELECT 1 AS used FROM chats WHERE video_id = ? "
+            "UNION ALL SELECT 1 AS used FROM chat_sources WHERE video_stem = ? LIMIT 1",
+            (video_id, video_id)) is not None
 
     def add_message(self, chat_id: int, role: str, content: str = "", kind: str = "text",
                     data: dict | None = None) -> dict:
@@ -468,7 +572,7 @@ class DB:
         post linked by hand is read at least once however old it is."""
         return self._all(
             "SELECT p.*, c.info AS info FROM posts p JOIN clips c ON c.id = p.clip_id WHERE p.state != 'failed' "
-            "AND p.remote_id != '' AND p.platform IN ('youtube', 'instagram') AND (p.created > ? OR "
+            "AND p.remote_id != '' AND p.platform IN ('youtube', 'instagram', 'facebook', 'tiktok') AND (p.created > ? OR "
             "(p.state = 'linked' AND p.stats_at = 0)) AND p.stats_at < ? ORDER BY p.stats_at, p.id",
             (now - max_age, now - every)) + self._all(
             f"{KEPT} AND (created > ? OR (state = 'linked' AND stats_at = 0)) AND stats_at < ? ORDER BY stats_at, k.id",
@@ -477,6 +581,22 @@ class DB:
     def set_post_stats(self, post_id: int, stats: dict, at: float) -> None:
         table, row_id = _post_table(post_id)
         self._exec(f"UPDATE {table} SET stats = ?, stats_at = ? WHERE id = ?", (json.dumps(stats), at, row_id))
+        row = self._one(f"SELECT platform, remote_id FROM {table} WHERE id = ?", (row_id,))
+        if row and row.get("remote_id"):
+            self._exec(
+                "INSERT INTO post_snapshots (post_key, platform, measured_at, views, likes, comments, shares, saved, "
+                "watched, hold) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (f"{row['platform']}:{row['remote_id']}", row["platform"], at,
+                 int(stats.get("engaged") if stats.get("engaged") is not None else stats.get("views") or 0),
+                 int(stats.get("likes") or 0), int(stats.get("comments") or 0), int(stats.get("shares") or 0),
+                 int(stats.get("saved") or 0), stats.get("watched"), stats.get("hold")))
+
+    def post_snapshots_map(self) -> dict[str, list[dict]]:
+        rows = self._all("SELECT * FROM post_snapshots ORDER BY measured_at")
+        out: dict[str, list[dict]] = {}
+        for r in rows:
+            out.setdefault(r["post_key"], []).append(r)
+        return out
 
     def linked_post(self, platform: str, url: str, remote_id: str = "") -> dict | None:
         """The post (not failed) already known under this link or platform id."""

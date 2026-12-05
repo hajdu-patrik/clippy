@@ -53,21 +53,49 @@ class ChatService:
         self.hub.publish(chat_id, {"type": "chat", "chat": chat})
         return chat
 
-    def delete(self, chat_id: int) -> None:
-        """The chat, its versions, scratch files and its copies in the video library go; the source cache goes too
-        unless another chat uses it. How its posts did stays (results.kept)."""
-        chat = self.get(chat_id)
-        self.db.delete_chat(chat_id, results.kept(self.db, chat_id))
-        self.hub.publish(chat_id, {"type": "chat_deleted"})
-        self.runner.forget(chat_id)
-        self.library.remove_chat(chat_id)
-        if not self.runner.is_running(chat_id):
-            self.storage.purge_chat(chat_id)
-        stem = chat.get("video_id")
-        if stem:
-            with SOURCE.hold(stem):
-                if not self.db.video_in_use(stem) and stem not in self.runner.sources_in_use():
-                    self.storage.purge_source(stem)
+    def storage_info(self, chat_id: int) -> dict:
+        self.get(chat_id)
+        stems = set(self.db.chat_sources(chat_id)) | self.runner.project_stems(chat_id)
+        exclusive, shared = [], []
+        other_active = self.runner.sources_in_use()
+        for stem in sorted(stems):
+            others = self.db._one(
+                "SELECT 1 AS used FROM chats WHERE video_id = ? AND id != ? "
+                "UNION ALL SELECT 1 AS used FROM chat_sources WHERE video_stem = ? AND chat_id != ? LIMIT 1",
+                (stem, chat_id, stem, chat_id))
+            if others is not None or (stem in other_active and not self.runner.is_running(chat_id)):
+                shared.append(stem)
+            else:
+                exclusive.append(stem)
+        usage = self.storage.chat_storage_usage(chat_id, exclusive, shared, self.library.chat_bytes(chat_id))
+        return {**usage, "running_job": self.runner.is_running(chat_id)}
+
+    def delete(self, chat_id: int) -> dict:
+        """The chat, its versions, scratch files, library copies, and exclusive source caches go; only anonymous post
+        stats stay (results.kept). Locked files are queued for deferred retry rather than aborting cleanup."""
+        self.get(chat_id)
+        self.runner.mark_deleting(chat_id)
+        try:
+            usage = self.storage_info(chat_id)
+            stems = set(self.db.chat_sources(chat_id)) | self.runner.project_stems(chat_id)
+            self.db.delete_chat(chat_id, results.kept(self.db, chat_id))
+            self.hub.publish(chat_id, {"type": "chat_deleted"})
+            stems |= self.runner.forget(chat_id)
+            failed = []
+            _, lib_failed = self.library.remove_chat_safe(chat_id)
+            failed.extend(lib_failed)
+            if not self.runner.is_running(chat_id):
+                failed.extend(self.storage.purge_chat_safe(chat_id))
+            for stem in sorted(stems):
+                with SOURCE.hold_all((stem, f"video:{stem}", f"audio:{stem}")):
+                    if not self.db.video_in_use(stem) and stem not in self.runner.sources_in_use():
+                        _, src_failed = self.storage.purge_source_safe(stem)
+                        failed.extend(src_failed)
+            for path in failed:
+                self.db.queue_pending_delete(path)
+            return {"ok": True, "freed_bytes": usage["total_freed_bytes"], "deferred": len(failed)}
+        finally:
+            self.runner.unmark_deleting(chat_id)
 
     def view(self, chat_id: int) -> dict:
         chat = self.get(chat_id)
@@ -86,8 +114,14 @@ class ChatService:
                 "width": asset.width, "height": asset.height, "url": f"/media/{int(chat_id)}/assets/{asset.id}"}
 
     def upload(self, chat_id: int, name: str, stream) -> dict:
+        if self.runner.is_deleting(chat_id):
+            raise NotFound(chat_id)
         self.get(chat_id)
-        return self.present_asset(chat_id, self.assets.add(chat_id, name, stream))
+        asset = self.assets.add(chat_id, name, stream)
+        if self.runner.is_deleting(chat_id) or self.db.get_chat(chat_id) is None:
+            self.storage.purge_chat_safe(chat_id)
+            raise NotFound(chat_id)
+        return self.present_asset(chat_id, asset)
 
     def list_assets(self, chat_id: int) -> list[dict]:
         self.get(chat_id)
@@ -187,6 +221,8 @@ class ChatService:
                                      tuple(attached), learned)
         finally:
             self.hub.publish(chat_id, {"type": "thinking", "on": False})
+        if self.runner.is_deleting(chat_id) or self.db.get_chat(chat_id) is None:
+            raise NotFound(chat_id)
         notes = list(result["notes"])
         actions, jobs = [], []
         for action in result["actions"]:

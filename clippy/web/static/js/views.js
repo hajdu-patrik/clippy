@@ -17,9 +17,14 @@ export function viewOf(hash) {
 export function showView(name) {
   active = VIEWS.includes(name) ? name : null;
   $(".main").dataset.view = active ? "page" : "chat";
-  for (const v of VIEWS) $(`#view-${v}`).hidden = v !== active;
+  for (const v of VIEWS) {
+    const el = $(`#view-${v}`);
+    el.hidden = v !== active;
+    el.inert = v !== active;
+  }
+  const navTarget = ["daily", "watched", "campaigns"].includes(active) ? "automate" : active;
   for (const link of document.querySelectorAll(".nav-item[data-view]")) {
-    if (link.dataset.view === active) link.setAttribute("aria-current", "page");
+    if (link.dataset.view === navTarget) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   if (!active) return;

@@ -318,7 +318,7 @@ def test_youtube_engaged_views_are_read():
                                                             "rows": [["a", 19, 33.0, 1]]})})
     found = youtube_stats(http, Tokens("token"), ["a", "b"])
     assert (found["a"].views, found["a"].engaged) == (52, 19) and "engaged" not in found["b"].to_json()
-    assert http.calls[1][2]["params"]["metrics"] == "engagedViews,averageViewPercentage,shares"
+    assert http.calls[1][2]["params"]["metrics"] == "engagedViews,averageViewPercentage,shares,subscribersGained"
 
 
 class Picker:

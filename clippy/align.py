@@ -63,13 +63,23 @@ def _number_words(num: int, hu: bool) -> str:
     return _number_words(th, False) + "thousand" + (_number_words(rem, False) if rem else "")
 
 
+ROMAN_NUMERALS = {"ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
+
+
 def romanize(word: str, language: str = "") -> str:
     lang = language.lower()
-    s = unicodedata.normalize("NFKD", word.lower())
+    raw = (word or "").strip()
+    s = unicodedata.normalize("NFKD", raw.lower())
     s = "".join(c for c in s if not unicodedata.combining(c))
     if lang.startswith(("hu", "en")):
         hu = lang.startswith("hu")
+        bare = re.sub(r"[^a-z]", "", s)
+        if raw.isupper() and bare in ROMAN_NUMERALS:
+            return _number_words(ROMAN_NUMERALS[bare], hu)
+        s = re.sub(r"(\d+)[.,](\d+)", lambda m: f"{_number_words(int(m.group(1)), hu)} {'egesz' if hu else 'point'} {_number_words(int(m.group(2)), hu)}", s)
         s = s.replace("%", " szazalek " if hu else " percent ")
+        if hu:
+            s = re.sub(r"\bft\b", "forint", s)
         s = re.sub(r"\d+", lambda m: _number_words(int(m.group(0)), hu), s)
     s = re.sub(r"[^a-z']", "", s)
     return s or "*"
@@ -175,7 +185,8 @@ def _align(transcript: dict, audio_path: Path, cache: Path | None, span: tuple[f
                 s = t0 + sp[0].start * ratio
                 e = t0 + sp[-1].end * ratio
                 score = float(np.mean([x.score for x in sp]))
-                if romanize(orig["word"], language) == "*" or score < 0.1 or abs(s - orig["start"]) > 0.8 or e <= s:
+                max_drift = 1.8 if score >= 0.35 else 0.8
+                if romanize(orig["word"], language) == "*" or score < 0.1 or abs(s - orig["start"]) > max_drift or e <= s:
                     kept += 1
                     continue
                 w["start"], w["end"] = round(s, 3), round(e, 3)

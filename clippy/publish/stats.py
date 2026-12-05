@@ -11,11 +11,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from ..tools import ClippyError
 from . import TIMEOUT, Tokens, bearer, checked
+from .facebook import GRAPH as FACEBOOK_GRAPH
 from .instagram import GRAPH as INSTAGRAM_GRAPH
+from .tiktok import API as TIKTOK_API
 from .youtube import API as YOUTUBE_API
 
 YOUTUBE_ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
 INSTAGRAM_METRICS = ("views", "reach", "likes", "comments", "shares", "saved", "ig_reels_avg_watch_time")
+FACEBOOK_METRICS = ("views", "total_plays", "post_video_avg_time_watched", "post_video_likes_by_reaction_type")
 BATCH = 50
 HOLD_AT = 3.0
 PAGES = 10
@@ -36,6 +39,7 @@ class Stats:
     curve: list | None = None
     engaged: int | None = None
     subscribers: int | None = None
+    saved: int | None = None
     published: float | None = field(default=None, compare=False)
 
     def to_json(self) -> dict:
@@ -126,8 +130,8 @@ def youtube_stats(http, tokens: Tokens, ids: list[str], durations: dict[str, flo
         try:
             report = checked(http.get(YOUTUBE_ANALYTICS, headers=bearer(tokens.access_token), timeout=TIMEOUT, params={
                 "ids": "channel==MINE", "startDate": "2005-01-01", "endDate": dt.date.today().isoformat(),
-                "metrics": "engagedViews,averageViewPercentage,shares", "dimensions": "video", "filters": f"video=={','.join(part)}"}),
-                "YouTube")
+                "metrics": "engagedViews,averageViewPercentage,shares,subscribersGained", "dimensions": "video",
+                "filters": f"video=={','.join(part)}"}), "YouTube")
         except ClippyError:
             continue
         names = [h.get("name") for h in report.get("columnHeaders") or []]
@@ -233,6 +237,37 @@ def instagram_stats(http, tokens: Tokens, media_id: str, duration: float) -> Sta
         "metric": ",".join(INSTAGRAM_METRICS), "access_token": tokens.access_token}), "Instagram")
     values = {m.get("name"): ((m.get("values") or [{}])[0]).get("value") for m in data.get("data") or []}
     average = float(values.get("ig_reels_avg_watch_time") or 0) / 1000
+    saved = _int(values["saved"]) if values.get("saved") is not None else None
     return Stats(_int(values.get("views") or values.get("reach")), _int(values.get("likes")),
                  _int(values.get("comments")), _int(values.get("shares")),
-                 round(min(1.0, average / duration), 3) if average and duration else None)
+                 round(min(1.0, average / duration), 3) if average and duration else None, saved=saved)
+
+
+def facebook_stats(http, tokens: Tokens, video_id: str, duration: float) -> Stats:
+    """Facebook Page Reel insights via Meta Graph API."""
+    data = checked(http.get(f"{FACEBOOK_GRAPH}/{video_id}/video_insights", timeout=TIMEOUT, params={
+        "metric": ",".join(FACEBOOK_METRICS), "access_token": tokens.access_token}), "Facebook")
+    values = {m.get("name"): ((m.get("values") or [{}])[0]).get("value") for m in data.get("data") or []}
+    views = _int(values.get("views") or values.get("total_plays"))
+    reactions = values.get("post_video_likes_by_reaction_type")
+    likes = sum(_int(v) for v in reactions.values()) if isinstance(reactions, dict) else _int(reactions)
+    average = float(values.get("post_video_avg_time_watched") or 0) / 1000
+    return Stats(views, likes, 0, 0, round(min(1.0, average / duration), 3) if average and duration else None)
+
+
+def tiktok_stats(http, tokens: Tokens, ids: list[str]) -> dict[str, Stats]:
+    """TikTok Display API v2 basic video counts (watch time & retention require TikTok Studio CSV import)."""
+    out: dict[str, Stats] = {}
+    fields = "id,view_count,like_count,comment_count,share_count,create_time"
+    for start in range(0, len(ids), 20):
+        part = ids[start:start + 20]
+        data = checked(http.post(
+            f"{TIKTOK_API}/video/query/", params={"fields": fields},
+            json={"filters": {"video_ids": part}}, headers=bearer(tokens.access_token), timeout=TIMEOUT), "TikTok")
+        for item in (data.get("data") or {}).get("videos") or []:
+            vid = str(item.get("id") or "")
+            if vid:
+                out[vid] = Stats(_int(item.get("view_count")), _int(item.get("like_count")),
+                                 _int(item.get("comment_count")), _int(item.get("share_count")),
+                                 published=float(item["create_time"]) if item.get("create_time") else None)
+    return out

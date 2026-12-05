@@ -86,7 +86,13 @@ class YouTube(OAuthPlatform):
         video = self._send(http, tokens, session, upload, size)
         if not video.get("id"):
             raise unconfirmed(self.label)
+        from ..covers import b_cover
+
         cover = upload.path.with_suffix(".jpg")
+        if options.get("variant") == "b":
+            alt = b_cover(cover)
+            if usable_cover(alt):
+                cover = alt
         pending = usable_cover(cover) and not self.set_cover(http, tokens, video["id"], cover)
         got = (video.get("status") or {}).get("privacyStatus") or privacy
         state = "scheduled" if planned else got if got == privacy else f"{got}_until_audit"
