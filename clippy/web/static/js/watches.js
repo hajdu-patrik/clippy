@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { isActive } from "./views.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
+import { ListEditor } from "./listedit.js";
 import { LABELS } from "./platforms.js";
 import { $, toast } from "./util.js";
 import { PlatformPicker, actions, blank, button, row } from "./ui.js";
@@ -31,10 +32,13 @@ function watchRow(w) {
 let watches = [];
 let picker = null;
 const platforms = () => (picker ||= new PlatformPicker($("#watchPlatforms"), { name: "watchPlatform" }));
+let slotsEditor = null;
+const slots = () => (slotsEditor ||= new ListEditor($("#watchSlots"), { type: "time", label: t("watch.slots"),
+  save: (items) => [...items].sort() }));
 
 export async function loadWatches() {
   try {
-    watches = (await api.watches()).watches;
+    ({ watches, max_slots: slots().max } = await api.watches());
   } catch {
     return;
   }
@@ -78,6 +82,7 @@ async function addWatch() {
     $("#watchUrl").focus();
     return;
   }
+  if (!(await slots().flush())) return;
   button.disabled = true;
   try {
     await api.addWatch({
@@ -86,11 +91,11 @@ async function addWatch() {
       n: Number($("#watchN").value) || 0,
       every: Number($("#watchEvery").value),
       platforms: platforms().selected(),
-      slots: $("#watchSlots").value,
+      slots: slots().items.join(", "),
       latest: $("#watchLatest").checked,
     });
     $("#watchUrl").value = "";
-    $("#watchSlots").value = "";
+    slots().set([]);
     $("#watchLatest").checked = false;
     platforms().clear();
     $("#watchAdd").open = false;
@@ -105,10 +110,11 @@ async function addWatch() {
 
 export function bindWatches() {
   platforms().render();
+  slots().set([]);
   $("#watchList").addEventListener("click", onWatch);
   $("#watchSave").addEventListener("click", addWatch);
   $("#watchAdd").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.matches("input")) {
+    if (e.key === "Enter" && !e.defaultPrevented && e.target.matches("input")) {
       e.preventDefault();
       addWatch();
     }

@@ -80,6 +80,12 @@ export class ListEditor {
     return this.commit([...this.items, parsed.value], raw);
   }
 
+  async flush() {
+    if (!this.host.querySelector(".list-edit-add input")?.value.trim()) return true;
+    await this.add();
+    return this.host.querySelector(".list-edit-error").hidden;
+  }
+
   async commit(next, draft = "") {
     this.host.setAttribute("aria-busy", "true");
     try {

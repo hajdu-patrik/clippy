@@ -9,7 +9,7 @@ from clippy import categories
 from clippy.categories import Moment
 from clippy.storage import Storage
 from clippy.tools import ClippyError
-from clippy.web import agent, daily
+from clippy.web import agent, daily, schedule
 from clippy.web.clips import ClipLibrary, ClipPresenter
 from clippy.web.daily import Daily, daily_settings, present_daily
 from clippy.web.db import DB
@@ -247,6 +247,7 @@ def test_daily_routes(tmp_path, monkeypatch):
     client = TestClient(create_app(storage, db_path=tmp_path / "t.db", runner=runner, start_worker=False),
                         headers=CSRF)
     listed = client.get("/api/daily").json()
+    assert listed["times"] == list(daily.DEFAULT_TIMES) and listed["max_times"] == schedule.MAX_SLOTS
     assert listed["daily"] == [] and {"key": "gta-vi", "name": "GTA VI"} in listed["games"]
     bad = client.post("/api/daily", json={"game": "gta-vi", "times": "noon"})
     assert bad.status_code == 400 and bad.json()["detail"]["key"] == "error.bad_slot"

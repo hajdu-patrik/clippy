@@ -44,7 +44,7 @@ from .lan import Lan, is_loopback
 from .security import SecurityMiddleware
 from .kit import StyleKit
 from .campaigns import Campaigns
-from .daily import Daily, daily_settings, present_daily
+from .daily import DEFAULT_TIMES, Daily, daily_settings, present_daily
 from .presets import WATCH_PRESETS
 from .watch import EVERY_MINUTES, Watcher, present_watch, watch_settings
 
@@ -664,7 +664,8 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
 
     @app.get("/api/watches")
     def list_watches():
-        return {"watches": [present_watch(w) for w in db.list_watches()], "every": list(EVERY_MINUTES)}
+        return {"watches": [present_watch(w) for w in db.list_watches()], "every": list(EVERY_MINUTES),
+                "max_slots": schedule.MAX_SLOTS}
 
     @app.post("/api/watches")
     def add_watch(body: NewWatch):
@@ -697,7 +698,8 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     @app.get("/api/daily")
     def list_daily():
         return {"daily": [present_daily(db, presenter, d) for d in db.list_daily()],
-                "games": [{"key": g.key, "name": g.name} for g in categories.GAMES]}
+                "games": [{"key": g.key, "name": g.name} for g in categories.GAMES],
+                "times": list(DEFAULT_TIMES), "max_times": schedule.MAX_SLOTS}
 
     @app.post("/api/daily")
     def add_daily(body: NewDaily):

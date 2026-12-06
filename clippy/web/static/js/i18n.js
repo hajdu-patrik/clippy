@@ -413,6 +413,7 @@ const UI = {
   "picks.at": "Pick them at",
   "picks.times": "Posting times in New York, best first",
   "picks.timesHint": "Only for the daily picks. The most watched moment gets the first time; each pick also shows the time in your own time zone.",
+  "picks.timesNeeded": "Add at least one posting time.",
   "picks.save": "Start",
   "picks.added": "Daily picks started: the first clips are being made.",
   "picks.none": "No daily picks yet. Ask in the chat, e.g. “every day 3 GTA VI clips”.",

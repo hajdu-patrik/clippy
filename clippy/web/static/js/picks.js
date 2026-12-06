@@ -3,12 +3,14 @@ import { isActive } from "./views.js";
 import { showCopyDialog } from "./cards.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
+import { ListEditor } from "./listedit.js";
 import { LABELS } from "./platforms.js";
 import { $, copyText, esc, toast } from "./util.js";
 import { PlatformPicker, actions, blank, button, row } from "./ui.js";
 
 let daily = [];
 let games = [];
+let defaults = { times: [], max_times: 0 };
 
 function clock(due) {
   const at = new Date(due * 1000);
@@ -22,6 +24,9 @@ function clock(due) {
 
 let picker = null;
 const platforms = () => (picker ||= new PlatformPicker($("#picksPlatforms"), { name: "picksPlatform" }));
+let timesEditor = null;
+const times = () => (timesEditor ||= new ListEditor($("#picksTimes"), { type: "time", label: t("picks.times"),
+  save: (items) => items }));
 
 function pickRow(p) {
   const head = p.clip_title || p.title || p.streamer;
@@ -52,6 +57,8 @@ function render() {
   if (!list) return;
   list.innerHTML = daily.length ? daily.map(dailyRow).join("") : blank(t("picks.none"), { tag: "li" });
   if (!platforms().box.children.length) platforms().render();
+  times().max = defaults.max_times;
+  if (!times().host.firstChild) times().set(defaults.times);
   const select = $("#picksGame");
   if (select && select.options.length !== games.length) {
     select.innerHTML = games.map((g) => `<option value="${esc(g.key)}">${esc(g.name)}</option>`).join("");
@@ -60,7 +67,7 @@ function render() {
 
 export async function loadPicks() {
   try {
-    ({ daily, games } = await api.daily());
+    ({ daily, games, ...defaults } = await api.daily());
   } catch {
     return;
   }
@@ -105,13 +112,18 @@ async function onClick(event) {
 
 async function addDaily() {
   const button = $("#picksSave");
+  if (!(await times().flush())) return;
+  if (!times().items.length) {
+    times().fail(t("picks.timesNeeded"));
+    return;
+  }
   button.disabled = true;
   try {
     await api.addDaily({
       game: $("#picksGame").value,
       n: Number($("#picksN").value) || 3,
       at: $("#picksAt").value || "09:00",
-      times: $("#picksTimes").value,
+      times: times().items.join(", "),
       platforms: platforms().selected(),
       now: true,
     });

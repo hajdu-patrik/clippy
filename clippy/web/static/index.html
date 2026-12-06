@@ -340,10 +340,11 @@
               <input class="field" id="picksAt" type="time" value="09:00">
             </div>
           </div>
-          <label for="picksTimes" data-i18n="picks.times">Posting times in New York, best first</label>
-          <input class="field" id="picksTimes" maxlength="80" autocomplete="off" placeholder="19:00, 15:00, 12:00"
-            aria-describedby="picksTimesHint">
-          <p class="hint" id="picksTimesHint" data-i18n="picks.timesHint">The most watched moment gets the first time. Each pick shows the time in your own time zone too.</p>
+          <fieldset class="post-platforms">
+            <legend data-i18n="picks.times">Posting times in New York, best first</legend>
+            <div id="picksTimes"></div>
+            <p class="hint" data-i18n="picks.timesHint">The most watched moment gets the first time. Each pick shows the time in your own time zone too.</p>
+          </fieldset>
           <fieldset class="post-platforms">
             <legend data-i18n="picks.autopost">Post each clip at its time by itself (optional)</legend>
             <div id="picksPlatforms"></div>
@@ -403,10 +404,11 @@
             <legend data-i18n="watch.autopost">Post the new clips automatically (optional)</legend>
             <div id="watchPlatforms"></div>
           </fieldset>
-          <label for="watchSlots" data-i18n="watch.slots">Daily posting times, one clip each</label>
-          <input class="field" id="watchSlots" maxlength="120" autocomplete="off" placeholder="18:00, 21:00"
-            aria-describedby="watchSlotsHint">
-          <p class="hint" id="watchSlotsHint" data-i18n="watch.slotsHint">YouTube goes public, TikTok to your drafts. Leave both empty to post by hand.</p>
+          <fieldset class="post-platforms">
+            <legend data-i18n="watch.slots">Daily posting times, one clip each</legend>
+            <div id="watchSlots"></div>
+            <p class="hint" data-i18n="watch.slotsHint">YouTube goes public, TikTok to your drafts. Leave both empty to post by hand.</p>
+          </fieldset>
           <label class="check inline"><input type="checkbox" id="watchLatest"><span data-i18n="watch.latest">Clip the newest video now too</span></label>
           <div class="dialog-btns">
             <button type="button" class="btn primary" id="watchSave" data-i18n="watch.save">Start watching</button>

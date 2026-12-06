@@ -245,6 +245,7 @@ def test_watch_routes(web):
     assert [j.kind for j in runner.pending] == ["generate"] and runner.pending[0].payload["autopost"]
     listed = client.get("/api/watches").json()
     assert [w["id"] for w in listed["watches"]] == [made["id"]] and 60 in listed["every"]
+    assert listed["max_slots"] == schedule.MAX_SLOTS
     assert client.patch(f"/api/watches/{made['id']}", json={"enabled": False}).json()["enabled"] is False
     assert client.post(f"/api/watches/{made['id']}/check").json() == {"new": 0}
     assert client.delete(f"/api/watches/{made['id']}").json() == {"ok": True}
