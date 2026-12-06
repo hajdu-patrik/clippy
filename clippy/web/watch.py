@@ -10,7 +10,7 @@ import traceback
 
 from ..download import latest_uploads, require_public_url, sweep_partials
 from ..tools import ClippyError, log
-from . import cover_retry, results, schedule
+from . import cover_retry, profiles, results, schedule
 from .texts import NEW_TITLE, english, tx
 from .presets import PRESETS, WATCH_PRESETS
 
@@ -64,6 +64,7 @@ class Watcher:
         self.lister = lister or (lambda url, limit: latest_uploads(url, limit))
         self._lock = threading.Lock()
         self._measured = self._swept = 0.0
+        self._profiling = False
         self.daily = None
 
     def start(self) -> None:
@@ -86,6 +87,7 @@ class Watcher:
             if now - self._measured >= MEASURE_EVERY:
                 self._measured = now
                 self.measure()
+                self.read_profiles()
             if now - self._swept >= BASE_SWEEP_EVERY:
                 self._swept = now
                 self.sweep_bases(now)
@@ -151,6 +153,23 @@ class Watcher:
         if done:
             self.hub.publish(None, {"type": "results"})
         return done
+
+    def read_profiles(self) -> None:
+        """Reads the saved profiles every six hours, on a thread of their own so posting never waits for it."""
+        now = self.clock()
+        if self._profiling or not profiles.due(self.runner.storage, now):
+            return
+        self._profiling = True
+        threading.Thread(target=self._read_profiles, args=(now,), name="clippy-profiles", daemon=True).start()
+
+    def _read_profiles(self, now: float) -> None:
+        try:
+            profiles.sync_profiles(self.runner.storage, self.runner.accounts, now=now)
+            self.hub.publish(None, {"type": "results"})
+        except Exception:
+            traceback.print_exc()
+        finally:
+            self._profiling = False
 
     def refresh_clip(self, chat_id: int, number: int) -> None:
         row = self.db.current_clip(chat_id, number)

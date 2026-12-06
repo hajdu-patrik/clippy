@@ -11,6 +11,7 @@ from .storage import Storage
 from .tools import ClippyError, write_json
 
 MAX_LINKS, MAX_LINE = 6, 200
+LIMITS = {"links": MAX_LINKS, "line": MAX_LINE}
 URL = re.compile(r"https?://\S+")
 SITES = {"tiktok.com": "TikTok", "instagram.com": "Instagram", "youtube.com": "YouTube", "youtu.be": "YouTube",
          "facebook.com": "Facebook", "x.com": "X", "twitter.com": "X", "twitch.tv": "Twitch", "kick.com": "Kick",

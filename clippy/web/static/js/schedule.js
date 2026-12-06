@@ -7,6 +7,7 @@ import { state } from "./state.js";
 import { isActive, onView } from "./views.js";
 import { $, esc, toast } from "./util.js";
 import { PlatformPicker, blank, button } from "./ui.js";
+import { ListEditor } from "./listedit.js";
 
 const MIN_AHEAD_MS = 60 * 1000;
 const QUICK_MORE = 5;
@@ -15,9 +16,9 @@ const LIVE_EVENTS = new Set(["clip", "accounts", "watches", "settings", "status"
 const NOTES = { planned: "sched.note.planned", uploading: "sched.note.uploading", scheduled: "sched.note.scheduled",
   live: "sched.note.live", kept: "sched.note.kept" };
 
-let data = { items: [], choices: [], slots: [], free: [], saved: false };
+let data = { items: [], choices: [], slots: [], free: [], saved: false, max_slots: 0 };
 let editing = null;
-let editingSlots = false;
+let slotsEditor = null;
 let timer = 0;
 
 const dialog = () => $("#view-calendar");
@@ -155,32 +156,34 @@ function renderClips(number) {
 
 const renderPlatforms = (keep) => platforms().render(keep);
 
-function slotsEditor(id) {
-  return `<div class="token-row slots-inline">
-    <input class="field" id="${id}" maxlength="120" autocomplete="off" placeholder="11:00, 16:00, 20:00, 23:30"
-      value="${esc(data.saved ? data.slots.join(", ") : "")}" aria-label="${esc(t("sched.slotsTitle"))}">
-    <button type="button" class="btn sm primary" data-sched="saveSlots" data-input="${id}">${esc(t("sched.slotsSave"))}</button></div>`;
+async function saveSlots(items) {
+  state.settings = await api.savePostSlots(items.join(", "));
+  loadSchedule();
+  return state.settings.post_slots;
 }
 
+const newSlotsEditor = (host) => new ListEditor(host, { type: "time", label: t("sched.slotsTitle"), max: data.max_slots,
+  save: saveSlots });
+
 function renderSlotsBox() {
-  $("#schedSlotsSummary").textContent = data.saved && data.slots.length
-    ? t("sched.yourSlots", { times: data.slots.join(", ") }) : t("sched.slotsTitle");
-  $("#schedSlotsInput").value = data.saved ? data.slots.join(", ") : "";
+  slotsEditor ||= newSlotsEditor($("#schedSlots"));
+  const saved = data.saved ? data.slots : [];
+  slotsEditor.max = data.max_slots;
+  if (saved.join() !== slotsEditor.items.join() || !slotsEditor.host.firstChild) slotsEditor.set(saved);
 }
 
 function renderQuick() {
   const box = $("#schedQuick");
-  if (!data.slots.length || editingSlots) {
-    box.innerHTML = `<p class="hint">${esc(t("sched.noSlots"))}</p>${slotsEditor("schedQuickSlots")}`;
+  if (!data.slots.length) {
+    box.innerHTML = `<p class="hint">${esc(t("sched.noSlots"))}</p><div id="schedQuickSlots"></div>`;
+    newSlotsEditor($("#schedQuickSlots")).set([]);
     return;
   }
   const [next, ...more] = data.free;
   const chip = (ts, label, cls = "") => `<button type="button" class="chip ${cls}" data-at="${ts}" aria-pressed="false">${esc(label)}</button>`;
   const label = (ts) => `${dayName(ts)} ${clock(ts)}`;
   box.innerHTML = [next ? chip(next, t("sched.nextFree", { when: label(next) }), "chip-next") : "",
-    ...more.slice(0, QUICK_MORE).map((ts) => chip(ts, label(ts)))].join("")
-    + `<span class="hint quick-note">${esc(t(data.saved ? "sched.yourSlots" : "sched.watchSlots", { times: data.slots.join(", ") }))}
-    <button type="button" class="link-btn" data-sched="editSlots">${esc(t("sched.editSlots"))}</button></span>`;
+    ...more.slice(0, QUICK_MORE).map((ts) => chip(ts, label(ts)))].join("");
 }
 
 function setAt(ts) {
@@ -308,20 +311,6 @@ async function onItemAction(event) {
   }
 }
 
-async function saveSlots(input, button) {
-  button.disabled = true;
-  try {
-    state.settings = await api.savePostSlots(input.value);
-    editingSlots = false;
-    toast(t("sched.slotsSaved"));
-    await loadSchedule();
-  } catch (err) {
-    toast(tx(err.t, err.message));
-  } finally {
-    button.disabled = false;
-  }
-}
-
 export function bindSchedule() {
   onView("calendar", () => open());
   $("#schedNew").addEventListener("click", () => showForm(true));
@@ -334,16 +323,9 @@ export function bindSchedule() {
   $("#schedForm").addEventListener("input", (e) => { if (e.target.type === "date" || e.target.type === "time") syncForm(); });
   $("#schedForm").addEventListener("click", (e) => {
     const chip = e.target.closest("button[data-at]");
-    const save = e.target.closest('button[data-sched="saveSlots"]');
     if (chip) setAt(Number(chip.dataset.at));
-    else if (save) saveSlots($(`#${save.dataset.input}`), save);
-    else if (e.target.closest('button[data-sched="editSlots"]')) {
-      editingSlots = true;
-      renderQuick();
-    }
   });
   $("#schedItems").addEventListener("click", onItemAction);
-  $("#schedSlotsSave").addEventListener("click", (e) => saveSlots($("#schedSlotsInput"), e.currentTarget));
   onLive((event) => {
     if (!LIVE_EVENTS.has(event.type) || !isActive("calendar") || editing !== null) return;
     clearTimeout(timer);

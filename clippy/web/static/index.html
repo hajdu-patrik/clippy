@@ -83,7 +83,6 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 4v16" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
-    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2-2.5 3.4M12 17.2v.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-game" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="11" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5v4M6 12.5h4M15.5 11.5h.01M17.5 13.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-mega" viewBox="0 0 24 24"><path d="M4 13v-2l12-5v12L4 13zm0 0l2 6h3l-1-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
@@ -191,15 +190,11 @@
           <p data-i18n="sched.studioWhy">To move or remove a YouTube post, use YouTube Studio.</p>
         </div>
       </div>
-      <details class="watch-add" id="schedSlotsBox">
-        <summary id="schedSlotsSummary" data-i18n="sched.slotsTitle">Your posting times</summary>
-        <p class="hint" id="schedSlotsHint" data-i18n="sched.slotsHint">The daily times you like to post at. When you schedule a clip, Clippy offers the next free one.</p>
-        <div class="token-row">
-          <input class="field" id="schedSlotsInput" maxlength="120" autocomplete="off" placeholder="11:00, 16:00, 20:00, 23:30"
-            aria-labelledby="schedSlotsSummary" aria-describedby="schedSlotsHint">
-          <button type="button" class="btn primary" id="schedSlotsSave" data-i18n="sched.slotsSave">Save times</button>
-        </div>
-      </details>
+      <section class="slots" aria-labelledby="schedSlotsTitle">
+        <h3 class="day" id="schedSlotsTitle" data-i18n="sched.slotsTitle">Posting times</h3>
+        <p class="hint" data-i18n="sched.slotsHint">The times of day you like to post. Scheduling a clip offers the next free one.</p>
+        <div id="schedSlots"></div>
+      </section>
       <div id="schedItems" aria-live="polite"></div>
     </section>
     <form id="schedForm" hidden aria-labelledby="schedFormTitle">
@@ -248,14 +243,20 @@
             <h1 id="resultsPageTitle" data-i18n="results.title">Results</h1>
             <p class="page-lead" data-i18n="results.lead">How your posted clips perform and what Clippy learns from them.</p>
           </div>
-          <div class="row-actions">
-            <button type="button" class="btn sm ghost" id="resultsRefresh" data-i18n="results.refresh">Refresh</button>
-            <button type="button" class="btn sm primary" id="resultsSync" data-i18n="results.sync">Sync YouTube</button>
-          </div>
+          <button type="button" class="btn primary" id="resultsRefresh" data-i18n="results.refresh">Refresh</button>
         </header>
         <div class="page-body">
           <section class="results" aria-labelledby="resultsPageTitle">
+            <div class="results-block" id="resultsProfilesBox">
+              <h2 class="results-sub" data-i18n="results.profilesTitle">Your profiles</h2>
+              <p class="hint" data-i18n="results.profilesHint">Paste your YouTube, TikTok or Instagram profile. Refresh reads how its clips do, so Clippy learns from them too.</p>
+              <div id="resultsProfiles"></div>
+            </div>
             <div class="kpi-grid" id="resultsKpis"></div>
+            <div class="results-block" id="resultsPlatformsBox" hidden>
+              <h2 class="results-sub" data-i18n="results.platformsTitle">By platform</h2>
+              <ul class="platform-list" id="resultsPlatforms"></ul>
+            </div>
             <p class="hint" id="resultsSummary" data-i18n="results.hint">Clippy reads back how your posted clips do and picks more of what works.</p>
             <p class="hint" id="resultsLastSynced" hidden></p>
             <p class="hint warn" id="resultsAnalytics" hidden data-i18n="results.reconnect">Connect YouTube again so Clippy can also read how much of each clip people watch.</p>
@@ -467,85 +468,104 @@
         <div class="page-body">
           <section class="kit" aria-labelledby="kitTitle">
             <div class="kit-studio">
-              <div class="kit-controls">
-                <div class="post-options">
-                  <div>
-                    <label class="lbl-tip" for="kitFont"><span data-i18n="kit.font">Caption font</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitFont">Font used for animated word-by-word captions. Arial Black is crisp on phone screens; Impact is taller and tighter.</span></span></label>
-                    <select id="kitFont"></select>
+              <div class="kit-stage" role="group" aria-labelledby="kitPreviewTitle">
+                <span class="sr-only" id="kitPreviewTitle" data-i18n="kit.preview">Preview of a clip</span>
+                <div class="phone" id="kitPreview" aria-hidden="true">
+                  <div class="phone-ui">
+                    <div class="phone-rail"><i></i><i></i><i></i><i></i><i></i></div>
+                    <div class="phone-text"><i></i><i></i></div>
                   </div>
-                  <div>
-                    <label class="lbl-tip" for="kitUpper"><span data-i18n="kit.upper">Capital letters</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitUpper">ALL CAPS gives high-energy short-form punch; Sentence case reads calmer for interviews and podcasts.</span></span></label>
-                    <select id="kitUpper">
-                      <option value="" data-i18n="kit.default">Default</option>
-                      <option value="true" data-i18n="kit.upperOn">Captions in capitals</option>
-                      <option value="false" data-i18n="kit.upperOff">Captions as spoken</option>
-                    </select>
-                  </div>
+                  <div class="phone-logo" id="kitPreviewLogo"></div>
+                  <p class="phone-caption" id="kitPreviewCap"><span></span> <mark></mark> <span></span></p>
                 </div>
-
-                <div class="field-box">
-                  <label class="lbl-tip" for="kitHighlight"><span data-i18n="kit.highlight">Highlight colour</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitHighlight">Accent colour for the active spoken word. Yellow and Cyan stay legible against dark and bright scenes alike.</span></span></label>
-                  <div class="swatch-row" id="kitSwatches" role="radiogroup" aria-label="Highlight colour"></div>
-                  <select id="kitHighlight" hidden></select>
-                </div>
-
-                <div class="post-options">
-                  <div>
-                    <label class="lbl-tip" for="kitPosition"><span data-i18n="kit.position">Logo position</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitPosition">Corner where your watermark sits. Top left or top right avoids TikTok and Reels bottom buttons.</span></span></label>
-                    <div class="corner-grid" id="kitCorners" role="radiogroup" aria-label="Logo position"></div>
-                    <select id="kitPosition" hidden></select>
-                  </div>
-                  <div>
-                    <label class="lbl-tip" for="kitWidth"><span data-i18n="kit.width">Logo size</span> <span class="kit-width-val" id="kitWidthVal">22%</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.kitWidth">Width of your logo as a share of the 9:16 frame (8%–40%). Example: 18%–22% is subtle and readable.</span></span></label>
-                    <input class="range-field" id="kitWidth" type="range" min="8" max="40" step="1" value="22">
-                  </div>
-                </div>
-
-                <ul class="account-list kit-files">
-                  <li class="account"><div><b id="kit-logo-title" data-i18n="kit.logo">Logo</b><span class="account-state" id="kit-logo-name"></span></div>
-                    <div class="watch-btns">
-                      <input type="file" class="sr-only file-input" id="kit-logo-file" accept="image/*" aria-labelledby="kit-logo-title kit-logo-choose" aria-describedby="kit-logo-name">
-                      <label class="btn sm file-btn" for="kit-logo-file" id="kit-logo-choose" data-i18n="kit.choose">Choose file</label>
-                      <button type="button" class="btn sm ghost danger" id="kit-logo-remove" data-i18n="kit.remove" hidden>Remove</button>
-                    </div></li>
-                  <li class="account"><div><b id="kit-intro-title" data-i18n="kit.intro">Intro</b><span class="account-state" id="kit-intro-name"></span>
-                    <span class="hint kit-note" data-i18n="kit.introHint">Keep it under 1.5 s: a slow start loses viewers.</span></div>
-                    <div class="watch-btns">
-                      <input type="file" class="sr-only file-input" id="kit-intro-file" accept="video/*,image/*" aria-labelledby="kit-intro-title kit-intro-choose" aria-describedby="kit-intro-name">
-                      <label class="btn sm file-btn" for="kit-intro-file" id="kit-intro-choose" data-i18n="kit.choose">Choose file</label>
-                      <button type="button" class="btn sm ghost danger" id="kit-intro-remove" data-i18n="kit.remove" hidden>Remove</button>
-                    </div></li>
-                  <li class="account"><div><b id="kit-outro-title" data-i18n="kit.outro">Outro</b><span class="account-state" id="kit-outro-name"></span></div>
-                    <div class="watch-btns">
-                      <input type="file" class="sr-only file-input" id="kit-outro-file" accept="video/*,image/*" aria-labelledby="kit-outro-title kit-outro-choose" aria-describedby="kit-outro-name">
-                      <label class="btn sm file-btn" for="kit-outro-file" id="kit-outro-choose" data-i18n="kit.choose">Choose file</label>
-                      <button type="button" class="btn sm ghost danger" id="kit-outro-remove" data-i18n="kit.remove" hidden>Remove</button>
-                    </div></li>
-                </ul>
-                <div class="row-actions">
-                  <button type="button" class="btn primary" id="kitSave" data-i18n="kit.save">Save style</button>
+                <div class="kit-stage-text">
+                  <p class="hint" data-i18n="kit.previewNote">Grey shapes are where TikTok, Reels and Shorts put their own buttons and text.</p>
+                  <p class="kit-status" id="kitStatus" role="status"></p>
                 </div>
               </div>
 
-              <div class="kit-stage" aria-label="Live 9:16 preview">
-                <div class="phone-frame" id="kitPreview" data-pos="top-right" data-color="yellow">
-                  <div class="phone-notch" aria-hidden="true"></div>
-                  <div class="phone-logo" id="kitPreviewLogo">LOGO</div>
-                  <div class="phone-hook">Opening hook in first 3 s</div>
-                  <div class="phone-captions" id="kitPreviewCap"><span>THIS</span> <mark>MOMENT</mark> <span>WENT VIRAL</span></div>
-                  <div class="phone-safe-right" aria-hidden="true"></div>
-                  <div class="phone-safe-bottom" aria-hidden="true">Platform UI safe zone</div>
-                </div>
-                <p class="hint kit-stage-note" data-i18n="kit.previewNote">Live 9:16 preview with TikTok / Shorts / Reels safe zones.</p>
+              <div class="kit-controls">
+                <section class="kit-group" aria-labelledby="kitCaptionsTitle">
+                  <h2 id="kitCaptionsTitle" data-i18n="kit.captions">Captions</h2>
+                  <div class="kit-fields">
+                    <div class="kit-field">
+                      <label for="kitFont" data-i18n="kit.font">Font</label>
+                      <select id="kitFont"></select>
+                    </div>
+                    <div class="kit-field">
+                      <span class="kit-label" id="kitLettersLbl" data-i18n="kit.letters">Letters</span>
+                      <div class="choice" id="kitLetters" role="radiogroup" aria-labelledby="kitLettersLbl"></div>
+                    </div>
+                    <div class="kit-field">
+                      <label for="kitSize" data-i18n="kit.size">Size</label>
+                      <div class="range-row"><input type="range" id="kitSize"><output for="kitSize"></output></div>
+                    </div>
+                    <div class="kit-field">
+                      <label for="kitHeight" data-i18n="kit.height">Height from the bottom</label>
+                      <div class="range-row"><input type="range" id="kitHeight"><output for="kitHeight"></output></div>
+                    </div>
+                    <div class="kit-field full">
+                      <span class="kit-label" id="kitColorLbl" data-i18n="kit.highlight">Highlight colour</span>
+                      <div class="choice" id="kitColors" role="radiogroup" aria-labelledby="kitColorLbl"></div>
+                    </div>
+                  </div>
+                  <p class="hint" data-i18n="kit.captionsHint">Size and height stop where captions would cover the app's own buttons.</p>
+                </section>
+
+                <section class="kit-group" aria-labelledby="kitLogoTitle">
+                  <h2 id="kitLogoTitle" data-i18n="kit.logo">Logo</h2>
+                  <ul class="account-list kit-files">
+                    <li class="account"><div><b id="kit-logo-title" data-i18n="kit.logoFile">Logo file</b><span class="account-state" id="kit-logo-name"></span></div>
+                      <div class="watch-btns">
+                        <input type="file" class="sr-only file-input" id="kit-logo-file" accept="image/*" aria-labelledby="kit-logo-title kit-logo-choose" aria-describedby="kit-logo-name">
+                        <label class="btn sm file-btn" for="kit-logo-file" id="kit-logo-choose" data-i18n="kit.choose">Choose file</label>
+                        <button type="button" class="btn sm ghost danger" id="kit-logo-remove" data-i18n="kit.remove" hidden>Remove</button>
+                      </div></li>
+                  </ul>
+                  <div class="kit-fields">
+                    <div class="kit-field">
+                      <span class="kit-label" id="kitCornerLbl" data-i18n="kit.corner">Corner</span>
+                      <div class="corners" id="kitCorners" role="radiogroup" aria-labelledby="kitCornerLbl"></div>
+                    </div>
+                    <div class="kit-stack">
+                      <div class="kit-field">
+                        <label for="kitLogoSize" data-i18n="kit.size">Size</label>
+                        <div class="range-row"><input type="range" id="kitLogoSize"><output for="kitLogoSize"></output></div>
+                      </div>
+                      <div class="kit-field">
+                        <label for="kitOpacity" data-i18n="kit.opacity">Opacity</label>
+                        <div class="range-row"><input type="range" id="kitOpacity"><output for="kitOpacity"></output></div>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="hint" data-i18n="kit.logoHint">A PNG with a transparent background looks best.</p>
+                </section>
+
+                <section class="kit-group" aria-labelledby="kitClipsTitle">
+                  <h2 id="kitClipsTitle" data-i18n="kit.introOutro">Intro and outro</h2>
+                  <ul class="account-list kit-files">
+                    <li class="account"><div><b id="kit-intro-title" data-i18n="kit.intro">Intro</b><span class="account-state" id="kit-intro-name"></span></div>
+                      <div class="watch-btns">
+                        <input type="file" class="sr-only file-input" id="kit-intro-file" accept="video/*,image/*" aria-labelledby="kit-intro-title kit-intro-choose" aria-describedby="kit-intro-name">
+                        <label class="btn sm file-btn" for="kit-intro-file" id="kit-intro-choose" data-i18n="kit.choose">Choose file</label>
+                        <button type="button" class="btn sm ghost danger" id="kit-intro-remove" data-i18n="kit.remove" hidden>Remove</button>
+                      </div></li>
+                    <li class="account"><div><b id="kit-outro-title" data-i18n="kit.outro">Outro</b><span class="account-state" id="kit-outro-name"></span></div>
+                      <div class="watch-btns">
+                        <input type="file" class="sr-only file-input" id="kit-outro-file" accept="video/*,image/*" aria-labelledby="kit-outro-title kit-outro-choose" aria-describedby="kit-outro-name">
+                        <label class="btn sm file-btn" for="kit-outro-file" id="kit-outro-choose" data-i18n="kit.choose">Choose file</label>
+                        <button type="button" class="btn sm ghost danger" id="kit-outro-remove" data-i18n="kit.remove" hidden>Remove</button>
+                      </div></li>
+                  </ul>
+                  <p class="hint" data-i18n="kit.introHint">Keep an intro under 1.5 seconds: a slow start loses viewers.</p>
+                </section>
               </div>
             </div>
           </section>
           <section class="links" aria-labelledby="linksTitle">
             <h3 id="linksTitle" data-i18n="settings.links">Your profile links</h3>
-            <p class="hint" id="profileLinksHint" data-i18n="settings.hint">One per line (max 6). They go under every clip's post text.</p>
-            <textarea class="field" id="profileLinks" rows="4" maxlength="2000" autocomplete="off" spellcheck="false" aria-labelledby="linksTitle" aria-describedby="profileLinksHint"
-              placeholder="TikTok: https://www.tiktok.com/@…&#10;Instagram: https://www.instagram.com/…/"></textarea>
-            <button type="button" class="btn" id="linksSave" data-i18n="settings.linksSave">Save links</button>
+            <p class="hint" data-i18n="settings.hint">They go under every clip's post text, with the link of the full video.</p>
+            <div id="profileLinks"></div>
           </section>
         </div>
       </div>
@@ -554,13 +574,13 @@
         <header class="page-head">
           <div>
             <h1 id="settingsTitle" data-i18n="settings.title">Settings</h1>
-            <p class="page-lead" data-i18n="settings.lead">AI, transcripts, accounts and storage.</p>
+            <p class="page-lead" data-i18n="settings.lead">AI, names, accounts and storage.</p>
           </div>
         </header>
         <div class="page-body">
           <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections">
             <button type="button" class="seg-tab" role="tab" aria-selected="true" data-stab="ai" data-i18n="settings.tabAi">AI</button>
-            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="asr" data-i18n="settings.tabAsr">Transcript</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="asr" data-i18n="settings.tabAsr">Names</button>
             <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="accounts" data-i18n="settings.tabAccounts">Accounts</button>
             <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="storage" data-i18n="settings.tabStorage">Storage</button>
             <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="notify" data-i18n="settings.tabNotify">Notifications</button>
@@ -594,7 +614,7 @@
 
             <details class="watch-add chain-panel" id="llmChainPanel">
               <summary data-i18n="llm.chainsTitle">Custom order</summary>
-              <p class="hint" data-i18n="tip.llmChains">First choice on top. On a limit or an error Clippy tries the next one, and the job goes on.</p>
+              <p class="hint" data-i18n="llm.chainsHint">First choice on top. On a limit or an error Clippy tries the next one, and the job goes on.</p>
               <div class="row-actions chain-health">
                 <span class="badge" id="orQuotaBadge" hidden></span>
                 <button type="button" class="btn sm ghost" id="llmHealthReset" hidden data-i18n="llm.resetCooldowns">Reset cooldowns</button>
@@ -632,22 +652,16 @@
           </section>
 
           <section class="settings-panel" data-spanel="asr" hidden aria-labelledby="asrTitle">
-            <h3 id="asrTitle" data-i18n="asr.title">Transcript</h3>
-            <p class="hint" data-i18n="asr.hint">Names and words Clippy should always spell right in transcripts and captions.</p>
-            <div class="field-box">
-              <label class="lbl-tip" for="glossaryInput"><span data-i18n="asr.glossaryLabel">Names and words, one per line</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.glossary">Example: Bagossy Brothers, Telex After, MVM Dome, Budapest Park, clutch, timeout. Up to 200 terms.</span></span></label>
-              <textarea class="field" id="glossaryInput" rows="6" placeholder="Bagossy Brothers&#10;Telex After&#10;Budapest Park&#10;MVM Dome&#10;clutch"></textarea>
-            </div>
-            <div class="row-actions">
-              <button type="button" class="btn primary" id="glossarySave" data-i18n="asr.glossarySave">Save</button>
-            </div>
+            <h3 id="asrTitle" data-i18n="asr.title">Names to spell right</h3>
+            <p class="hint" data-i18n="asr.hint">Clippy already takes names from the video's title. Add the ones it still gets wrong; they are written exactly like this in every transcript and caption.</p>
+            <div id="glossary"></div>
           </section>
 
           <section class="accounts settings-panel" data-spanel="accounts" hidden aria-labelledby="accountsTitle">
             <h3 id="accountsTitle" data-i18n="accounts.title">Accounts</h3>
-            <p class="hint" data-i18n="accounts.hint">Connect your own accounts to post clips. Each platform needs a free developer app once; Set up on its card walks you through it.</p>
+            <p class="hint" data-i18n="accounts.hint">Connect your own accounts to post clips. Each platform needs a free developer app once; Set up walks you through it.</p>
             <p class="hint warn" id="accountsHere" hidden data-i18n="accounts.hereOnly">Connect accounts on the computer that runs Clippy; posting works from here too.</p>
-            <ul class="account-grid" id="accountList"></ul>
+            <div id="accountList"></div>
           </section>
 
           <section class="settings-panel" data-spanel="storage" hidden aria-labelledby="storageTitle">

@@ -129,15 +129,18 @@ def system_fonts() -> list[Path]:
     return found
 
 
+def usable_fonts() -> list[Path]:
+    """Every font file the captions can use: this system's and the ones in the user's own fonts folder."""
+    user = ROOT / "fonts"
+    own = [p for p in sorted(user.iterdir()) if p.suffix.lower() in (".ttf", ".otf")] if user.is_dir() else []
+    return [path for path in (*system_fonts(), *own) if path.is_file()]
+
+
 def prepare_fonts(folder: Path) -> Path:
     """libass in static Windows builds has no font config, so it gets one folder with every usable font."""
     folder.mkdir(parents=True, exist_ok=True)
-    sources = [path for path in system_fonts() if path.is_file()]
-    user = ROOT / "fonts"
-    if user.is_dir():
-        sources += [p for p in user.iterdir() if p.suffix.lower() in (".ttf", ".otf")]
-    for src in sources:
-        if src.is_file() and not (folder / src.name).exists():
+    for src in usable_fonts():
+        if not (folder / src.name).exists():
             try:
                 with atomic_path(folder / src.name) as tmp:
                     shutil.copyfile(src, tmp)

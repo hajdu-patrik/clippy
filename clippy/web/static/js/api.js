@@ -115,6 +115,9 @@ export const api = {
   refreshResults: () => request("/api/results/refresh", { method: "POST" }),
   playbook: () => request("/api/results/playbook"),
   syncResults: () => request("/api/results/sync", { method: "POST" }),
+  resultsProfiles: () => request("/api/results/profiles"),
+  saveResultsProfiles: (profiles) =>
+    request("/api/results/profiles", { method: "PUT", body: JSON.stringify({ profiles }) }),
   resultsOverview: () => request("/api/results/overview"),
   importResultsCsv: (csv, platform) =>
     request("/api/results/import-csv", { method: "POST", body: JSON.stringify({ csv, platform }) }),

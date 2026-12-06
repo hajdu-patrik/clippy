@@ -30,9 +30,9 @@ from ..concurrency import GuardedLLM
 from ..llm import create_llm
 from ..publish.registry import LABELS, PLATFORMS, POSTING
 from ..publish.oauth import OAuthFlows
-from ..settings import Settings
+from ..settings import LIMITS as SETTINGS_LIMITS, Settings
 from ..storage import Storage
-from . import agenda, results, schedule
+from . import agenda, profiles, results, schedule
 from .chats import ChatService, NotFound
 from .clips import ClipLibrary, ClipPresenter, rewrite_post_texts
 from .db import DB
@@ -112,6 +112,10 @@ class CsvImportBody(BaseModel):
     platform: Literal["tiktok", "youtube", "instagram", "facebook", "x"] = "tiktok"
 
 
+class ProfilesBody(BaseModel):
+    profiles: list[Annotated[str, StringConstraints(max_length=200)]] = Field(max_length=20)
+
+
 Platform = Literal[PLATFORMS]
 PostingPlatform = Literal[POSTING]
 
@@ -178,8 +182,11 @@ class KitPatch(BaseModel):
     font: str = Field(default="", max_length=40)
     highlight: str = Field(default="", max_length=20)
     uppercase: bool | None = None
+    caption_size: int | None = Field(default=None, ge=20, le=200)
+    caption_position: float | None = Field(default=None, ge=0, le=1)
     position: str = Field(default="top-right", max_length=20)
     width: float = Field(default=0.22, ge=0.05, le=0.5)
+    opacity: float = Field(default=1.0, ge=0.05, le=1)
 
 
 class LLMChoice(BaseModel):
@@ -378,17 +385,17 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
 
     @app.get("/api/glossary")
     def get_glossary():
-        from ..transcribe import read_glossary
-        return {"terms": read_glossary(storage)}
+        from ..transcribe import GLOSSARY_LIMITS, read_glossary
+        return {"terms": read_glossary(storage), **GLOSSARY_LIMITS}
 
     @app.put("/api/glossary")
     def put_glossary(body: GlossaryPatch):
-        from ..transcribe import save_glossary
-        return {"terms": save_glossary(storage, body.terms)}
+        from ..transcribe import GLOSSARY_LIMITS, save_glossary
+        return {"terms": save_glossary(storage, body.terms), **GLOSSARY_LIMITS}
 
     @app.get("/api/settings")
     def get_settings():
-        return settings.load()
+        return {**settings.load(), "limits": SETTINGS_LIMITS}
 
     @app.put("/api/settings")
     def put_settings(body: SettingsPatch):
@@ -398,6 +405,7 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
             rewrite_post_texts(db, runner.library, saved["profile_links"])
         if body.post_slots is not None:
             saved = settings.set_post_slots(schedule.clean_slots(body.post_slots))
+        saved = {**saved, "limits": SETTINGS_LIMITS}
         hub.publish(None, {"type": "settings", "settings": saved})
         return saved
 
@@ -593,7 +601,7 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
 
     @app.put("/api/kit")
     def put_kit(body: KitPatch):
-        kit.save(body.font, body.highlight, body.uppercase, body.position, body.width)
+        kit.save(**body.model_dump())
         return kit.present()
 
     @app.put("/api/kit/{slot}")
@@ -635,12 +643,20 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         hub.publish(None, {"type": "results"})
         return {"imported": imported, "overview": results.overview(db, storage)}
 
+    @app.get("/api/results/profiles")
+    def get_results_profiles():
+        return {"profiles": profiles.listing(storage)}
+
+    @app.put("/api/results/profiles")
+    def put_results_profiles(body: ProfilesBody):
+        return {"profiles": profiles.replace(storage, body.profiles)}
+
     @app.post("/api/results/sync")
-    async def sync_channel_results():
-        added = await run_in_threadpool(
-            feedback.sync_youtube_channel, storage, accounts.http, accounts.tokens("youtube"))
-        doc = feedback.save_playbook(storage, results.lessons(results.insights(db)))
-        return {"synced": added, "playbook": doc}
+    async def sync_results():
+        outcome = await run_in_threadpool(profiles.sync_all, storage, accounts)
+        feedback.save_playbook(storage, results.lessons(results.insights(db)))
+        hub.publish(None, {"type": "results"})
+        return {**outcome, "overview": results.overview(db, storage)}
 
     @app.get("/api/streamers")
     def list_streamers():

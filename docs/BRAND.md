@@ -34,19 +34,29 @@ symbol in `index.html`).
 
 ## Components
 
-The app follows the form language the big AI apps share (Claude, ChatGPT, Gemini) in Clippy's black and wine colours:
-neutral graphite (dark) or white and fog (light) surfaces, wine only for the filled button, the selection and focus;
-soft radii (`--r-sm` 8, `--r-md` 12, `--r-lg` 16, pills for the composer, chips and buttons), 1 px hairlines
-(`--line`, `--line-strong`), flat surfaces with `--shadow-float` only on floating layers. The stylesheet
-`clippy/web/static/style.css` imports `css/base.css` (tokens, controls), `shell.css` (sidebar, page frame),
-`chat.css`, `pages.css` and `overlays.css` (dialogs, toast).
+The app looks like a cutting room, not a chat toy: neutral graphite (dark) or white and fog (light) surfaces, wine only
+for the one filled button, the selection and focus; 1 px hairlines (`--line`, `--line-strong`), flat surfaces with
+`--shadow-float` only on floating layers, numbers in tabular figures. The stylesheet `clippy/web/static/style.css`
+imports `css/base.css` (tokens, controls), `shell.css` (sidebar, page frame), `chat.css`, `pages.css` and
+`overlays.css` (dialogs, toast).
 
-- Buttons (`.btn`, 40 px high, 32 px for `.sm`, 44 px on touch): pills with a hairline border; one filled wine
-  `.primary` per view, `.ghost` without a border, `.danger` for removing.
-- Surfaces (cards, rows, fields) are `--surface` with a 1 px `--line`; lists are one rounded group with hairline rows.
+- Shape: everything you can press or type into has the control radius `--r-ctl` (10 px; 8 px for the small size), cards
+  and groups `--r-md` (12 px), dialogs `--r-lg` (16 px). Full pills are only for status badges and the chat composer
+  with its round send button.
+- Size: a button and the field beside it have the same height (40 px, 32 px for `.sm`, 44 px on touch) and sit on one
+  line (`.token-row`). One filled wine `.btn.primary` per view at most; `.ghost` has no border, `.danger` removes.
+- Surfaces (cards, rows, fields) are `--surface` with a 1 px `--line`; lists are one rounded group with hairline rows,
+  every row the same height. A note that applies to several rows is written once under the group, not in each row.
+- A list the user fills in (posting times, names, profile links, profiles to read) is a `ListEditor`
+  (`js/listedit.js`): one field with Add, each entry checked before it is taken, shown as a chip or a row with its
+  own remove button, saved the moment it changes. No free text that has to be parsed, no separate Save button.
+- A number on a scale is a slider with its value beside it (`.range-row`, `bindRange`); a choice of two to five is a
+  segmented row of buttons, more than five a select.
+- A setting whose effect can be shown is shown in a live preview instead of explained in a tooltip; a page has no
+  help icons.
 - Section tabs (`.settings-tabs`, `.sub-tabs`) stay on one line and scroll sideways on a phone. Options most people
   never touch sit behind a closed disclosure (`.watch-add`) under a ready-made choice; it opens by itself only when the
-  saved state matches no ready-made choice. Hidden help tips take no room, so nothing scrolls sideways at 320 px.
+  saved state matches no ready-made choice. Nothing scrolls sideways at 320 px.
 - Every screen is a page in the main area (Projects, Calendar, Results, Daily picks, Watched channels, Campaigns, Brand
   kit, Settings): a title, one line on what it is for, at most one filled button, then one column of content. Only the
   quick Post and Copy steps are dialogs; on a phone (up to 560 px) the Post dialog fills the screen with its buttons

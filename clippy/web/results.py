@@ -287,6 +287,22 @@ def overview(db, storage, now: float | None = None) -> dict:
         slot["comments"] += int(st.get("comments") or 0)
         slot["shares"] += int(st.get("shares") or 0)
         slot["saved"] += int(st.get("saved") or 0)
+    outside = feedback.load(storage)
+    owned = {(p["platform"], str(p["remote_id"])) for p in posts if p.get("remote_id")}
+    outside_clips: set[str] = set()
+    outside_seen = 0.0
+    for pid, post in outside["posts"].items():
+        if not post["snapshots"] or (post["platform"], pid.rpartition(":")[2]) in owned:
+            continue
+        seen, views, likes, comments = post["snapshots"][-1][:4]
+        slot = by_platform.setdefault(post["platform"], {"platform": post["platform"], "posts": 0, "views": 0,
+                                                         "likes": 0, "comments": 0, "shares": 0, "saved": 0})
+        slot["posts"] += 1
+        slot["views"] += int(views)
+        slot["likes"] += int(likes)
+        slot["comments"] += int(comments)
+        outside_clips.add(post["clip"])
+        outside_seen = max(outside_seen, float(seen))
     hour_buckets: dict[int, list[tuple[float, float]]] = defaultdict(list)
     if ripe:
         measure = measures(ripe)
@@ -329,11 +345,14 @@ def overview(db, storage, now: float | None = None) -> dict:
             "kind": "hour", "title": f"Post around {best_hours[0]['hour']}",
             "detail": f"{best_hours[0]['factor']}x composite performance ({best_hours[0]['count']} clips).",
         })
-    last_read = max((float(p.get("stats_at") or 0.0) for p in posts), default=0.0)
+    last_read = max([float(p.get("stats_at") or 0.0) for p in posts] + [outside_seen])
+    totals = {"clips": len(posts) + len(outside_clips)}
+    totals.update({k: sum(p[k] for p in by_platform.values()) for k in ("views", "likes", "comments")})
     return {
         **base,
         "playbook": playbook,
-        "platforms": list(by_platform.values()),
+        "platforms": sorted(by_platform.values(), key=lambda p: p["views"], reverse=True),
+        "totals": totals,
         "entities": top_entities,
         "best_hours": best_hours[:5],
         "recommendations": recommendations,

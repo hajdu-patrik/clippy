@@ -230,6 +230,33 @@ def instagram_media(http, tokens: Tokens, codes: set[str]) -> dict[str, tuple[st
     return out
 
 
+def instagram_username(http, tokens: Tokens) -> str:
+    data = checked(http.get(f"{INSTAGRAM_GRAPH}/me", params={"fields": "username", "access_token": tokens.access_token},
+                            timeout=TIMEOUT), "Instagram")
+    return str(data.get("username") or "")
+
+
+def instagram_reels(http, tokens: Tokens, limit: int = 25) -> list[dict]:
+    """The connected account's newest Reels as {id, url, title, created, views, likes, comments}; a Reel whose
+    insights cannot be read is left out."""
+    data = checked(http.get(f"{INSTAGRAM_GRAPH}/me/media", timeout=TIMEOUT, params={
+        "fields": "id,caption,timestamp,permalink,media_product_type", "limit": limit,
+        "access_token": tokens.access_token}), "Instagram")
+    out = []
+    for item in data.get("data") or []:
+        if item.get("media_product_type") != "REELS" or not item.get("id"):
+            continue
+        try:
+            stats = instagram_stats(http, tokens, str(item["id"]), 0.0)
+        except ClippyError:
+            continue
+        out.append({"id": str(item["id"]), "url": str(item.get("permalink") or ""),
+                    "title": str(item.get("caption") or "").strip(),
+                    "created": _time(item.get("timestamp")), "seconds": None, "views": stats.views,
+                    "likes": stats.likes, "comments": stats.comments})
+    return out
+
+
 def instagram_stats(http, tokens: Tokens, media_id: str, duration: float) -> Stats:
     """Reel insights; the share watched is the average watch time over the clip's length (the API tells no
     retention curve for a Reel)."""

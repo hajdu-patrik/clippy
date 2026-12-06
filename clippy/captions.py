@@ -10,6 +10,8 @@ from .playbook import CAPTION_SIDE_MARGIN
 from .text import clean_text, ends_clause
 
 PLAY_W, PLAY_H = 1080, 1920
+CAPTION_SIZES = (56, 100)
+CAPTION_POSITIONS = (0.40, 0.78)
 
 
 @dataclass
@@ -31,6 +33,23 @@ class CaptionStyle:
     def font_name(self) -> str:
         """The font as a safe ASS style field (a comma would shift every column after it)."""
         return re.sub(r"[^\w \-]", "", self.font)[:40].strip() or "Arial Black"
+
+
+def caption_size(value) -> int | None:
+    """A chosen caption size kept inside what stays readable and on the frame; None when none is chosen."""
+    try:
+        return max(CAPTION_SIZES[0], min(CAPTION_SIZES[1], round(float(value))))
+    except (TypeError, ValueError):
+        return None
+
+
+def caption_position(value) -> float | None:
+    """A chosen height of the caption's bottom edge (share of the frame from the top), kept clear of the platforms' own
+    buttons and text; None when none is chosen."""
+    try:
+        return round(max(CAPTION_POSITIONS[0], min(CAPTION_POSITIONS[1], float(value))), 2)
+    except (TypeError, ValueError):
+        return None
 
 
 COLORS = {

@@ -473,7 +473,7 @@ def test_a_failed_job_is_fixed_and_tried_again_and_a_bad_clip_is_skipped(env, mo
 
 def test_profile_links_are_saved_locally_and_checked(env):
     client, runner, storage = env
-    assert client.get("/api/settings").json() == {"profile_links": [], "post_slots": []}
+    assert client.get("/api/settings").json() == {"profile_links": [], "post_slots": [], "limits": {"links": 6, "line": 200}}
     saved = client.put("/api/settings", json={"profile_links": "https://www.tiktok.com/@someone?lang=hu-HU\n\n"
                                                              "Insta: https://www.instagram.com/someone/"}).json()
     assert saved["profile_links"] == ["TikTok: https://www.tiktok.com/@someone?lang=hu-HU",

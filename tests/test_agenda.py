@@ -133,3 +133,12 @@ def test_a_planned_post_can_be_moved_and_a_timed_video_is_left_to_its_platform(w
     assert client.patch(f"/api/scheduled/{item['id']}", json={"at": later}).status_code == 404
     assert client.get("/api/schedule").json()["items"] == []
     assert TestClient(client.app).patch(f"/api/scheduled/{item['id']}", json={"at": later}).status_code == 403
+
+
+def test_the_limits_of_the_list_editors_come_from_the_server(web):
+    client, runner, db, storage = web
+    assert client.get("/api/schedule").json()["max_slots"] == schedule.MAX_SLOTS
+    assert client.get("/api/settings").json()["limits"] == {"links": 6, "line": 200}
+    terms = client.put("/api/glossary", json={"terms": ["Aréna", "x" * 90]}).json()
+    assert terms["max"] == 200 and terms["max_length"] == 60 and terms["terms"][1] == "x" * 60
+    assert client.get("/api/glossary").json()["terms"] == terms["terms"]

@@ -613,9 +613,13 @@ def read_glossary(storage) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+GLOSSARY_LIMITS = {"max": 200, "max_length": 60}
+
+
 def save_glossary(storage, terms: list[str] | str) -> list[str]:
-    items = [x.strip()[:60] for x in (re.split(r"[\n,]+", terms) if isinstance(terms, str) else terms) if str(x).strip()]
-    cleaned = list(dict.fromkeys(items))[:200]
+    items = [x.strip()[:GLOSSARY_LIMITS["max_length"]]
+             for x in (re.split(r"[\n,]+", terms) if isinstance(terms, str) else terms) if str(x).strip()]
+    cleaned = list(dict.fromkeys(items))[:GLOSSARY_LIMITS["max"]]
     write_json(storage.glossary_file, cleaned)
     return cleaned
 

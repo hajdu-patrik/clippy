@@ -61,5 +61,5 @@ def choices(db, media) -> list[dict]:
 def view(db, media, jobs, saved: list[str], now: float) -> dict:
     slots = saved_slots(db, saved)
     return {"items": entries(db, media, jobs, now), "choices": choices(db, media), "slots": slots,
-            "saved": bool(saved),
+            "saved": bool(saved), "max_slots": schedule.MAX_SLOTS,
             "free": schedule.next_slots(slots, FREE_SLOTS, schedule.taken_times(db, now, jobs), now)}

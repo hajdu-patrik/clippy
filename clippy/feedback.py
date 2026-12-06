@@ -478,6 +478,42 @@ def sync_youtube_channel(storage: Storage, http, tokens, limit: int = 50) -> int
     return added
 
 
+def add_profile_posts(data: dict, platform: str, handle: str, items: list[dict], now: float) -> int:
+    """Puts the posts read from a public profile into the store and returns the snapshots added: a known post gets
+    a snapshot (one an hour at most), a new one joins the clip its title clearly matches unless that clip already has
+    a post on this platform, and otherwise becomes a clip of its own."""
+    clips, posts = data["clips"], data["posts"]
+    added = 0
+    for item in items:
+        pid = f"{platform}:{item['id']}"
+        title = str(item.get("title") or "").strip()
+        entry = posts.get(pid)
+        if entry is None:
+            taken = {p["clip"] for p in posts.values() if p["platform"] == platform}
+            key = match({"text": title}, {k: c for k, c in clips.items() if k not in taken})
+            created = float(item.get("created") or now)
+            if key is None:
+                key = f"{'yt' if platform == 'youtube' else platform}:{item['id']}"
+                seconds = item.get("seconds")
+                clips.setdefault(key, {
+                    "video": str(item["id"]), "url": str(item.get("url") or ""), "where": f"{platform}:{handle}",
+                    "start": None, "end": None, "seconds": round(float(seconds), 1) if seconds else None,
+                    "artist": "", "date": datetime.fromtimestamp(created).strftime("%Y-%m-%d"),
+                    "title": title.splitlines()[0][:TITLE_CHARS] if title else "", "texts": [title] if title else []})
+            elif title and title not in clips[key]["texts"]:
+                clips[key]["texts"].append(title)
+            entry = posts[pid] = {"platform": platform, "created": created, "clip": key, "snapshots": []}
+        last = entry["snapshots"][-1] if entry["snapshots"] else [0, 0, 0, 0]
+        snap = [now, int(item.get("views") or 0),
+                int(last[2] if item.get("likes") is None else item["likes"]),
+                int(last[3] if item.get("comments") is None else item["comments"])]
+        if not any(abs(s[0] - now) < 3600 for s in entry["snapshots"]):
+            entry["snapshots"].append(snap)
+            entry["snapshots"].sort()
+            added += 1
+    return added
+
+
 def build_playbook(storage: Storage, db_lessons: str = "") -> dict:
     """A structured Channel Playbook combining outside logs and in-app post analytics."""
     data = load(storage)

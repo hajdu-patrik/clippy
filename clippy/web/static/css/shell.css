@@ -20,7 +20,7 @@
 .brand-mark { width: 28px; height: 28px; }
 .wordmark { font: 600 17px/1.2 var(--font); letter-spacing: -.01em; }
 .new-chat { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 40px; padding: 0 16px;
-  border: 0; border-radius: var(--r-pill); background: var(--accent-tint); color: var(--fg); font: 500 var(--fs-sm)/1.2 var(--font);
+  border: 0; border-radius: var(--r-ctl); background: var(--accent-tint); color: var(--fg); font: 500 var(--fs-sm)/1.2 var(--font);
   text-align: left; cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .new-chat svg { width: 18px; height: 18px; color: var(--accent-text); flex: none; }
@@ -100,7 +100,6 @@
   overflow-wrap: anywhere; }
 .page-body > section > h3:first-child { margin-top: 0; }
 .page .watch-add { margin-top: 16px; }
-.page .links .btn { margin-top: 4px; }
 @media (min-width: 561px) {
   .page-head { padding-top: 32px; }
   .page-head h1 { font-size: var(--fs-2xl); }
@@ -134,8 +133,6 @@
 @media (max-width: 560px) {
   .page-head { padding-top: 12px; padding-bottom: 20px; }
   .page-head .btn { width: 100%; }
-  .page-head .row-actions { width: 100%; flex-wrap: nowrap; }
-  .page-head .row-actions .btn { width: auto; flex: 1 1 0; min-width: 0; }
   .page-body > section { padding: 24px 0; }
 }
 @media (max-width: 360px) {

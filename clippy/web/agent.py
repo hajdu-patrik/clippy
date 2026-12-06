@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from .. import categories, i18n, playbook, streamers
-from ..captions import COLORS
+from ..captions import CAPTION_POSITIONS, CAPTION_SIZES, COLORS
 from ..download import is_list_url
 from ..render import LAYOUTS
 from ..tools import fmt_ts
@@ -23,6 +23,8 @@ OPTION_SPEC: dict[str, tuple] = {
     "highlight": ("enum", tuple(COLORS)),
     "uppercase": ("bool",),
     "font": ("str", 40),
+    "caption_size": ("int", *CAPTION_SIZES),
+    "caption_position": ("float", *CAPTION_POSITIONS),
     "layout": ("enum", tuple(LAYOUTS)),
     "tighten": ("bool",),
     "punch": ("bool",),
@@ -33,7 +35,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "vocab": ("str", 200),
     "instructions": ("str", 400),
 }
-RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "layout", "tighten", "punch", "audio", "duck"}
+RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "caption_size", "caption_position", "layout", "tighten", "punch", "audio", "duck"}
 
 SYSTEM_PROMPT = """You are the assistant of "Clippy", a local app that cuts videos (YouTube, TikTok, Instagram, Twitch, Kick, Facebook… or long podcasts) into
 vertical short clips (TikTok, YouTube Shorts, Reels). A new clip is only the moment, framed vertically, with

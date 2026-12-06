@@ -18,7 +18,7 @@ from . import align, audio, audio_events, content, covers, feedback, i18n, separ
 from .boundaries import MAX_LANDING, SPEECH_WINDOW, Boundaries, landing
 from .analysis import ClipAnalysis
 from .analysis_cache import cached_analysis, keep, prepare
-from .captions import CaptionStyle
+from .captions import PLAY_H, CaptionStyle, caption_position, caption_size
 from .concurrency import GPU, SOURCE, GuardedLLM
 from .download import (Remote, cached_video, fetch, fetch_audio, fetch_chat, fetch_video, is_url, keep_meta, probe,
                        read_meta)
@@ -72,6 +72,8 @@ class Options:
     highlight: str = "yellow"
     uppercase: bool = True
     font: str = "Arial Black"
+    caption_size: int | None = None
+    caption_position: float | None = None
     tighten: bool = True
     punch: bool = False
     audio: str = "voice"
@@ -97,9 +99,18 @@ class Options:
             d["avoid"] = content.wanted(d["avoid"], "")
         return cls(**d)
 
+    def caption_style(self) -> CaptionStyle:
+        """The caption look; a size or a height that is not chosen stays the renderer's own."""
+        style = CaptionStyle(font=self.font, highlight=self.highlight, uppercase=self.uppercase)
+        if (size := caption_size(self.caption_size)) is not None:
+            style.size = size
+        if (position := caption_position(self.caption_position)) is not None:
+            style.margin_v = round((1 - position) * PLAY_H)
+        return style
+
     def render_settings(self, hook: str, audio_src: Path | None, translate=None) -> RenderSettings:
         return RenderSettings(translate=translate,
-            layout=self.layout, style=CaptionStyle(font=self.font, highlight=self.highlight, uppercase=self.uppercase),
+            layout=self.layout, style=self.caption_style(),
             hook=hook if self.hook else "", cta=self.cta, facecam=self.facecam, tighten=self.tighten,
             punch=self.punch, audio_mode=self.audio, encoder=self.encoder, audio_src=audio_src)
 

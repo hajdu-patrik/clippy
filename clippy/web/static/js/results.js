@@ -2,11 +2,22 @@ import { api } from "./api.js";
 import { isActive } from "./views.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
+import { ListEditor } from "./listedit.js";
+import { LABELS, platformIcon } from "./platforms.js";
 import { $, esc, toast } from "./util.js";
 
 let found = null;
 let playbook = null;
 let overview = null;
+let profileEditor = null;
+
+const PROFILES = {
+  "youtube.com": ["youtube", /^@([a-z0-9._-]{3,30})(?:\/shorts)?$/, (h) => `https://www.youtube.com/@${h}`],
+  "tiktok.com": ["tiktok", /^@([a-z0-9._]{2,24})$/, (h) => `https://www.tiktok.com/@${h}`],
+  "instagram.com": ["instagram", /^([a-z0-9._]{1,30})$/, (h) => `https://www.instagram.com/${h}`],
+};
+const NOT_HANDLES = new Set(["p", "reel", "reels", "tv", "stories", "explore", "accounts", "direct", "about", "legal",
+  "web", "developer", "challenge", "directory"]);
 
 function valueText(f) {
   if (f.dimension === "hook") return t(`hooktype.${f.value}`);
@@ -16,6 +27,43 @@ function valueText(f) {
   if (f.dimension === "formula") return t(`results.formula.${f.value}`);
   if (f.dimension === "variant") return t(`results.variant.${f.value}`);
   return f.value;
+}
+
+function parseProfile(raw) {
+  const bad = { error: t("results.profileBad") };
+  let link;
+  try { link = new URL(raw); } catch { return bad; }
+  const rule = PROFILES[link.hostname.toLowerCase().replace(/^(www|m)\./, "")];
+  if (!rule || link.protocol !== "https:" || link.username || link.password || link.port) return bad;
+  const hit = rule[1].exec(link.pathname.replace(/^\/+|\/+$/g, "").toLowerCase());
+  if (!hit || NOT_HANDLES.has(hit[1])) return bad;
+  return { value: { url: rule[2](hit[1]), platform: rule[0], handle: hit[1] } };
+}
+
+function ago(seconds) {
+  const diff = seconds - Date.now() / 1000;
+  const rtf = new Intl.RelativeTimeFormat(document.documentElement.lang || undefined, { numeric: "auto" });
+  const [unit, size] = [["day", 86400], ["hour", 3600], ["minute", 60]].find(([, s]) => Math.abs(diff) >= s) || ["second", 1];
+  return rtf.format(Math.round(diff / size), unit);
+}
+
+function profileState(p) {
+  if (p.problem) {
+    const text = esc(tx(p.problem, t("results.profileBad")));
+    return `<small class="profile-state bad">${p.problem.key === "profile.needs_instagram" ? `<a href="#/settings">${text}</a>` : text}</small>`;
+  }
+  const text = p.read_at ? t("results.profileRead", { n: p.clips, when: ago(p.read_at) }) : t("results.profileNew");
+  return `<small class="profile-state">${esc(text)}</small>`;
+}
+
+function profileRow(p) {
+  return `<span class="profile-row">${platformIcon(p.platform)}<span class="profile-text"><b>@${esc(p.handle)}</b>${profileState(p)}</span></span>`;
+}
+
+function platformRow(p) {
+  const nums = [["pfClips", p.posts], ["pfViews", p.views], ["pfLikes", p.likes], ["pfComments", p.comments]]
+    .map(([key, n]) => `<span>${esc(t(`results.${key}`, { n: fmtNum(n) }))}</span>`).join("");
+  return `<li class="platform-row">${platformIcon(p.platform)}<b>${esc(LABELS[p.platform] || p.platform)}</b><span class="platform-nums">${nums}</span></li>`;
 }
 
 const fmtNum = (n) => new Intl.NumberFormat(document.documentElement.lang || undefined).format(Number(n || 0));
@@ -52,23 +100,22 @@ function playbookRow(item, up) {
 function renderOverviewBlocks() {
   const kpis = $("#resultsKpis");
   if (kpis && overview) {
-    const plats = overview.platforms || [];
-    const totalViews = plats.reduce((a, p) => a + (p.views || 0), 0);
-    const totalLikes = plats.reduce((a, p) => a + (p.likes || 0), 0);
-    const totalComments = plats.reduce((a, p) => a + (p.comments || 0), 0);
-    const totalClips = (overview.measured || 0) + (overview.playbook?.total_clips || 0);
-    kpis.innerHTML = totalClips ? [
-      ["Measured clips", fmtNum(totalClips)],
-      ["Tracked views", fmtNum(totalViews)],
-      ["Likes", fmtNum(totalLikes)],
-      ["Comments", fmtNum(totalComments)],
-    ].map(([lbl, val]) => `<div class="kpi"><span>${esc(lbl)}</span><b>${esc(val)}</b></div>`).join("") : "";
+    const totals = overview.totals || {};
+    kpis.innerHTML = totals.clips ? [
+      ["results.kpiClips", totals.clips],
+      ["results.kpiViews", totals.views],
+      ["results.kpiLikes", totals.likes],
+      ["results.kpiComments", totals.comments],
+    ].map(([key, val]) => `<div class="kpi"><span>${esc(t(key))}</span><b>${esc(fmtNum(val))}</b></div>`).join("") : "";
   }
+  const plats = overview?.platforms || [];
+  $("#resultsPlatformsBox").hidden = !plats.length;
+  $("#resultsPlatforms").innerHTML = plats.map(platformRow).join("");
   const lastEl = $("#resultsLastSynced");
   if (lastEl) {
     const ts = overview?.last_synced;
     lastEl.hidden = !ts;
-    if (ts) lastEl.textContent = `Last updated: ${new Date(ts * 1000).toLocaleString()}`;
+    if (ts) lastEl.textContent = t("results.updated", { when: new Date(ts * 1000).toLocaleString() });
   }
   const recs = overview?.recommendations || [];
   const recsBox = $("#resultsRecsBox"), recsList = $("#resultsRecs");
@@ -123,6 +170,7 @@ function render() {
   const list = $("#resultsList");
   if (!list || !found) return;
   const summary = $("#resultsSummary");
+  summary.hidden = !found.measured && Boolean(found.totals?.clips);
   if (!found.measured) summary.textContent = t("results.none");
   else if (found.compared < 5) summary.textContent = t("results.few", { n: found.measured });
   else if (!found.findings.length) summary.textContent = t("results.nothing", { n: found.compared });
@@ -134,7 +182,17 @@ function render() {
   $("#resultsAnalytics").hidden = found.analytics !== false;
 }
 
+async function loadProfiles() {
+  try {
+    const { profiles } = await api.resultsProfiles();
+    if (!$("#resultsProfiles input")?.value) profileEditor.set(profiles);
+  } catch (err) {
+    toast(tx(err.t, err.message));
+  }
+}
+
 export async function loadResults() {
+  loadProfiles();
   try {
     overview = await api.resultsOverview();
     found = overview;
@@ -151,24 +209,10 @@ async function refresh() {
   const button = $("#resultsRefresh");
   button.disabled = true;
   try {
-    const answer = await api.refreshResults();
+    const measured = await api.refreshResults();
+    const synced = await api.syncResults();
     await loadResults();
-    toast(t("results.read", { n: answer.read }));
-  } catch (err) {
-    toast(tx(err.t, err.message));
-  } finally {
-    button.disabled = false;
-  }
-}
-
-async function syncYouTube() {
-  const button = $("#resultsSync");
-  if (!button) return;
-  button.disabled = true;
-  try {
-    const answer = await api.syncResults();
-    await loadResults();
-    toast(t("results.synced", { n: answer.synced || 0 }));
+    toast(t("results.read", { n: (measured.read || 0) + (synced.synced || 0) }));
   } catch (err) {
     toast(tx(err.t, err.message));
   } finally {
@@ -199,7 +243,12 @@ async function importCsv() {
 
 export function bindResults() {
   $("#resultsRefresh").addEventListener("click", refresh);
-  $("#resultsSync")?.addEventListener("click", syncYouTube);
+  profileEditor = new ListEditor($("#resultsProfiles"), {
+    type: "url", variant: "rows", label: t("results.profilesLabel"), placeholder: t("results.profilesPlaceholder"),
+    max: 6, maxLength: 200, parse: parseProfile, show: profileRow, name: (p) => p.url,
+    save: async (next) => (await api.saveResultsProfiles(next.map((p) => p.url))).profiles,
+  });
+  profileEditor.set([]);
   $("#resultsImportBtn")?.addEventListener("click", importCsv);
   $("#resultsImportFile")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];

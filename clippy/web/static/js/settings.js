@@ -2,7 +2,8 @@ import { api } from "./api.js";
 import { t, tx } from "./i18n.js";
 import { bindLlm, loadLlm } from "./llm.js";
 import { onLive } from "./live.js";
-import { platformIcon } from "./platforms.js";
+import { ListEditor } from "./listedit.js";
+import { LABELS, platformIcon } from "./platforms.js";
 import { loadAccounts } from "./publish.js";
 import { state } from "./state.js";
 import { bindKit, loadKit } from "./kit.js";
@@ -12,9 +13,11 @@ import { bindWatches, loadWatches } from "./watches.js";
 import { isActive, onView } from "./views.js";
 import { formatBytes } from "./sidebar.js";
 import { $, copyText, esc, toast } from "./util.js";
-import { actions, button } from "./ui.js";
+import { actions, blank, button } from "./ui.js";
 
 let storageCache = null;
+let glossary = null;
+let profileLinks = null;
 
 function showSettingsTab(tab) {
   document.querySelectorAll("#settingsTabs [data-stab]").forEach((btn) =>
@@ -27,27 +30,12 @@ function showSettingsTab(tab) {
 }
 
 async function loadGlossary() {
-  const box = $("#glossaryInput");
-  if (!box) return;
   try {
     const res = await api.glossary();
-    box.value = (res.terms || []).join("\n");
+    glossary ||= new ListEditor($("#glossary"), { label: t("asr.title"), placeholder: t("asr.placeholder"),
+      max: res.max, maxLength: res.max_length, save: async (terms) => (await api.saveGlossary(terms)).terms });
+    glossary.set(res.terms);
   } catch {}
-}
-
-async function saveGlossary() {
-  const btn = $("#glossarySave");
-  if (!btn) return;
-  btn.disabled = true;
-  try {
-    const res = await api.saveGlossary($("#glossaryInput").value);
-    $("#glossaryInput").value = (res.terms || []).join("\n");
-    toast(t("asr.glossarySaved", { n: (res.terms || []).length }));
-  } catch (err) {
-    toast(tx(err.t, err.message));
-  } finally {
-    btn.disabled = false;
-  }
 }
 
 function renderStorage(s) {
@@ -109,7 +97,7 @@ function accountActions(name, a) {
       attrs: named("accounts.disconnectFor", a) }));
   }
   if (a.configured) {
-    return actions(keys, button(t("accounts.signIn", { platform: a.label }), { variant: "primary", data: data("signin") }));
+    return actions(keys, button(t("accounts.signIn"), { variant: "", data: data("signin"), attrs: named("accounts.signInFor", a) }));
   }
   return actions(button(t("accounts.setup"), { variant: "", data: data("setup"), attrs: named("accounts.setupFor", a) }));
 }
@@ -123,21 +111,21 @@ function keyField(name, f) {
       placeholder="${esc(f.set ? t("accounts.keepSaved") : "")}"></label>`;
 }
 
-function tokenForm() {
-  return `<div class="acct-setup"><label for="igToken">${esc(t("accounts.tokenLabel"))}</label>
+function tokenForm(name) {
+  return `<li class="account-setup" data-platform="${name}"><label for="igToken">${esc(t("accounts.tokenLabel"))}</label>
     <p class="hint" id="igTokenHint">${esc(t("accounts.tokenHint"))}</p>
     <input class="field" id="igToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"
       maxlength="2000" placeholder="IGAA…" aria-describedby="igTokenHint">
     ${actions(button(t("accounts.back"), { data: { account: "back" } }),
-      button(t("accounts.tokenSave"), { variant: "primary", data: { account: "token-save" } }))}</div>`;
+      button(t("accounts.tokenSave"), { variant: "primary", data: { account: "token-save" } }))}</li>`;
 }
 
 function setupPanel(name, a) {
-  if (pasting) return tokenForm();
+  if (pasting) return tokenForm(name);
   const paste = a.pasteable
     ? `<button type="button" class="link-btn" data-account="token">${esc(t("accounts.pasteInstead"))}</button>` : "";
   const forget = a.saved ? button(t("accounts.forget"), { variant: "ghost danger", data: { account: "forget", platform: name } }) : "";
-  return `<div class="acct-setup"><ol class="setup-steps">
+  return `<li class="account-setup" data-platform="${name}"><ol class="setup-steps">
     <li><span>${esc(t(`accounts.app.${name}`))}</span>
       <a href="${esc(a.console)}" target="_blank" rel="noopener noreferrer">${esc(t("accounts.openConsole"))}</a></li>
     <li><span>${esc(t("accounts.redirectStep"))}</span>
@@ -146,34 +134,35 @@ function setupPanel(name, a) {
       <div class="setup-fields">${a.fields.map((f) => keyField(name, f)).join("")}</div></li></ol>
     ${paste}
     ${actions(forget, button(t("settings.cancel"), { data: { account: "cancel" } }),
-      button(t("accounts.saveSignIn"), { variant: "primary", data: { account: "save", platform: name } }))}</div>`;
+      button(t("accounts.saveSignIn"), { variant: "primary", data: { account: "save", platform: name } }))}</li>`;
 }
 
-function accountCard(name, a, here) {
+function accountRow(name, a, here) {
   const open = here && opened === name;
   const until = a.connected && a.expires && !a.lasting ? ` · ${t("accounts.until", { date: dateText(a.expires) })}` : "";
-  const status = a.connected ? t("accounts.signedInAs", { name: a.name || a.label }) + until
-    : t(a.configured ? "accounts.ready" : "accounts.needsSetup");
+  const status = a.connected ? t("accounts.signedInAs", { name: a.name || a.label }) + until : t("accounts.off");
   const notice = state.accounts?.notices?.[name];
-  return `<li class="acct${a.connected ? " on" : ""}${open ? " open" : ""}" data-platform="${name}">
-    <div class="acct-head">${platformIcon(name)}<div class="acct-name"><b>${esc(a.label)}</b>
-      <span class="acct-tag">${esc(t(a.posting ? "accounts.canPost" : "accounts.connectOnly"))}</span></div>
-      <span class="acct-status${a.connected ? " on" : ""}">${esc(t(a.connected ? "accounts.on" : "accounts.off"))}</span></div>
-    <p class="acct-state">${esc(status)}</p>
-    ${a.posting ? "" : `<p class="acct-note">${esc(t("accounts.noPosting", { platform: a.label }))}</p>`}
-    ${notice ? `<p class="account-error" role="alert">${esc(tx(notice, ""))}</p>` : ""}
-    ${open ? setupPanel(name, a) : ""}
-    ${here && !open ? `<div class="acct-foot">${accountActions(name, a)}</div>` : ""}</li>`;
+  return `<li class="account platform${a.connected ? " on" : ""}" data-platform="${name}">${platformIcon(name)}
+    <div><b>${esc(a.label)}</b><span class="account-state">${esc(status)}</span>
+    ${notice ? `<span class="account-error" role="alert">${esc(tx(notice, ""))}</span>` : ""}</div>
+    ${here && !open ? accountActions(name, a) : ""}</li>${open ? setupPanel(name, a) : ""}`;
+}
+
+function accountGroup(title, hint, rows) {
+  return rows.length ? `<h4 class="day">${esc(title)}</h4><ul class="account-list">${rows.join("")}</ul>${hint ? `<p class="hint">${esc(hint)}</p>` : ""}` : "";
 }
 
 function renderAccounts() {
   const data = state.accounts;
   const list = $("#accountList");
   if (!data) {
-    list.innerHTML = `<li class="acct wide"><span class="account-state">${esc(t("accounts.loading"))}</span></li>`;
+    list.innerHTML = blank(t("accounts.loading"));
     return;
   }
-  list.innerHTML = Object.entries(data.accounts).map(([name, a]) => accountCard(name, a, data.here)).join("");
+  const rows = (posting) => Object.entries(data.accounts).filter(([, a]) => Boolean(a.posting) === posting)
+    .map(([name, a]) => accountRow(name, a, data.here));
+  list.innerHTML = accountGroup(t("accounts.groupPost"), "", rows(true))
+    + accountGroup(t("accounts.groupChannel"), t("accounts.channelHint"), rows(false));
   $("#accountsHere").hidden = data.here;
 }
 
@@ -193,33 +182,62 @@ function openSettings() {
   document.dispatchEvent(new CustomEvent("clippy:settingsOpen"));
 }
 
-function openBrand() {
-  $("#profileLinks").value = (state.settings.profile_links || []).join("\n");
-  loadKit();
+const SITE_OF = { "youtube.com": "YouTube", "youtu.be": "YouTube", "tiktok.com": "TikTok", "instagram.com": "Instagram",
+  "facebook.com": "Facebook", "x.com": "X", "twitter.com": "X", "twitch.tv": "Twitch", "kick.com": "Kick", "threads.net": "Threads" };
+
+function siteName(host) {
+  const bare = host.replace(/^(www|m)\./, "");
+  const known = Object.keys(SITE_OF).find((domain) => bare === domain || bare.endsWith(`.${domain}`));
+  return known ? SITE_OF[known] : bare;
 }
 
-async function saveLinks() {
-  const button = $("#linksSave");
-  button.disabled = true;
+function parseLink(raw) {
+  let url;
   try {
-    state.settings = await api.saveProfileLinks($("#profileLinks").value);
-    toast(t("settings.saved"));
-  } catch (err) {
-    toast(t("settings.failed", { error: tx(err.t, err.message) }));
-  } finally {
-    button.disabled = false;
+    url = new URL(raw);
+  } catch {
+    return { error: t("settings.linkBad") };
   }
+  if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) return { error: t("settings.linkBad") };
+  const value = `${siteName(url.hostname)}: ${url.href}`;
+  const max = state.settings.limits?.line;
+  return max && value.length > max ? { error: t("settings.linkLong", { max }) } : { value };
+}
+
+function splitLink(item) {
+  const at = item.search(/https?:\/\//);
+  return at < 0 ? { label: "", url: item } : { label: item.slice(0, at).replace(/:\s*$/, ""), url: item.slice(at) };
+}
+
+function showLink(item) {
+  const { label, url } = splitLink(item);
+  const platform = Object.keys(LABELS).find((name) => LABELS[name] === label);
+  return `${platform ? platformIcon(platform, "sm") : ""}<span class="link-text"><b>${esc(label || url)}</b>${label ? `<small>${esc(url)}</small>` : ""}</span>`;
+}
+
+function openBrand() {
+  const links = state.settings.profile_links || [];
+  profileLinks ||= new ListEditor($("#profileLinks"), { type: "url", variant: "rows", label: t("settings.links"),
+    placeholder: t("settings.linkPlaceholder"), max: state.settings.limits?.links, maxLength: state.settings.limits?.line,
+    parse: parseLink, show: showLink, name: (item) => splitLink(item).url,
+    save: async (items) => {
+      state.settings = await api.saveProfileLinks(items.join("\n"));
+      return state.settings.profile_links;
+    } });
+  profileLinks.max = state.settings.limits?.links;
+  profileLinks.set(links);
+  loadKit();
 }
 
 function openSetup(platform) {
   opened = platform;
   pasting = false;
   renderAccounts();
-  $(`#accountList li[data-platform="${platform}"] .acct-setup input`)?.focus();
+  $(`#accountList .account-setup[data-platform="${platform}"] input`)?.focus();
 }
 
 async function saveAndSignIn(button) {
-  const card = button.closest(".acct");
+  const card = button.closest(".account-setup");
   const inputs = [...card.querySelectorAll(".setup-fields input")];
   const missing = inputs.find((i) => i.dataset.required && !i.value.trim());
   inputs.forEach((i) => (i === missing ? i.setAttribute("aria-invalid", "true") : i.removeAttribute("aria-invalid")));
@@ -301,19 +319,17 @@ export function bindSettings() {
   onView("daily", loadPicks);
   onView("watched", loadWatches);
   onView("results", loadResults);
-  $("#linksSave").addEventListener("click", saveLinks);
   $("#settingsTabs")?.addEventListener("click", (e) => {
     const tab = e.target.closest("button[data-stab]")?.dataset.stab;
     if (tab) showSettingsTab(tab);
   });
-  $("#glossarySave")?.addEventListener("click", saveGlossary);
   $("#storageRefresh")?.addEventListener("click", loadStorage);
   $("#storageGcBtn")?.addEventListener("click", runStorageGc);
   $("#accountList").addEventListener("click", onAccount);
   $("#accountList").addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
     e.preventDefault();
-    e.target.closest(".acct").querySelector('button[data-account="token-save"], button[data-account="save"]')?.click();
+    e.target.closest(".account-setup")?.querySelector('button[data-account="token-save"], button[data-account="save"]')?.click();
   });
   bindLlm();
   bindPicks();
