@@ -161,7 +161,7 @@
         <div class="empty" id="empty">
           <svg class="empty-logo" aria-hidden="true"><use href="#mark"/></svg>
           <h1 data-i18n="empty.title">What should we clip today?</h1>
-          <p data-i18n="empty.text">Paste a video link and describe the clips you want.</p>
+          <p data-i18n="empty.text">Paste a video link and say what you want, or start from a preset below. Everything runs on this computer.</p>
           <div class="chips" id="chips">
             <button class="chip" type="button" data-prompt="podcast"><svg aria-hidden="true"><use href="#i-mic"/></svg><span data-i18n="chip.podcast">Podcast</span></button>
             <button class="chip" type="button" data-prompt="gameplay"><svg aria-hidden="true"><use href="#i-game"/></svg><span data-i18n="chip.gameplay">Facecam stream</span></button>
@@ -187,8 +187,8 @@
       <div class="notice" role="note">
         <svg aria-hidden="true"><use href="#i-calendar"/></svg>
         <div>
-          <p data-i18n="sched.rule">YouTube keeps the time itself: the video is uploaded now and goes public at its time, even when Clippy and this computer are off. The other platforms wait here, so Clippy has to be running at their time.</p>
-          <p data-i18n="sched.studioWhy">Clippy's YouTube access can upload videos but cannot change or delete them. To move or remove one, use YouTube Studio.</p>
+          <p data-i18n="sched.rule">YouTube publishes at the set time even when Clippy is off. The other platforms need Clippy running at that time.</p>
+          <p data-i18n="sched.studioWhy">To move or remove a YouTube post, use YouTube Studio.</p>
         </div>
       </div>
       <details class="watch-add" id="schedSlotsBox">
@@ -246,11 +246,11 @@
         <header class="page-head">
           <div>
             <h1 id="resultsPageTitle" data-i18n="results.title">Results</h1>
-            <p class="page-lead" data-i18n="results.lead">How your posted clips perform, who resonates most, and what Clippy learns for the next video.</p>
+            <p class="page-lead" data-i18n="results.lead">How your posted clips perform and what Clippy learns from them.</p>
           </div>
           <div class="row-actions">
-            <button type="button" class="btn sm ghost" id="resultsRefresh" data-i18n="results.refresh">Read the numbers now</button>
-            <button type="button" class="btn sm primary" id="resultsSync" data-i18n="results.sync">Sync YouTube Shorts</button>
+            <button type="button" class="btn sm ghost" id="resultsRefresh" data-i18n="results.refresh">Refresh</button>
+            <button type="button" class="btn sm primary" id="resultsSync" data-i18n="results.sync">Sync YouTube</button>
           </div>
         </header>
         <div class="page-body">
@@ -262,7 +262,7 @@
 
             <div class="results-block" id="resultsRecsBox" hidden>
               <h2 class="results-sub" data-i18n="results.recsTitle">What to make next</h2>
-              <p class="hint" data-i18n="results.recsHint">Actionable guidance learned from your views, likes, comments, saves, and 3-second retention.</p>
+              <p class="hint" data-i18n="results.recsHint">Learned from your views, likes, saves and who stays past the first 3 seconds.</p>
               <ul class="rec-grid" id="resultsRecs"></ul>
             </div>
 
@@ -313,7 +313,7 @@
         </div>
       </div>
       <div class="page" id="view-daily" hidden>
-        <header class="page-head"><div><h1 id="picksTitle" data-i18n="picks.title">Daily picks</h1><p class="page-lead" data-i18n="picks.hint">Every day the most watched streamer moments of a game become clips, each with a time to post it.</p></div></header>
+        <header class="page-head"><div><h1 id="picksTitle" data-i18n="picks.title">Daily picks</h1><p class="page-lead" data-i18n="picks.hint">Every day the most watched moments of a game become clips, each with a time to post it.</p></div></header>
         <div class="page-body">
           <nav class="sub-tabs" aria-label="Automations">
             <a class="seg-tab" href="#/daily" aria-current="page"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
@@ -356,7 +356,7 @@
         </div>
       </div>
       <div class="page" id="view-watched" hidden>
-        <header class="page-head"><div><h1 id="watchesTitle" data-i18n="watch.title">Watched channels</h1><p class="page-lead" data-i18n="watch.hint">New videos of these channels become clips by themselves.</p></div></header>
+        <header class="page-head"><div><h1 id="watchesTitle" data-i18n="watch.title">Watched channels</h1><p class="page-lead" data-i18n="watch.hint">New videos from these channels become clips automatically, each in its own chat.</p></div></header>
         <div class="page-body">
           <nav class="sub-tabs" aria-label="Automations">
             <a class="seg-tab" href="#/daily"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
@@ -415,7 +415,7 @@
         </div>
       </div>
       <div class="page" id="view-campaigns" hidden>
-        <header class="page-head"><div><h1 id="campaignsTitle" data-i18n="camp.title">Campaigns</h1><p class="page-lead" data-i18n="camp.hint">Clipping campaigns for a streamer, a podcast or a brand: the brief, the moments to clip, the clippers' posts and what each one earns.</p></div><button type="button" class="btn primary" id="campNew" data-i18n="camp.new">New campaign</button></header>
+        <header class="page-head"><div><h1 id="campaignsTitle" data-i18n="camp.title">Campaigns</h1><p class="page-lead" data-i18n="camp.hint">Clip for a streamer, podcast or brand: the brief, the moments, the posts and what each earns.</p></div><button type="button" class="btn primary" id="campNew" data-i18n="camp.new">New campaign</button></header>
         <div class="page-body">
           <nav class="sub-tabs" aria-label="Automations">
             <a class="seg-tab" href="#/daily"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
@@ -463,7 +463,7 @@
         </div>
       </div>
       <div class="page" id="view-brand" hidden>
-        <header class="page-head"><div><h1 id="kitTitle" data-i18n="kit.title">Brand kit</h1><p class="page-lead" data-i18n="kit.hint">Every new clip gets this look automatically: captions, highlight colour, logo placement, intro, outro, and footer links.</p></div></header>
+        <header class="page-head"><div><h1 id="kitTitle" data-i18n="kit.title">Brand kit</h1><p class="page-lead" data-i18n="kit.hint">The look every new clip gets. Everything here is optional.</p></div></header>
         <div class="page-body">
           <section class="kit" aria-labelledby="kitTitle">
             <div class="kit-studio">
@@ -554,23 +554,23 @@
         <header class="page-head">
           <div>
             <h1 id="settingsTitle" data-i18n="settings.title">Settings</h1>
-            <p class="page-lead" data-i18n="settings.lead">Configure AI models &amp; fallback order, channel glossary, connected accounts, and disk cleanup.</p>
+            <p class="page-lead" data-i18n="settings.lead">AI, transcripts, accounts and storage.</p>
           </div>
         </header>
         <div class="page-body">
           <div class="settings-tabs" id="settingsTabs" role="tablist" aria-label="Settings sections">
-            <button type="button" class="seg-tab" role="tab" aria-selected="true" data-stab="ai" data-i18n="settings.tabAi">AI &amp; Fallback</button>
-            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="asr" data-i18n="settings.tabAsr">Transcript &amp; Glossary</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="true" data-stab="ai" data-i18n="settings.tabAi">AI</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="asr" data-i18n="settings.tabAsr">Transcript</button>
             <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="accounts" data-i18n="settings.tabAccounts">Accounts</button>
-            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="storage" data-i18n="settings.tabStorage">Storage &amp; Cleanup</button>
+            <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="storage" data-i18n="settings.tabStorage">Storage</button>
             <button type="button" class="seg-tab" role="tab" aria-selected="false" data-stab="notify" data-i18n="settings.tabNotify">Notifications</button>
           </div>
 
           <section class="llm settings-panel" data-spanel="ai" aria-labelledby="llmTitle">
             <div class="section-head">
               <div>
-                <h3 id="llmTitle" data-i18n="llm.title">AI &amp; Fallback Chain</h3>
-                <p class="hint" data-i18n="llm.hint">Pick a ready-made setup or order your own fallback chain. If your primary model hits a quota limit, Clippy switches automatically to the next one.</p>
+                <h3 id="llmTitle" data-i18n="llm.title">AI models</h3>
+                <p class="hint" data-i18n="llm.hint">Pick a setup. When a model hits its limit, Clippy moves on to the next one.</p>
               </div>
             </div>
             <p class="hint warn" id="llmFirst" hidden data-i18n="llm.first">Choose how Clippy thinks. Ollama runs on this computer and is the default.</p>
@@ -579,38 +579,37 @@
 
             <div class="recipe-row" id="llmRecipes">
               <button type="button" class="recipe-card" data-recipe="local_only">
-                <b data-i18n="llm.recipeLocal">Local only (Free)</b>
-                <span data-i18n="llm.recipeLocalDesc">Ollama handles everything privately on your GPU with zero rate limits.</span>
+                <b data-i18n="llm.recipeLocal">Local only</b>
+                <span data-i18n="llm.recipeLocalDesc">Ollama on your GPU. Free, private, no limits.</span>
               </button>
               <button type="button" class="recipe-card" data-recipe="chatgpt_hybrid">
-                <b data-i18n="llm.recipeHybrid">ChatGPT Go + Local Hybrid</b>
-                <span data-i18n="llm.recipeHybridDesc">Local Ollama scans the whole video; ChatGPT (Codex) polishes hooks &amp; captions, falling back to OpenRouter / Ollama.</span>
+                <b data-i18n="llm.recipeHybrid">Local + ChatGPT</b>
+                <span data-i18n="llm.recipeHybridDesc">Ollama reads the video, ChatGPT polishes titles and captions.</span>
               </button>
               <button type="button" class="recipe-card" data-recipe="cloud_fallback">
-                <b data-i18n="llm.recipeCloud">Cloud + Local Safety Net</b>
-                <span data-i18n="llm.recipeCloudDesc">OpenRouter &amp; ChatGPT lead with automatic failover to local Ollama if quota runs out.</span>
+                <b data-i18n="llm.recipeCloud">Cloud first</b>
+                <span data-i18n="llm.recipeCloudDesc">OpenRouter and ChatGPT lead; Ollama steps in when they run out.</span>
               </button>
             </div>
 
-            <div class="chain-panel" id="llmChainPanel">
-              <div class="chain-head">
-                <label class="lbl-tip"><span data-i18n="llm.chainsTitle">Priority &amp; Fallback Order</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.llmChains">Order providers from 1st choice to backup. Example: 1. ChatGPT (Codex) -> 2. OpenRouter -> 3. Ollama. When a limit or error hits, Clippy switches without failing the job.</span></span></label>
-                <div class="row-actions">
-                  <span class="badge" id="orQuotaBadge" hidden></span>
-                  <button type="button" class="btn sm ghost" id="llmHealthReset" hidden data-i18n="llm.resetCooldowns">Reset cooldowns</button>
-                </div>
+            <details class="watch-add chain-panel" id="llmChainPanel">
+              <summary data-i18n="llm.chainsTitle">Custom order</summary>
+              <p class="hint" data-i18n="tip.llmChains">First choice on top. On a limit or an error Clippy tries the next one, and the job goes on.</p>
+              <div class="row-actions chain-health">
+                <span class="badge" id="orQuotaBadge" hidden></span>
+                <button type="button" class="btn sm ghost" id="llmHealthReset" hidden data-i18n="llm.resetCooldowns">Reset cooldowns</button>
               </div>
               <p class="hint" id="llmHealthNote" hidden></p>
               <div class="chain-roles" id="llmChainRoles"></div>
-              <div class="row-actions">
-                <button type="button" class="btn sm ghost" id="llmChainTest" data-i18n="llm.testChain">Test editorial chain</button>
-                <button type="button" class="btn primary" id="llmChainSave" data-i18n="llm.saveChains">Save fallback chains</button>
-              </div>
-              <p class="hint status-slot" id="llmChainStatus" role="status"></p>
+            </details>
+            <div class="row-actions chain-actions">
+              <button type="button" class="btn sm ghost" id="llmChainTest" data-i18n="llm.testChain">Test</button>
+              <button type="button" class="btn primary" id="llmChainSave" data-i18n="llm.saveChains">Save</button>
             </div>
+            <p class="hint status-slot" id="llmChainStatus" role="status"></p>
 
             <details class="watch-add" id="llmSingleDetails">
-              <summary data-i18n="llm.providerSetup">Provider models &amp; API keys (Ollama, OpenRouter, Claude, ChatGPT)</summary>
+              <summary data-i18n="llm.providerSetup">Models and API keys</summary>
               <ul class="account-grid" id="llmModes" role="radiogroup" aria-labelledby="llmTitle"></ul>
               <div class="post-options">
                 <div id="llmModelBox"><label for="llmModelPick" data-i18n="llm.model">Model</label>
@@ -633,43 +632,39 @@
           </section>
 
           <section class="settings-panel" data-spanel="asr" hidden aria-labelledby="asrTitle">
-            <h3 id="asrTitle" data-i18n="asr.title">Transcription &amp; Channel Glossary</h3>
-            <p class="hint" data-i18n="asr.hint">Names, artists, streamers, venues, and gaming slang listed here are fed into Whisper and the Hungarian subtitle proofreader so proper nouns and compounds are spelled right.</p>
+            <h3 id="asrTitle" data-i18n="asr.title">Transcript</h3>
+            <p class="hint" data-i18n="asr.hint">Names and words Clippy should always spell right in transcripts and captions.</p>
             <div class="field-box">
-              <label class="lbl-tip" for="glossaryInput"><span data-i18n="asr.glossaryLabel">Custom vocabulary (one per line or comma-separated)</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.glossary">Example: Bagossy Brothers, Telex After, MVM Dome, Budapest Park, clutch, timeout. Up to 200 terms.</span></span></label>
+              <label class="lbl-tip" for="glossaryInput"><span data-i18n="asr.glossaryLabel">Names and words, one per line</span><span class="tip" tabindex="0" aria-label="Help"><svg aria-hidden="true"><use href="#i-help"/></svg><span class="tip-pop" data-i18n="tip.glossary">Example: Bagossy Brothers, Telex After, MVM Dome, Budapest Park, clutch, timeout. Up to 200 terms.</span></span></label>
               <textarea class="field" id="glossaryInput" rows="6" placeholder="Bagossy Brothers&#10;Telex After&#10;Budapest Park&#10;MVM Dome&#10;clutch"></textarea>
             </div>
             <div class="row-actions">
-              <button type="button" class="btn primary" id="glossarySave" data-i18n="asr.glossarySave">Save glossary</button>
-            </div>
-            <div class="info-card">
-              <b data-i18n="asr.pipelineTitle">How Clippy keeps transcripts accurate</b>
-              <p class="hint" data-i18n="asr.pipelineDesc">Demucs separates voice from music/game sound → faster-whisper large-v3-turbo drafts the full video → chosen clips are re-transcribed with large-v3 → forced word alignment snaps timestamps → your Editorial AI chain fixes names and Hungarian compound words before titles and captions are built.</p>
+              <button type="button" class="btn primary" id="glossarySave" data-i18n="asr.glossarySave">Save</button>
             </div>
           </section>
 
           <section class="accounts settings-panel" data-spanel="accounts" hidden aria-labelledby="accountsTitle">
             <h3 id="accountsTitle" data-i18n="accounts.title">Accounts</h3>
-            <p class="hint" data-i18n="accounts.hint">Sign in to your own accounts. Each platform needs a free developer app of yours once: Set up on its card walks you through it, then you sign in. Clips can be posted to YouTube, Instagram, Facebook, TikTok and X.</p>
+            <p class="hint" data-i18n="accounts.hint">Connect your own accounts to post clips. Each platform needs a free developer app once; Set up on its card walks you through it.</p>
             <p class="hint warn" id="accountsHere" hidden data-i18n="accounts.hereOnly">Connect accounts on the computer that runs Clippy; posting works from here too.</p>
             <ul class="account-grid" id="accountList"></ul>
           </section>
 
           <section class="settings-panel" data-spanel="storage" hidden aria-labelledby="storageTitle">
-            <h3 id="storageTitle" data-i18n="storage.title">Storage &amp; Cleanup</h3>
-            <p class="hint" data-i18n="storage.hint">Deleting a chat removes all of its clips, covers, transcripts, temp files, and exclusive source caches. Use cleanup below to reclaim any orphaned cache left by old runs or crashes.</p>
+            <h3 id="storageTitle" data-i18n="storage.title">Storage</h3>
+            <p class="hint" data-i18n="storage.hint">Deleting a chat removes all of its files. Free up space removes what old or crashed runs left behind.</p>
             <div class="kpi-grid" id="storageKpis"></div>
-            <label class="check inline"><input type="checkbox" id="storageProtectGolden" checked><span data-i18n="storage.protectGolden">Keep golden-set transcripts &amp; signals for clippy eval (still removes large audio stems)</span></label>
+            <label class="check inline"><input type="checkbox" id="storageProtectGolden" checked><span data-i18n="storage.protectGolden">Keep transcripts used by clippy eval</span></label>
             <div class="row-actions">
-              <button type="button" class="btn sm ghost" id="storageRefresh" data-i18n="storage.refresh">Refresh usage</button>
-              <button type="button" class="btn primary" id="storageGcBtn" data-i18n="storage.gc">Clean orphaned cache</button>
+              <button type="button" class="btn sm ghost" id="storageRefresh" data-i18n="storage.refresh">Refresh</button>
+              <button type="button" class="btn primary" id="storageGcBtn" data-i18n="storage.gc">Free up space</button>
             </div>
             <p class="hint status-slot" id="storageStatus" role="status"></p>
           </section>
 
           <section class="notify settings-panel" data-spanel="notify" hidden aria-labelledby="notifyTitle">
             <h3 id="notifyTitle" data-i18n="notify.title">Notifications</h3>
-            <label class="check inline"><input type="checkbox" id="notifyToggle"><span data-i18n="notify.toggle">Tell me when a job is done (also when this window is in the background)</span></label>
+            <label class="check inline"><input type="checkbox" id="notifyToggle"><span data-i18n="notify.toggle">Notify me when a job is done</span></label>
             <p class="hint" id="notifyHint" hidden data-i18n="notify.unavailable">This browser cannot show notifications here; on the computer that runs Clippy it works.</p>
           </section>
         </div>
@@ -695,7 +690,7 @@
             <svg aria-hidden="true"><use href="#i-send"/></svg>
           </button>
         </form>
-        <div class="hint"><span class="only-desktop" data-i18n="composer.hintKeys">Enter to send · Shift+Enter for a new line · </span><span data-i18n="composer.hint">Finished clips go to your video library</span></div>
+        <div class="hint only-desktop" data-i18n="composer.hintKeys">Enter to send · Shift+Enter for a new line</div>
       </footer>
     </main>
   </div>

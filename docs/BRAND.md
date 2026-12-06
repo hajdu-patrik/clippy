@@ -44,6 +44,9 @@ soft radii (`--r-sm` 8, `--r-md` 12, `--r-lg` 16, pills for the composer, chips 
 - Buttons (`.btn`, 40 px high, 32 px for `.sm`, 44 px on touch): pills with a hairline border; one filled wine
   `.primary` per view, `.ghost` without a border, `.danger` for removing.
 - Surfaces (cards, rows, fields) are `--surface` with a 1 px `--line`; lists are one rounded group with hairline rows.
+- Section tabs (`.settings-tabs`, `.sub-tabs`) stay on one line and scroll sideways on a phone. Options most people
+  never touch sit behind a closed disclosure (`.watch-add`) under a ready-made choice; it opens by itself only when the
+  saved state matches no ready-made choice. Hidden help tips take no room, so nothing scrolls sideways at 320 px.
 - Every screen is a page in the main area (Projects, Calendar, Results, Daily picks, Watched channels, Campaigns, Brand
   kit, Settings): a title, one line on what it is for, at most one filled button, then one column of content. Only the
   quick Post and Copy steps are dialogs; on a phone (up to 560 px) the Post dialog fills the screen with its buttons

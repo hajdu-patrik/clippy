@@ -134,6 +134,8 @@
 @media (max-width: 560px) {
   .page-head { padding-top: 12px; padding-bottom: 20px; }
   .page-head .btn { width: 100%; }
+  .page-head .row-actions { width: 100%; flex-wrap: nowrap; }
+  .page-head .row-actions .btn { width: auto; flex: 1 1 0; min-width: 0; }
   .page-body > section { padding: 24px 0; }
 }
 @media (max-width: 360px) {
