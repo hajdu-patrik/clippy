@@ -221,3 +221,11 @@ body.doc footer { color: var(--muted); font-size: var(--fs-sm); margin-top: 64px
   .steps img, .demo video { transition: none; }
   .steps li:hover img, .demo video:hover { transform: none; }
 }
+body.lost { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+body.lost main { flex: 1; display: grid; place-items: center; }
+body.lost .end { padding: 56px 20px; }
+body.lost h1 { font-size: var(--fs-h2); line-height: 1.12; letter-spacing: -.03em; margin-bottom: 12px; }
+body.lost .end .lead { margin: 0 auto 28px; }
+body.lost .lost-code { font: 700 clamp(96px, 22vw, 184px)/.9 var(--display); letter-spacing: -.06em;
+  color: var(--accent-text); margin: 0 0 20px; font-variant-numeric: tabular-nums; }
+body.lost footer { margin-top: 0; }

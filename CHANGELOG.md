@@ -6,6 +6,9 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- The project page has its own page for an address that does not exist: a 404 in the site's look with one button
+  back to the home page, working at any depth of the address and kept out of search results, instead of the
+  host's bare error text.
 - Two-step transcription on the GPU: the whole video is heard with large-v3-turbo and the picked clips (with room
   around them for the start and end checks) again with large-v3, before their edges and texts are settled; every clip
   that is rendered later, the editor's too, is heard again first. On five podcasts large-v3 alone had left out 0-25%

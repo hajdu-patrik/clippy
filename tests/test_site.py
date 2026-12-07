@@ -7,13 +7,14 @@ import pytest
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 PAGES = ("index.html", "privacy.html", "terms.html")
+NOT_FOUND = "404.html"
 
 
 def fingerprint(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
 
 
-@pytest.mark.parametrize("page", PAGES)
+@pytest.mark.parametrize("page", PAGES + (NOT_FOUND,))
 def test_pages_share_one_stylesheet_whose_version_matches_its_content(page):
     html = (DOCS / page).read_text(encoding="utf-8")
     assert "<style" not in html
@@ -27,6 +28,16 @@ def test_every_local_asset_a_page_uses_exists(page):
     html = (DOCS / page).read_text(encoding="utf-8")
     used = set(re.findall(r'(?<![\w/:.])assets/[\w.-]+', html))
     assert used and all((DOCS / u).is_file() for u in used), sorted(u for u in used if not (DOCS / u).is_file())
+
+
+def test_the_not_found_page_works_at_any_depth_and_leads_home():
+    html = (DOCS / NOT_FOUND).read_text(encoding="utf-8")
+    local = re.findall(r'(?:href|src)="(?!https://|#)([^"]*)"', html)
+    assert local and all(u.startswith("/") for u in local), sorted(u for u in local if not u.startswith("/"))
+    assets = {u.split("?")[0].lstrip("/") for u in local if u.startswith("/assets/")}
+    assert assets and all((DOCS / a).is_file() for a in assets), sorted(a for a in assets if not (DOCS / a).is_file())
+    assert 'class="btn primary" href="/"' in html
+    assert '<meta name="robots" content="noindex">' in html and "<script" not in html
 
 
 def test_the_cache_rules_are_valid_and_keep_pages_fresh():
