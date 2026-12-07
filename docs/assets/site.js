@@ -37,7 +37,10 @@ class CopyButton {
     this.source = block.querySelector("code");
     this.button = Object.assign(document.createElement("button"), { type: "button", textContent: "Copy" });
     this.button.addEventListener("click", () => this.copy());
-    block.append(this.button);
+    const shell = block.closest("#os-win") ? "PowerShell" : "Terminal";
+    const bar = Object.assign(document.createElement("div"), { className: "cmd-bar" });
+    bar.append(Object.assign(document.createElement("span"), { textContent: shell }), this.button);
+    block.prepend(bar);
   }
 
   async copy() {
@@ -69,6 +72,28 @@ function visitorSystem() {
 
 for (const list of document.querySelectorAll('[role="tablist"]')) new Tabs(list).selectById(visitorSystem());
 for (const block of document.querySelectorAll(".cmd")) new CopyButton(block);
+
+class Viewer {
+  constructor(shots) {
+    if (!shots.length || typeof HTMLDialogElement !== "function") return;
+    this.dialog = Object.assign(document.createElement("dialog"), { className: "viewer" });
+    this.dialog.innerHTML = '<form method="dialog"><button type="submit">Close</button></form><img alt="">';
+    this.image = this.dialog.querySelector("img");
+    const close = this.dialog.querySelector("button");
+    this.dialog.addEventListener("click", (event) => { if (event.target !== close) this.dialog.close(); });
+    document.body.append(this.dialog);
+    for (const shot of shots) shot.addEventListener("click", () => this.open(shot));
+  }
+
+  open(shot) {
+    const small = shot.querySelector("img");
+    this.image.src = shot.dataset.full || small.getAttribute("src");
+    this.image.alt = small.alt;
+    this.dialog.showModal();
+  }
+}
+
+new Viewer([...document.querySelectorAll(".shot")]);
 
 class Reveal {
   static SELECTOR = "main section > h2, main section > .intro, .steps > li, .demo video, .rows > div, #faq details";

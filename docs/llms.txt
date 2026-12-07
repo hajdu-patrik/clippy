@@ -28,6 +28,6 @@ Key facts:
 
 ## Optional
 
-- [Demo video (4K, one minute)](https://clippyai.vercel.app/assets/demo.mp4)
+- [Demo video (4K at 60 frames a second, one minute)](https://clippyai.vercel.app/assets/demo.mp4)
 - [Changelog](https://github.com/hajdu-patrik/clippy/blob/main/CHANGELOG.md)
 - [License (MIT)](https://github.com/hajdu-patrik/clippy/blob/main/LICENSE.md)

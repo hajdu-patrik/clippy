@@ -14,8 +14,8 @@
 [![Clippy in one minute: paste a link, get vertical clips with captions, edit them by asking in the chat](docs/assets/demo.gif)](https://clippyai.vercel.app/assets/demo.mp4)
 
 **[Watch the one-minute demo in 4K with sound](https://clippyai.vercel.app/assets/demo.mp4)**: a link goes in,
-three captioned clips come out, then one is edited from the chat. The clips are made from a public-domain NASA video;
-the long wait is sped up and marked.
+three captioned clips come out, one is edited from the chat, then the Brand kit, the Calendar and the phone layout. The
+clips are made from a public-domain NASA video; the long waits are sped up and marked.
 
 **Clippy** turns a video, podcast or stream (YouTube, TikTok, Instagram, Twitch, Kick, Facebook…) into vertical **9:16 clips**: on your own computer, for
 free. Paste a link into a ChatGPT-style chat and it:

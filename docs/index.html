@@ -14,7 +14,7 @@
   <link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-  <link rel="preload" as="image" href="assets/clip-frame.webp" type="image/webp" fetchpriority="high">
+  <link rel="preload" as="image" href="assets/clip-frame.webp?v=1df0a23c29" type="image/webp" fetchpriority="high">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Clippy">
@@ -55,7 +55,7 @@
         "codeRepository": "https://github.com/hajdu-patrik/clippy",
         "softwareRequirements": "Python 3.12, Ollama, FFmpeg (bundled); NVIDIA GPU with 12-16 GB VRAM recommended",
         "image": "https://clippyai.vercel.app/assets/og.png",
-        "screenshot": "https://clippyai.vercel.app/assets/step-clips.webp?v=2612",
+        "screenshot": "https://clippyai.vercel.app/assets/step-clips.webp?v=a05988f69a",
         "video": {"@id": "https://clippyai.vercel.app/#demo"},
         "featureList": [
           "Picks the moments with the strongest hooks with a local language model (Qwen3-14B through Ollama)",
@@ -76,11 +76,11 @@
         "@type": "VideoObject",
         "@id": "https://clippyai.vercel.app/#demo",
         "name": "Clippy in one minute",
-        "description": "A video link goes into the Clippy chat, Clippy makes three captioned vertical clips, then edits one on request.",
+        "description": "A video link goes into the Clippy chat, Clippy makes three captioned vertical clips and edits one on request; then the Brand kit, the Calendar and the phone layout.",
         "contentUrl": "https://clippyai.vercel.app/assets/demo.mp4",
         "thumbnailUrl": "https://clippyai.vercel.app/assets/demo-poster.jpg",
-        "uploadDate": "2026-11-16",
-        "duration": "PT1M1S"
+        "uploadDate": "2026-12-07",
+        "duration": "PT1M4S"
       },
       {
         "@type": "HowTo",
@@ -117,7 +117,7 @@
     ]
   }
   </script>
-  <link rel="stylesheet" href="assets/site.css?v=a9ab98e24d">
+  <link rel="stylesheet" href="assets/site.css?v=c5dae99fbb">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -151,65 +151,65 @@
     <div class="window" role="img" aria-label="The Clippy chat: a video link goes in, a progress card runs through each step, and a finished vertical clip with captions comes out">
       <div class="window-top" aria-hidden="true"><img src="assets/mark.svg" alt="" width="22" height="22">Clippy<span>127.0.0.1:7860</span></div>
       <div class="thread" aria-hidden="true">
-        <div class="bubble">Make 3 clips from this: youtube.com/watch?v=4x7…</div>
+        <div class="bubble">Make 3 short clips from this: youtube.com/watch?v=4x7…</div>
         <div class="said"><img src="assets/mark.svg" alt="" width="26" height="26">
           <div>
-            <p>Downloading the video and picking the 3 best moments.</p>
+            <p>Downloading the video and picking the 3 most memorable moments.</p>
             <div class="prog surface">
               <div class="prog-head">
                 <div class="ring"><svg viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="18"/><circle class="fill" cx="20" cy="20" r="18"/></svg><span class="tick">✓</span></div>
-                <div class="prog-title"><b>Done</b> Processing the video, 3 clips<small>Took 6 minutes for a 5-minute video</small></div>
+                <div class="prog-title"><b>Done</b> Processing the video, 3 clips<small>Took 13 minutes for a 5-minute video</small></div>
               </div>
               <div class="segs"><i></i><i></i><i></i><i></i><i></i><i></i></div>
               <div class="segnames"><span>Download</span><span>Voice</span><span>Transcript</span><span>Timing</span><span>Picking</span><span>Render</span></div>
             </div>
             <div class="clip surface">
-              <img src="assets/clip-frame.webp" alt="" width="360" height="640" fetchpriority="high" decoding="async">
+              <img src="assets/clip-frame.webp?v=1df0a23c29" alt="" width="360" height="640" fetchpriority="high" decoding="async">
               <div>
-                <h3>Tasting Dehydrated Beef in Space</h3>
-                <p>An astronaut shows how the crew cooks and eats dehydrated meals on the ISS.</p>
-                <div class="facts"><span>23.5 s</span><span class="hot">Word by word captions</span></div>
+                <h3>Space Smells Like Hamburgers, Why?</h3>
+                <p>Astronaut shares unique space smells and tries dehydrated burgers.</p>
+                <div class="facts"><span>42.2 s</span><span class="hot">Word by word captions</span></div>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <div class="composer surface" aria-hidden="true"><span>Put an opening text on clip 2</span><i></i></div>
+      <div class="composer surface" aria-hidden="true"><span>Put an opening text on clip 1</span><i></i></div>
     </div>
   </div>
 
   <section id="demo" class="wrap demo">
     <h2>See it work in one minute</h2>
-    <video poster="assets/demo-poster.webp" controls playsinline preload="none" width="1920" height="1080"
-      aria-label="One-minute demo: a video link goes into the chat, Clippy makes three captioned vertical clips, then edits one on request">
-      <source src="assets/demo-1080.mp4" type="video/mp4">
+    <video poster="assets/demo-poster.webp?v=097b5efc38" controls playsinline preload="none" width="1920" height="1080"
+      aria-label="One-minute demo: a video link goes into the chat, Clippy makes three captioned vertical clips, edits one on request, then a look at the Brand kit, the Calendar and the phone layout">
+      <source src="assets/demo-1080.mp4?v=91e301215d" type="video/mp4">
     </video>
-    <p>Recorded in the real app. The clips come from a public-domain NASA video; the long wait is sped up and marked. <a class="hq" href="assets/demo.mp4">Watch it in 4K</a>.</p>
+    <p>Recorded in the real app. The clips come from a public-domain NASA video; the long waits are sped up and marked. <a class="hq" href="assets/demo.mp4?v=0bd9011cfe">Watch it in 4K at 60 frames a second</a>.</p>
   </section>
 
   <section id="how" class="wrap">
     <h2>How it works</h2>
     <p class="intro">Everything happens in one app on your computer, starting from a chat.</p>
     <ol class="steps">
-      <li><img src="assets/step-paste.webp?v=2612" srcset="assets/step-paste-640.webp?v=2612 640w, assets/step-paste.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="The Clippy chat with a video link typed into the message box" width="1280" height="720" loading="lazy" decoding="async">
+      <li><button type="button" class="shot" data-full="assets/step-paste-1920.webp?v=c7b8d9b093" aria-label="Enlarge: The Clippy chat with a request and a video link typed into the message box, under the six ready-made prompts"><img src="assets/step-paste.webp?v=417987347d" srcset="assets/step-paste-640.webp?v=dbaa1c183a 640w, assets/step-paste.webp?v=417987347d 1280w, assets/step-paste-1920.webp?v=c7b8d9b093 1920w" sizes="(max-width: 960px) 100vw, 620px" alt="The Clippy chat with a request and a video link typed into the message box, under the six ready-made prompts" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">Paste a link</h3>
           <p>YouTube, Twitch, Kick, TikTok, Instagram and the other sites yt-dlp supports, or a video file. Say how many
             clips you want, or start from one of six ready-made prompts: podcast, facecam stream, video and promo, quick
             shorts, funny montage or editing your own video.</p>
           <p>No link at hand? <span class="ask">clip the latest stream of Kai Cenat</span> finds it.</p></div></li>
-      <li><img src="assets/step-progress.webp?v=2612" srcset="assets/step-progress-640.webp?v=2612 640w, assets/step-progress.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="The live progress card stepping through download, voice, transcript, timing, picking and render" width="1280" height="720" loading="lazy" decoding="async">
+      <li><button type="button" class="shot" data-full="assets/step-progress-1920.webp?v=9f9b6cef22" aria-label="Enlarge: The live progress card: download, voice, transcript and timing done, the render running, with the time left"><img src="assets/step-progress.webp?v=1d20c50e53" srcset="assets/step-progress-640.webp?v=dc75011b51 640w, assets/step-progress.webp?v=1d20c50e53 1280w, assets/step-progress-1920.webp?v=9f9b6cef22 1920w" sizes="(max-width: 960px) 100vw, 620px" alt="The live progress card: download, voice, transcript and timing done, the render running, with the time left" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">It finds the best moments</h3>
           <p>Clippy transcribes the video in its own language, reads the reactions (laughter, loud moments, the stream
             chat) and has a local language model rank every candidate moment by its hook.</p>
           <p>A live card shows each step and the time left.</p></div></li>
-      <li><img src="assets/step-clips.webp?v=2612" srcset="assets/step-clips-640.webp?v=2612 640w, assets/step-clips.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="Finished vertical clips with captions shown as cards in the chat" width="1280" height="720" loading="lazy" decoding="async">
+      <li><button type="button" class="shot" data-full="assets/step-clips-1920.webp?v=3cd2a0c0cc" aria-label="Enlarge: Three finished clips as cards in the chat, each with its title, description, length, score, tags and buttons"><img src="assets/step-clips.webp?v=a05988f69a" srcset="assets/step-clips-640.webp?v=789b7e9f90 640w, assets/step-clips.webp?v=a05988f69a 1280w, assets/step-clips-1920.webp?v=3cd2a0c0cc 1920w" sizes="(max-width: 960px) 100vw, 620px" alt="Three finished clips as cards in the chat, each with its title, description, length, score, tags and buttons" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">You get finished clips</h3>
           <p>9:16 with the speaker in frame, or the facecam on top and the game below for streams. Dead air is cut, the
             sound is mastered for phones and the captions follow every word.</p>
           <p>Each clip comes with a title, a description, a comment question, hashtags, a cover and a second title to test.</p></div></li>
-      <li><img src="assets/step-edit.webp?v=2612" srcset="assets/step-edit-640.webp?v=2612 640w, assets/step-edit.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="A new version of a clip with an opening text, made from a chat request" width="1280" height="720" loading="lazy" decoding="async">
+      <li><button type="button" class="shot" data-full="assets/step-edit-1920.webp?v=d32e5cf95b" aria-label="Enlarge: A new version of a clip playing with the opening text that was asked for in the chat"><img src="assets/step-edit.webp?v=2ccb33578e" srcset="assets/step-edit-640.webp?v=5b9e68da72 640w, assets/step-edit.webp?v=2ccb33578e 1280w, assets/step-edit-1920.webp?v=d32e5cf95b 1920w" sizes="(max-width: 960px) 100vw, 620px" alt="A new version of a clip playing with the opening text that was asked for in the chat" width="1280" height="720" loading="lazy" decoding="async"></button>
         <div><h3 class="num">Change it by asking</h3>
-          <p><span class="ask">put an opening text on clip 3</span> or <span class="ask">make it 16:9</span>: every
+          <p><span class="ask">put an opening text on clip 1</span> or <span class="ask">make it 16:9</span>: every
             change is a new version you can undo, rendered in seconds.</p>
           <p>Post to your own YouTube, Instagram, Facebook, TikTok and X, right away or at a set time; every planned
             post waits in the Calendar.</p></div></li>
@@ -333,6 +333,6 @@ cd clippy</code></pre></div></div></li>
     <a href="https://github.com/hajdu-patrik/clippy/blob/main/CHANGELOG.md">Changelog</a><a href="llms.txt">llms.txt</a>
   </div>
 </footer>
-<script src="assets/site.js?v=6db800daef" defer></script>
+<script src="assets/site.js?v=3dd562e8dd" defer></script>
 </body>
 </html>

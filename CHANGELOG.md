@@ -165,6 +165,14 @@ change, what changed rather than how; dates are ISO 8601.
   profile / channel / playlist link, no video in the post, no sound, each with what helps.
 
 ### Changed
+- The one-minute demo is recorded again in the app as it is now, in 4K at 60 frames a second with every frame captured
+  instead of interpolated: a real run from a pasted link to three clips, a clip edited by asking and played in its
+  card, the Brand kit, the Calendar, daily picks, Projects and the phone layout, with a new original soundtrack under
+  the clips' own voices. The poster, the README preview, the hero clip, the social preview and the four step images
+  (now also 1920 px wide) come from the same recording.
+- On the project page a step image opens large on a click, a command block has a bar with the shell's name and its
+  Copy button and wraps long commands instead of scrolling sideways, and the demo, the poster and the images carry a
+  version in their address, so a returning visitor never sees an old one.
 - A watched channel's automatic posts no longer go out at the exact daily times on every platform at once: each
   platform posts each clip at its own random minute of the time's window (between the first and the last time of the
   day, 30 minutes or more apart), in the same clip order on every platform; a slot counts as taken when any post falls

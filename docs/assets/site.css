@@ -123,8 +123,16 @@ h2 { font: 700 var(--fs-h2)/1.12 var(--display); letter-spacing: -.03em; margin:
 
 .steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 48px; }
 .steps li { counter-increment: step; display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: center; }
-.steps li:nth-child(even) img { order: 2; }
+.steps li:nth-child(even) .shot { order: 2; }
+.shot { display: block; width: 100%; padding: 0; border: 0; background: none; border-radius: 14px; cursor: zoom-in; }
 .steps img { width: 100%; border-radius: 14px; border: 1px solid var(--border); }
+.viewer { padding: 0; border: 0; background: transparent; max-width: min(1600px, 96vw); max-height: 92vh; overflow: auto; }
+.viewer::backdrop { background: rgba(8, 8, 10, .82); }
+.viewer img { display: block; width: 100%; border-radius: 14px; border: 1px solid var(--border); cursor: zoom-out; }
+.viewer form { position: sticky; top: 0; display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.viewer button { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid #3a363d; background: #232025;
+  color: #ecebee; font: 600 var(--fs-sm)/1 var(--font); cursor: pointer; }
+.viewer button:hover { border-color: #5a555f; }
 .steps h3 { font: 700 var(--fs-2xl)/1.2 var(--display); letter-spacing: -.02em; margin: 0 0 10px; }
 .steps h3::before { margin-right: 12px; vertical-align: 3px; }
 .steps p { color: var(--muted); margin: 0 0 10px; }
@@ -149,12 +157,16 @@ h2 { font: 700 var(--fs-h2)/1.12 var(--display); letter-spacing: -.03em; margin:
 .os li > div { min-width: 0; }
 .os p { margin: 4px 0 8px; }
 .os small { color: var(--muted); font-size: var(--fs-sm); }
-.cmd { position: relative; margin: 0 0 6px; }
-.cmd pre { margin: 0; background: var(--code); color: #ecebee; border: 1px solid #2c2930; border-radius: 12px;
-  padding: 14px 84px 14px 16px; overflow-x: auto; font: var(--fs-sm)/1.65 var(--mono); }
-.cmd pre code { background: none; border: 0; padding: 0; font: inherit; color: inherit; }
-.cmd button { position: absolute; top: 8px; right: 8px; min-height: 30px; border: 1px solid #3a363d; background: #232025;
-  color: #ecebee; border-radius: 8px; padding: 0 12px; font: 600 var(--fs-xs)/1 var(--font); cursor: pointer; }
+.cmd { margin: 0 0 8px; background: #121113; border: 1px solid #2f2c33; border-radius: 12px; overflow: hidden; }
+.cmd-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 14px;
+  border-bottom: 1px solid #2f2c33; color: #8f8a95; font: 600 var(--fs-xs)/1 var(--font); }
+.cmd pre { margin: 0; color: #ecebee; padding: 14px 16px; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: var(--fs-sm)/1.65 var(--mono); }
+.cmd pre code { background: none; border: 0; padding: 0; font: inherit; color: inherit; overflow-wrap: anywhere; }
+.cmd button { min-height: 32px; border: 1px solid #3a363d; background: #232025; color: #ecebee; border-radius: 10px;
+  padding: 0 14px; font: 600 var(--fs-xs)/1 var(--font); cursor: pointer;
+  transition: background .2s var(--ease), border-color .2s var(--ease); }
+.cmd button:hover { border-color: #5a555f; }
 .cmd button.done { background: var(--wine-600); border-color: var(--wine-600); }
 
 details { border-top: 1px solid var(--border); padding: 16px 0; }
@@ -175,7 +187,7 @@ footer span { margin-right: auto; }
 @media (max-width: 960px) {
   .hero { grid-template-columns: 1fr; gap: 40px; padding-top: 48px; }
   .steps li { grid-template-columns: 1fr; gap: 18px; }
-  .steps li:nth-child(even) img { order: 0; }
+  .steps li:nth-child(even) .shot { order: 0; }
   .needs { grid-template-columns: 1fr 1fr; }
   .rows-3 { --cols: 1; }
 }
@@ -185,7 +197,10 @@ footer span { margin-right: auto; }
   .needs { grid-template-columns: 1fr; }
   section { padding-top: 56px; }
   .ctas .btn { flex: 1 1 auto; }
-  .cmd pre { padding: 46px 14px 14px; }
+  .cmd pre { padding: 12px 14px; }
+  .viewer { max-width: 100vw; width: 100vw; }
+  .viewer img { width: 960px; max-width: none; }
+  .cmd button { min-height: 40px; min-width: 72px; }
 }
 @media (max-width: 380px) {
   :root { --fs-base: 16px; }

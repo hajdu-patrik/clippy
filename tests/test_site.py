@@ -30,6 +30,21 @@ def test_every_local_asset_a_page_uses_exists(page):
     assert used and all((DOCS / u).is_file() for u in used), sorted(u for u in used if not (DOCS / u).is_file())
 
 
+def test_every_versioned_asset_names_its_own_content():
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    found = re.findall(r"assets/([\w.-]+)\?v=(\w+)", html)
+    stale = sorted({name for name, version in found if version != fingerprint(DOCS / "assets" / name)})
+    assert found and not stale, f"bump ?v= of {stale}"
+    assert all(f"assets/{name}?v=" in html for name in ("demo-1080.mp4", "demo-poster.webp", "clip-frame.webp"))
+
+
+def test_every_step_image_opens_large_on_a_click():
+    html = (DOCS / "index.html").read_text(encoding="utf-8")
+    shots = re.findall(r'<button type="button" class="shot" data-full="(assets/[\w.-]+)\?v=\w+" aria-label="Enlarge: [^"]+"><img ', html)
+    assert len(shots) == html.count('class="shot"') == 4 and all((DOCS / shot).is_file() for shot in shots)
+    assert "class Viewer" in (DOCS / "assets" / "site.js").read_text(encoding="utf-8")
+
+
 def test_the_not_found_page_works_at_any_depth_and_leads_home():
     html = (DOCS / NOT_FOUND).read_text(encoding="utf-8")
     local = re.findall(r'(?:href|src)="(?!https://|#)([^"]*)"', html)
