@@ -55,7 +55,7 @@
         "codeRepository": "https://github.com/hajdu-patrik/clippy",
         "softwareRequirements": "Python 3.12, Ollama, FFmpeg (bundled); NVIDIA GPU with 12-16 GB VRAM recommended",
         "image": "https://clippyai.vercel.app/assets/og.png",
-        "screenshot": "https://clippyai.vercel.app/assets/step-clips.webp",
+        "screenshot": "https://clippyai.vercel.app/assets/step-clips.webp?v=2612",
         "video": {"@id": "https://clippyai.vercel.app/#demo"},
         "featureList": [
           "Picks the moments with the strongest hooks with a local language model (Qwen3-14B through Ollama)",
@@ -64,7 +64,10 @@
           "Cuts dead air and filler words on word boundaries and masters the sound for phones",
           "Writes a title, description, comment question, hashtags, covers and an A/B title for every clip",
           "Edits clips from chat requests: opening text, music, logo, effects, formats, cuts, undo",
-          "Posts to your own YouTube, Instagram, Facebook, TikTok and X accounts, also at a set time",
+          "Posts to your own YouTube, Instagram, Facebook, TikTok and X accounts, also at a set time, with every planned post in a Calendar",
+          "A Brand kit for caption size and height, logo and intro or outro, shown on a true 9:16 preview",
+          "Results reads your TikTok, YouTube and Instagram numbers and steers the next picks",
+          "Campaigns for clipping a streamer, podcast or brand: the brief, the moments, the posts and what each earns",
           "Watches channels and picks the most watched streamer moments of a game every day",
           "Runs locally: no upload, no account, no subscription, no watermark"
         ]
@@ -104,7 +107,7 @@
           {"@type": "Question", "name": "How is Clippy different from online clipping tools?",
            "acceptedAnswer": {"@type": "Answer", "text": "Clippy runs on your own computer, so videos are never uploaded and there are no credits or monthly limits. It is open source, and every change to a clip is asked for in a chat and can be undone."}},
           {"@type": "Question", "name": "What computer do I need for Clippy?",
-           "acceptedAnswer": {"@type": "Answer", "text": "Windows 10 or 11, macOS or Linux with about 25 GB of free disk space. An NVIDIA graphics card with 12-16 GB of VRAM is recommended; without one Clippy runs on the CPU more slowly or uses a free hosted language model such as Groq or Gemini."}},
+           "acceptedAnswer": {"@type": "Answer", "text": "Windows 10 or 11, macOS or Linux with about 25 GB of free disk space. An NVIDIA graphics card with 12-16 GB of VRAM is recommended; without one Clippy runs on the CPU more slowly, or you pick another AI in Settings: OpenRouter, or your Claude or ChatGPT subscription."}},
           {"@type": "Question", "name": "Which languages does Clippy support?",
            "acceptedAnswer": {"@type": "Answer", "text": "Every video is transcribed and captioned in its own language, in any language Whisper knows. The app is in English, and captions can be translated between English and Hungarian."}},
           {"@type": "Question", "name": "Can Clippy post the clips for me?",
@@ -186,28 +189,30 @@
 
   <section id="how" class="wrap">
     <h2>How it works</h2>
-    <p class="intro">Everything happens in one chat window on your computer.</p>
+    <p class="intro">Everything happens in one app on your computer, starting from a chat.</p>
     <ol class="steps">
-      <li><img src="assets/step-paste.webp" srcset="assets/step-paste-640.webp 640w, assets/step-paste.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="The Clippy chat with a video link typed into the message box" width="1280" height="720" loading="lazy" decoding="async">
+      <li><img src="assets/step-paste.webp?v=2612" srcset="assets/step-paste-640.webp?v=2612 640w, assets/step-paste.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="The Clippy chat with a video link typed into the message box" width="1280" height="720" loading="lazy" decoding="async">
         <div><h3 class="num">Paste a link</h3>
           <p>YouTube, Twitch, Kick, TikTok, Instagram and the other sites yt-dlp supports, or a video file. Say how many
-            clips you want, or start from a ready-made prompt for podcasts, gameplay and streams, promos or quick shorts.</p>
+            clips you want, or start from one of six ready-made prompts: podcast, facecam stream, video and promo, quick
+            shorts, funny montage or editing your own video.</p>
           <p>No link at hand? <span class="ask">clip the latest stream of Kai Cenat</span> finds it.</p></div></li>
-      <li><img src="assets/step-progress.webp" srcset="assets/step-progress-640.webp 640w, assets/step-progress.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="The live progress card stepping through download, voice, transcript, timing, picking and render" width="1280" height="720" loading="lazy" decoding="async">
+      <li><img src="assets/step-progress.webp?v=2612" srcset="assets/step-progress-640.webp?v=2612 640w, assets/step-progress.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="The live progress card stepping through download, voice, transcript, timing, picking and render" width="1280" height="720" loading="lazy" decoding="async">
         <div><h3 class="num">It finds the best moments</h3>
           <p>Clippy transcribes the video in its own language, reads the reactions (laughter, loud moments, the stream
             chat) and has a local language model rank every candidate moment by its hook.</p>
           <p>A live card shows each step and the time left.</p></div></li>
-      <li><img src="assets/step-clips.webp" srcset="assets/step-clips-640.webp 640w, assets/step-clips.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="Finished vertical clips with captions shown as cards in the chat" width="1280" height="720" loading="lazy" decoding="async">
+      <li><img src="assets/step-clips.webp?v=2612" srcset="assets/step-clips-640.webp?v=2612 640w, assets/step-clips.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="Finished vertical clips with captions shown as cards in the chat" width="1280" height="720" loading="lazy" decoding="async">
         <div><h3 class="num">You get finished clips</h3>
           <p>9:16 with the speaker in frame, or the facecam on top and the game below for streams. Dead air is cut, the
             sound is mastered for phones and the captions follow every word.</p>
           <p>Each clip comes with a title, a description, a comment question, hashtags, a cover and a second title to test.</p></div></li>
-      <li><img src="assets/step-edit.webp" srcset="assets/step-edit-640.webp 640w, assets/step-edit.webp 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="A new version of a clip with an opening text, made from a chat request" width="1280" height="720" loading="lazy" decoding="async">
+      <li><img src="assets/step-edit.webp?v=2612" srcset="assets/step-edit-640.webp?v=2612 640w, assets/step-edit.webp?v=2612 1280w" sizes="(max-width: 960px) 100vw, 620px" alt="A new version of a clip with an opening text, made from a chat request" width="1280" height="720" loading="lazy" decoding="async">
         <div><h3 class="num">Change it by asking</h3>
           <p><span class="ask">put an opening text on clip 3</span> or <span class="ask">make it 16:9</span>: every
             change is a new version you can undo, rendered in seconds.</p>
-          <p>Post to your own YouTube, Instagram, Facebook, TikTok and X, right away or at a set time.</p></div></li>
+          <p>Post to your own YouTube, Instagram, Facebook, TikTok and X, right away or at a set time; every planned
+            post waits in the Calendar.</p></div></li>
     </ol>
   </section>
 
@@ -222,7 +227,9 @@
       <div><dt>Daily picks of a game</dt><dd>Ask for <span class="ask">3 GTA VI clips every day</span> and get the most watched streamer moments with a time to post each.</dd></div>
       <div><dt>Watches your channels</dt><dd>New videos of a YouTube or Twitch channel become clips without you asking.</dd></div>
       <div><dt>Posts for you</dt><dd>YouTube, Instagram, Facebook, TikTok and X through your own developer apps, now or planned; Twitch and Kick connect to show your channel.</dd></div>
-      <div><dt>Learns what works</dt><dd>Views and watch time come back onto each clip and steer the next picks.</dd></div>
+      <div><dt>Learns what works</dt><dd>Results reads your TikTok, YouTube and Instagram numbers, shows them per platform and lets them steer the next picks.</dd></div>
+      <div><dt>Your look on every clip</dt><dd>The Brand kit sets caption size and height, a logo with its opacity, an intro and an outro, on a preview true to the 1080x1920 frame.</dd></div>
+      <div><dt>Clipping campaigns</dt><dd>Clip for a streamer, podcast or brand: the brief, the moments, the posts and what each earns in one place.</dd></div>
       <div><dt>Works on your phone</dt><dd>Pair a phone on the same Wi-Fi with a QR code and use the same chats.</dd></div>
       <div><dt>Private by default</dt><dd>Local models, no upload. Account tokens stay on your computer.</dd></div>
     </dl>
@@ -295,7 +302,7 @@ cd clippy</code></pre></div></div></li>
     </div>
 
     <dl class="rows rows-3">
-      <div><dt>No strong graphics card</dt><dd>Use a free hosted language model: get a key at <a href="https://console.groq.com/keys">Groq</a> or <a href="https://aistudio.google.com/apikey">Google AI Studio</a> and paste it into the matching block of the <code>.env</code> file. Videos stay on your computer; only transcript text goes to the model.</dd></div>
+      <div><dt>No strong graphics card</dt><dd>Pick another AI in Settings, under AI: <a href="https://openrouter.ai/keys">OpenRouter</a> with a free key, or your Claude or ChatGPT subscription through their own command line tools. Videos stay on your computer; only transcript text goes to the model.</dd></div>
       <div><dt>On your phone</dt><dd>Run <code>clippy restart --lan</code> and scan the QR code with a phone on the same Wi-Fi.</dd></div>
       <div><dt>Updating</dt><dd>Run <code>git pull</code> in the Clippy folder, then the installer again.</dd></div>
     </dl>
