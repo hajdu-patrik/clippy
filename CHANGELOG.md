@@ -168,6 +168,8 @@ change, what changed rather than how; dates are ISO 8601.
   profile / channel / playlist link, no video in the post, no sound, each with what helps.
 
 ### Changed
+- Text fields, selects and the time and number fields have an outline that stands out from the page at least 3:1 in
+  both themes, so where to type is clear at a glance.
 - The theme has three choices, Match system, Light and Dark, in the app's sidebar and in the project page's bar: Match
   system is the default and follows the computer live, the choice is set before the first paint so no page flashes the
   wrong theme, and the switch cross-fades unless reduced motion is asked for. The project page takes its colours for
