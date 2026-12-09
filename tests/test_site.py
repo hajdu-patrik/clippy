@@ -11,7 +11,11 @@ NOT_FOUND = "404.html"
 
 
 def fingerprint(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+    """Hash the file as git stores and deploys it: text files with LF line ends."""
+    data = path.read_bytes()
+    if path.suffix in {".css", ".js", ".html", ".txt", ".xml", ".json", ".svg"}:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()[:10]
 
 
 @pytest.mark.parametrize("page", PAGES + (NOT_FOUND,))
