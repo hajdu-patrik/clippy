@@ -35,6 +35,21 @@
       ]
     },
     {
+      "source": "/assets/theme.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
       "source": "/(.*)\\.(html|txt|xml)",
       "headers": [
         {

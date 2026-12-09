@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-theme-mode="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -15,6 +15,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/brand/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/brand/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.webmanifest">
+  <script src="/static/js/theme-init.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="modulepreload" href="/static/js/main.js">
   <link rel="modulepreload" href="/static/js/api.js">
@@ -64,6 +65,9 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 20h6M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -112,10 +116,9 @@
       </button>
       <div class="side-search">
         <svg aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="chatSearch" type="search" autocomplete="off" placeholder="Filter chats…" aria-label="Filter chats" data-i18n-attr="placeholder:side.search;aria-label:side.search">
+        <input class="field" id="chatSearch" type="search" autocomplete="off" placeholder="Filter chats…" aria-label="Filter chats" data-i18n-attr="placeholder:side.search;aria-label:side.search">
       </div>
-      <div class="chat-list-label" data-i18n="side.recent">Recent chats</div>
-      <div class="chat-list" id="chatList" aria-label="Chats" data-i18n-attr="aria-label:side.chats" role="list"></div>
+      <div class="chat-list" id="chatList" aria-label="Chats" data-i18n-attr="aria-label:side.chats" role="group"></div>
       <nav class="side-nav" aria-label="Clippy" data-i18n-attr="aria-label:side.menu">
         <div class="nav-group" data-i18n="side.groupWork">Workspace</div>
         <a class="nav-item" href="#/results" data-view="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span data-i18n="side.results">Results</span></a>
@@ -132,10 +135,17 @@
           <span class="dot" aria-hidden="true"></span>
           <span class="worker-text"><span id="workerText">Idle</span><span class="worker-bar" aria-hidden="true"><i id="workerBar"></i></span></span>
         </div>
-        <button class="icon-btn" id="themeBtn" aria-label="Light / dark theme" title="Light / dark theme"
-          data-i18n-attr="aria-label:side.theme;title:side.theme">
-          <svg aria-hidden="true"><use href="#i-theme"/></svg>
-        </button>
+        <div class="theme-switch" role="group" aria-label="Theme" data-i18n-attr="aria-label:side.theme">
+          <button type="button" data-theme-set="system" aria-pressed="true" aria-label="Match system" title="Match system" data-i18n-attr="aria-label:theme.system;title:theme.system">
+            <svg aria-hidden="true"><use href="#i-monitor"/></svg>
+          </button>
+          <button type="button" data-theme-set="light" aria-pressed="false" aria-label="Light" title="Light" data-i18n-attr="aria-label:theme.light;title:theme.light">
+            <svg aria-hidden="true"><use href="#i-sun"/></svg>
+          </button>
+          <button type="button" data-theme-set="dark" aria-pressed="false" aria-label="Dark" title="Dark" data-i18n-attr="aria-label:theme.dark;title:theme.dark">
+            <svg aria-hidden="true"><use href="#i-moon"/></svg>
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -257,7 +267,6 @@
               <h2 class="results-sub" data-i18n="results.platformsTitle">By platform</h2>
               <ul class="platform-list" id="resultsPlatforms"></ul>
             </div>
-            <p class="hint" id="resultsSummary" data-i18n="results.hint">Clippy reads back how your posted clips do and picks more of what works.</p>
             <p class="hint" id="resultsLastSynced" hidden></p>
             <p class="hint warn" id="resultsAnalytics" hidden data-i18n="results.reconnect">Connect YouTube again so Clippy can also read how much of each clip people watch.</p>
 
@@ -278,7 +287,11 @@
               <div class="pill-row" id="resultsHours"></div>
             </div>
 
-            <ul class="findings" id="resultsList"></ul>
+            <div class="results-block" id="resultsFindingsBox">
+              <h2 class="results-sub" data-i18n="results.findingsTitle">What works</h2>
+              <p class="hint" id="resultsSummary" data-i18n="results.hint">Clippy reads back how your posted clips do and picks more of what works.</p>
+              <ul class="findings" id="resultsList"></ul>
+            </div>
             <h2 class="results-sub" id="resultsHoldsTitle" hidden data-i18n="results.holdsTitle">Openings that keep viewers past 3 seconds</h2>
             <p class="hint" id="resultsHoldsSummary" hidden></p>
             <ul class="findings" id="resultsHolds" aria-labelledby="resultsHoldsTitle"></ul>
@@ -418,13 +431,16 @@
         </div>
       </div>
       <div class="page" id="view-campaigns" hidden>
-        <header class="page-head"><div><h1 id="campaignsTitle" data-i18n="camp.title">Campaigns</h1><p class="page-lead" data-i18n="camp.hint">Clip for a streamer, podcast or brand: the brief, the moments, the posts and what each earns.</p></div><button type="button" class="btn primary" id="campNew" data-i18n="camp.new">New campaign</button></header>
+        <header class="page-head"><div><h1 id="campaignsTitle" data-i18n="camp.title">Campaigns</h1><p class="page-lead" data-i18n="camp.hint">Clip for a streamer, podcast or brand: the brief, the moments, the posts and what each earns.</p></div></header>
         <div class="page-body">
-          <nav class="sub-tabs" aria-label="Automations">
-            <a class="seg-tab" href="#/daily"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
-            <a class="seg-tab" href="#/watched"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="side.watched">Watched channels</span></a>
-            <a class="seg-tab" href="#/campaigns" aria-current="page"><svg aria-hidden="true"><use href="#i-flag"/></svg><span data-i18n="side.campaigns">Campaigns</span></a>
-          </nav>
+          <div class="tabs-bar">
+            <nav class="sub-tabs" aria-label="Automations">
+              <a class="seg-tab" href="#/daily"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.daily">Daily picks</span></a>
+              <a class="seg-tab" href="#/watched"><svg aria-hidden="true"><use href="#i-eye"/></svg><span data-i18n="side.watched">Watched channels</span></a>
+              <a class="seg-tab" href="#/campaigns" aria-current="page"><svg aria-hidden="true"><use href="#i-flag"/></svg><span data-i18n="side.campaigns">Campaigns</span></a>
+            </nav>
+            <button type="button" class="btn primary" id="campNew" data-i18n="camp.new">New campaign</button>
+          </div>
 <section id="campList" aria-labelledby="campaignsTitle">
       <div class="notice" role="note">
         <svg aria-hidden="true"><use href="#i-flag"/></svg>
@@ -524,7 +540,7 @@
                         <button type="button" class="btn sm ghost danger" id="kit-logo-remove" data-i18n="kit.remove" hidden>Remove</button>
                       </div></li>
                   </ul>
-                  <div class="kit-fields">
+                  <div class="kit-fields kit-logo-opts">
                     <div class="kit-field">
                       <span class="kit-label" id="kitCornerLbl" data-i18n="kit.corner">Corner</span>
                       <div class="corners" id="kitCorners" role="radiogroup" aria-labelledby="kitCornerLbl"></div>
@@ -595,20 +611,20 @@
                 <p class="hint" data-i18n="llm.hint">Pick a setup. When a model hits its limit, Clippy moves on to the next one.</p>
               </div>
             </div>
-            <p class="hint warn" id="llmFirst" hidden data-i18n="llm.first">Choose how Clippy thinks. Ollama runs on this computer and is the default.</p>
+            <p class="hint note" id="llmFirst" hidden data-i18n="llm.first">Choose how Clippy thinks. Ollama runs on this computer and is the default.</p>
             <p class="hint warn" id="llmHere" hidden data-i18n="llm.hereOnly">The AI can be changed on the computer that runs Clippy.</p>
             <div class="provider-pills" id="llmProviderPills" aria-live="polite"></div>
 
-            <div class="recipe-row" id="llmRecipes">
-              <button type="button" class="recipe-card" data-recipe="local_only">
+            <div class="recipe-row" id="llmRecipes" role="radiogroup" aria-label="Ready-made setup" data-i18n-attr="aria-label:llm.setupLabel">
+              <button type="button" class="recipe-card" role="radio" aria-checked="false" tabindex="-1" data-recipe="local_only">
                 <b data-i18n="llm.recipeLocal">Local only</b>
                 <span data-i18n="llm.recipeLocalDesc">Ollama on your GPU. Free, private, no limits.</span>
               </button>
-              <button type="button" class="recipe-card" data-recipe="chatgpt_hybrid">
+              <button type="button" class="recipe-card" role="radio" aria-checked="false" tabindex="-1" data-recipe="chatgpt_hybrid">
                 <b data-i18n="llm.recipeHybrid">Local + ChatGPT</b>
                 <span data-i18n="llm.recipeHybridDesc">Ollama reads the video, ChatGPT polishes titles and captions.</span>
               </button>
-              <button type="button" class="recipe-card" data-recipe="cloud_fallback">
+              <button type="button" class="recipe-card" role="radio" aria-checked="false" tabindex="-1" data-recipe="cloud_fallback">
                 <b data-i18n="llm.recipeCloud">Cloud first</b>
                 <span data-i18n="llm.recipeCloudDesc">OpenRouter and ChatGPT lead; Ollama steps in when they run out.</span>
               </button>
@@ -619,13 +635,13 @@
               <p class="hint" data-i18n="llm.chainsHint">First choice on top. On a limit or an error Clippy tries the next one, and the job goes on.</p>
               <div class="row-actions chain-health">
                 <span class="badge" id="orQuotaBadge" hidden></span>
-                <button type="button" class="btn sm ghost" id="llmHealthReset" hidden data-i18n="llm.resetCooldowns">Reset cooldowns</button>
+                <button type="button" class="btn sm" id="llmHealthReset" hidden data-i18n="llm.resetCooldowns">Reset cooldowns</button>
               </div>
               <p class="hint" id="llmHealthNote" hidden></p>
               <div class="chain-roles" id="llmChainRoles"></div>
             </details>
-            <div class="row-actions chain-actions">
-              <button type="button" class="btn sm ghost" id="llmChainTest" data-i18n="llm.testChain">Test</button>
+            <div class="form-btns">
+              <button type="button" class="btn" id="llmChainTest" data-i18n="llm.testChain">Test</button>
               <button type="button" class="btn primary" id="llmChainSave" data-i18n="llm.saveChains">Save</button>
             </div>
             <p class="hint status-slot" id="llmChainStatus" role="status"></p>
@@ -646,8 +662,8 @@
               <p class="hint" id="llmModelHint" hidden data-i18n="llm.modelHint">Any model id from openrouter.ai/models; ids ending in :free cost nothing.</p>
               <p class="hint status-slot" id="llmStatus" role="status"></p>
               <p class="hint" data-i18n="llm.note">A change applies from the next request, no restart needed.</p>
-              <div class="watch-btns">
-                <button type="button" class="btn sm ghost" id="llmTest" data-i18n="llm.test">Test</button>
+              <div class="form-btns">
+                <button type="button" class="btn" id="llmTest" data-i18n="llm.test">Test</button>
                 <button type="button" class="btn primary" id="llmSave" data-i18n="llm.save">Save AI</button>
               </div>
             </details>
@@ -671,8 +687,8 @@
             <p class="hint" data-i18n="storage.hint">Deleting a chat removes all of its files. Free up space removes what old or crashed runs left behind.</p>
             <div class="kpi-grid" id="storageKpis"></div>
             <label class="check inline"><input type="checkbox" id="storageProtectGolden" checked><span data-i18n="storage.protectGolden">Keep transcripts used by clippy eval</span></label>
-            <div class="row-actions">
-              <button type="button" class="btn sm ghost" id="storageRefresh" data-i18n="storage.refresh">Refresh</button>
+            <div class="form-btns">
+              <button type="button" class="btn" id="storageRefresh" data-i18n="storage.refresh">Refresh</button>
               <button type="button" class="btn primary" id="storageGcBtn" data-i18n="storage.gc">Free up space</button>
             </div>
             <p class="hint status-slot" id="storageStatus" role="status"></p>

@@ -165,6 +165,19 @@ change, what changed rather than how; dates are ISO 8601.
   profile / channel / playlist link, no video in the post, no sound, each with what helps.
 
 ### Changed
+- The theme has three choices, Match system, Light and Dark, in the app's sidebar and in the project page's bar: Match
+  system is the default and follows the computer live, the choice is set before the first paint so no page flashes the
+  wrong theme, and the switch cross-fades unless reduced motion is asked for. The project page takes its colours for
+  both themes from one place, and its green tick is readable in light.
+- The app is checked at 320 px and on the desktop in both themes and made uniform: every control is at least 44 px on a
+  touch screen and no field makes a phone zoom in; the Automate pages share one header with the tabs in the same place,
+  tabs show a fade only when more of them are hidden and bring the open one into view; clip card buttons, home presets,
+  project cards, posting times, AI provider tiles, ready-made setups (a real single choice for keyboards and screen
+  readers) and custom-order rows sit in even grids; Test and Save are one pair; the Brand kit's letters, colours and logo
+  corner are framed choices and its preview stays a dark video frame in light theme; the sidebar drops the empty
+  "Recent chats" heading, its filter is a full field and the closed phone drawer is out of the Tab order; the Post
+  dialog fills a phone screen with its buttons at the bottom; the first-run AI line and the Instagram connect link no
+  longer look like errors.
 - The one-minute demo is recorded again in the app as it is now, in 4K at 60 frames a second with every frame captured
   instead of interpolated: a real run from a pasted link to three clips, a clip edited by asking and played in its
   card, the Brand kit, the Calendar, daily picks, Projects and the phone layout, with a new original soundtrack under

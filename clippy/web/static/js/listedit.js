@@ -20,6 +20,7 @@ export class ListEditor {
     this.locked = false;
     host.classList.add("list-edit");
     host.classList.toggle("rows", variant === "rows");
+    host.classList.toggle("time-list", type === "time");
     host.addEventListener("click", (e) => {
       const remove = e.target.closest("button[data-remove]");
       if (remove) this.commit(this.items.filter((_, i) => i !== Number(remove.dataset.remove)));

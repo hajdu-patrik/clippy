@@ -46,7 +46,7 @@ function renderStorage(s) {
     ["Active chats", formatBytes(s.chats_bytes)],
     ["Shared cache", formatBytes(s.cache_bytes)],
     ["Video library", formatBytes(s.library_bytes)],
-    ["Reclaimable orphan cache", formatBytes(s.orphan_bytes)],
+    ["Reclaimable", formatBytes(s.orphan_bytes)],
   ].map(([label, val]) => `<div class="kpi"><span>${esc(label)}</span><b>${esc(val)}</b></div>`).join("");
   const btn = $("#storageGcBtn");
   if (btn) btn.disabled = !(s.orphan_bytes > 0 || s.pending_deletes > 0);
@@ -91,9 +91,9 @@ const named = (key, a) => `aria-label="${esc(t(key, { platform: a.label }))}"`;
 
 function accountActions(name, a) {
   const data = (account) => ({ account, platform: name });
-  const keys = button(t("accounts.appKeys"), { data: data("setup"), attrs: named("accounts.appKeysFor", a) });
+  const keys = button(t("accounts.appKeys"), { variant: "", data: data("setup"), attrs: named("accounts.appKeysFor", a) });
   if (a.connected) {
-    return actions(keys, button(t("accounts.disconnect"), { variant: "ghost danger", data: data("disconnect"),
+    return actions(keys, button(t("accounts.disconnect"), { variant: "danger", data: data("disconnect"),
       attrs: named("accounts.disconnectFor", a) }));
   }
   if (a.configured) {

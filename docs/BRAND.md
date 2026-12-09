@@ -54,6 +54,10 @@ imports `css/base.css` (tokens, controls), `shell.css` (sidebar, page frame), `c
   segmented row of buttons, more than five a select.
 - A setting whose effect can be shown is shown in a live preview instead of explained in a tooltip; a page has no
   help icons.
+- Theme: three choices, Match system, Light and Dark, as one group of three icon buttons (`.theme-switch`, `aria-pressed`)
+  in the sidebar footer of the app and in the bar of the project page; Match system is the default and follows the
+  operating system live. A small synchronous script in `<head>` sets the theme before the first paint, so a page
+  never flashes the wrong one; the switch cross-fades (View Transitions) unless reduced motion is asked for.
 - Section tabs (`.settings-tabs`, `.sub-tabs`) stay on one line and scroll sideways on a phone. Options most people
   never touch sit behind a closed disclosure (`.watch-add`) under a ready-made choice; it opens by itself only when the
   saved state matches no ready-made choice. Nothing scrolls sideways at 320 px.

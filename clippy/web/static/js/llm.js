@@ -91,9 +91,15 @@ function fullChainSig(chains) {
 
 function syncRecipeAndDirty() {
   const sig = chainSig(chainDraft);
-  document.querySelectorAll(".recipe-card[data-recipe]").forEach((el) => {
+  const cards = [...document.querySelectorAll(".recipe-card[data-recipe]")];
+  const checked = cards.map((el) => {
     const preset = chainState?.presets?.[el.dataset.recipe];
-    el.classList.toggle("active", Boolean(preset && chainSig(preset) === sig));
+    return Boolean(preset && chainSig(preset) === sig);
+  });
+  const stop = checked.includes(true) ? checked.indexOf(true) : 0;
+  cards.forEach((el, i) => {
+    el.setAttribute("aria-checked", String(checked[i]));
+    el.tabIndex = i === stop ? 0 : -1;
   });
   const dirty = Boolean(chainState?.chains && fullChainSig(chainDraft) !== fullChainSig(chainState.chains));
   const status = $("#llmChainStatus");
@@ -112,8 +118,7 @@ function renderProviderPills() {
     const st = pillStatus[m];
     const cls = st ? (st.ok ? "ok" : "warn") : "";
     const label = st ? (st.ok ? t("llm.pillReady") : t("llm.pillSetup")) : t("llm.pillChecking");
-    const tip = st?.detail ? ` title="${esc(st.detail)}"` : "";
-    return `<span class="provider-pill ${cls}"${tip}><i></i><span>${esc(t(`llm.mode.${m}`))}</span><b>${esc(label)}</b></span>`;
+    return `<span class="provider-pill ${cls}"><i></i><span>${esc(t(`llm.mode.${m}`))}</span><b>${esc(label)}</b></span>`;
   }).join("");
 }
 
@@ -125,10 +130,10 @@ async function probePills() {
       const model = draft.models[mode] || "";
       const { problem } = await api.llmProblem({ mode, model, key: "" });
       if (ticket !== pillTicket) return;
-      pillStatus[mode] = problem ? { ok: false, detail: tx(problem, problem.message) } : { ok: true, detail: "" };
+      pillStatus[mode] = { ok: !problem };
     } catch {
       if (ticket !== pillTicket) return;
-      pillStatus[mode] = { ok: false, detail: "" };
+      pillStatus[mode] = { ok: false };
     }
     renderProviderPills();
   }));
@@ -178,9 +183,9 @@ function renderChains() {
         <select class="chain-mode" aria-label="${esc(t(`llm.role.${role}`))} ${idx + 1}" ${here ? "" : "disabled"}>${modeOpts}</select>
         <input class="field chain-model" value="${esc(step.model || "")}" placeholder="${esc(t("llm.defaultModel"))}" aria-label="${esc(t("llm.model"))}" maxlength="100" ${here ? "" : "disabled"}>
         <div class="chain-step-btns">
-          <button type="button" class="icon-btn chain-up" data-cact="up" ${idx === 0 || !here ? "disabled" : ""} aria-label="${esc(t("llm.moveUp"))}" title="${esc(t("llm.moveUp"))}"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-          <button type="button" class="icon-btn" data-cact="down" ${idx === steps.length - 1 || !here ? "disabled" : ""} aria-label="${esc(t("llm.moveDown"))}" title="${esc(t("llm.moveDown"))}"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
-          <button type="button" class="icon-btn danger" data-cact="remove" ${steps.length <= 1 || !here ? "disabled" : ""} aria-label="${esc(t("llm.removeStep"))}" title="${esc(t("llm.removeStep"))}"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
+          <button type="button" class="icon-btn chain-up" data-cact="up" ${idx === 0 || !here ? "disabled" : ""} aria-label="${esc(t("llm.moveUp"))}"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+          <button type="button" class="icon-btn" data-cact="down" ${idx === steps.length - 1 || !here ? "disabled" : ""} aria-label="${esc(t("llm.moveDown"))}"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+          <button type="button" class="icon-btn danger" data-cact="remove" ${steps.length <= 1 || !here ? "disabled" : ""} aria-label="${esc(t("llm.removeStep"))}"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
         </div></li>`;
     }).join("");
     return `<div class="chain-role" data-role="${role}">
@@ -189,7 +194,7 @@ function renderChains() {
         <span>${esc(t(`llm.roleDesc.${role}`))}</span>
       </div>
       <ul class="chain-steps">${rows}</ul>
-      <div><button type="button" class="btn sm ghost" data-cact="add" data-role="${role}" ${steps.length >= 5 || !here ? "disabled" : ""}><svg aria-hidden="true"><use href="#i-plus"/></svg>${esc(t("llm.addStep"))}</button></div>
+      <div><button type="button" class="btn sm" data-cact="add" data-role="${role}" ${steps.length >= 5 || !here ? "disabled" : ""}><svg aria-hidden="true"><use href="#i-plus"/></svg>${esc(t("llm.addStep"))}</button></div>
     </div>`;
   }).join("");
   if ($("#llmChainSave")) $("#llmChainSave").disabled = !here;
@@ -320,7 +325,7 @@ export async function loadLlm() {
   fillDraft();
   render();
   const panel = $("#llmChainPanel");
-  if (panel && chainState && !document.querySelector(".recipe-card.active")) panel.open = true;
+  if (panel && chainState && !document.querySelector('.recipe-card[aria-checked="true"]')) panel.open = true;
   check();
   probePills();
 }
@@ -353,8 +358,17 @@ export function bindLlm() {
     const card = e.target.closest("button[data-recipe]");
     if (!card || !chainState?.presets?.[card.dataset.recipe]) return;
     chainDraft = structuredClone(chainState.presets[card.dataset.recipe]);
-    document.querySelectorAll(".recipe-card").forEach((el) => el.classList.toggle("active", el === card));
     renderChains();
+  });
+  $("#llmRecipes")?.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    const cards = [...document.querySelectorAll(".recipe-card[data-recipe]")];
+    const at = cards.indexOf(document.activeElement);
+    if (!step || at < 0) return;
+    e.preventDefault();
+    const next = cards[(at + step + cards.length) % cards.length];
+    next.focus();
+    next.click();
   });
   $("#llmChainRoles")?.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-cact]");

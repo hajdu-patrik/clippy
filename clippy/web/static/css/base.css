@@ -154,6 +154,7 @@ kbd { font: 500 var(--fs-xs) var(--font); color: var(--fg-muted); background: va
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .3s; animation-timing-function: var(--ease); }
 .theme-anim, .theme-anim * { transition: background-color .3s var(--ease), border-color .3s var(--ease), color .3s var(--ease) !important; }
 .icon-btn { display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); background: transparent; border: 0;
   border-radius: var(--r-sm); padding: 0; color: var(--fg-muted);
@@ -311,7 +312,7 @@ input[type="range"]:disabled { opacity: .5; cursor: not-allowed; }
 .list-edit[aria-busy="true"] { opacity: .6; pointer-events: none; }
 @media (pointer: coarse) {
   .list-edit-items > li { min-height: 44px; }
-  .list-edit-items .icon-btn { width: 40px; height: 40px; }
+  .list-edit-items .icon-btn, .list-edit.rows .list-edit-items .icon-btn { width: var(--tap); height: var(--tap); }
 }
 
 .pf-tile { flex: none; display: inline-grid; place-items: center; background: var(--pf-bg); border-radius: var(--r-sm);
@@ -385,9 +386,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 @media (pointer: coarse) {
   .link-btn, .post a { display: inline-block; padding: 13px 6px; margin: -13px -4px; }
   summary { min-height: var(--tap); display: flex; align-items: center; }
+  input[type="range"] { height: var(--tap); }
+  :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="file"]), select, textarea) { font-size: 16px !important; }
 }
 :root[data-keyboard] .composer-wrap > .hint { display: none; }
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     transition-duration: .01ms !important; scroll-behavior: auto !important; }
   .btn:active:not(:disabled), .chip:active, .icon-btn:active { transform: none; }

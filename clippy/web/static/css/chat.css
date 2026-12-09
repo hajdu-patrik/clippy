@@ -10,8 +10,8 @@
 .empty h1 { margin: 0 0 12px; font-family: var(--font-display); font-weight: 600; font-size: clamp(1.625rem, 5vw, 2rem);
   line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }
 .empty p { color: var(--fg-muted); margin: 0 auto 24px; max-width: 60ch; font-size: var(--fs-md); line-height: 1.5; text-wrap: pretty; }
-.empty .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.empty .chips .chip { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 0 14px;
+.empty .chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 560px; margin: 0 auto; }
+.empty .chips .chip { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); padding: 6px 12px;
   border: 1px solid var(--line-strong); border-radius: var(--r-ctl); background: transparent; color: var(--fg);
   font: 500 var(--fs-sm)/1.2 var(--font); text-align: center; cursor: pointer; max-width: 100%;
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
@@ -77,8 +77,8 @@
 .step.failed { color: var(--danger); }
 .step.failed .seg i { transform: none; background: var(--danger); }
 .progress details { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 4px; }
-.progress details summary { color: var(--fg-muted); font-size: var(--fs-sm); font-weight: 500; cursor: pointer; width: max-content;
-  list-style: none; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); }
+.progress details summary { color: var(--fg-muted); font-size: var(--fs-sm); font-weight: 500; cursor: pointer;
+  list-style: none; display: flex; align-items: center; gap: 6px; min-height: var(--tap); }
 .progress details summary::-webkit-details-marker { display: none; }
 .progress details summary::before { content: "›"; display: inline-block; transition: transform var(--dur) var(--ease); font-size: var(--fs-lg); }
 .progress details[open] summary::before { transform: rotate(90deg); }
@@ -104,7 +104,7 @@
 .card:nth-child(3) { animation-delay: .1s; }
 .card:nth-child(4) { animation-delay: .15s; }
 .card:nth-child(5) { animation-delay: .2s; }
-.card.old { opacity: .55; }
+.card.old .vid { opacity: .55; }
 .card .vid { position: relative; aspect-ratio: 9 / 16; background: #000; }
 .card .vid.fmt-16x9 { aspect-ratio: 16 / 9; }
 .card .vid.fmt-1x1 { aspect-ratio: 1 / 1; }
@@ -127,8 +127,9 @@
   display: flex; align-items: center; }
 .card details p { font-size: var(--fs-sm); color: var(--fg-muted); margin: 0 0 8px; overflow-wrap: anywhere; }
 .card details b { color: var(--fg); font-weight: 600; }
-.card .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.card .btns .btn { flex: 1 1 auto; white-space: nowrap; }
+.card .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.card .btns .btn { min-width: 0; white-space: nowrap; }
+.card .btns .btn:last-child:nth-child(odd), .card .btns .btn:has(+ .post-btn):nth-child(odd), .card .btns .post-btn { grid-column: 1 / -1; }
 .card.deleted { display: none; }
 
 .to-bottom { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 3; width: var(--tap); height: var(--tap);
@@ -145,8 +146,8 @@
   border: 1px solid var(--line-strong); border-radius: 26px; padding: 6px; box-shadow: var(--shadow-float);
   transition: border-color var(--dur-fast) var(--ease); }
 .composer:focus-within { border-color: var(--accent-text); }
-.composer textarea { flex: 1; min-width: 0; min-height: 36px; resize: none; border: 0; outline: 0; background: transparent;
-  color: var(--fg); font: inherit; font-size: var(--fs-md); line-height: 1.5; max-height: 220px; padding: 6px 4px; }
+.composer textarea { flex: 1; min-width: 0; min-height: var(--tap); resize: none; border: 0; outline: 0; background: transparent;
+  color: var(--fg); font: inherit; font-size: var(--fs-md); line-height: 1.5; max-height: 220px; padding: calc((var(--tap) - 1.5em) / 2) 4px; }
 .composer textarea::placeholder { color: var(--fg-subtle); }
 .composer textarea:focus-visible { outline: none; }
 .composer:has(textarea:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -211,6 +212,9 @@
 .changes .changed .sign { color: var(--accent-text); }
 .changes .removed .sign { color: var(--danger); }
 
+@media (min-width: 561px) {
+  .empty .chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 560px) {
   .messages { padding-top: 16px; gap: 20px; }
   .msg.assistant { flex-direction: column; gap: 8px; }
@@ -227,7 +231,6 @@
   .step.active .name span { display: inline; }
   .step .name { justify-content: flex-start; }
   .step:not(.active) .name { visibility: hidden; height: 0; }
-  .card .btns .btn { flex: 1 1 calc(50% - 8px); }
   .to-bottom { bottom: 108px; }
   .attachment { max-width: 100%; flex: 1 1 100%; }
   .changes { padding: 12px; }
@@ -235,7 +238,7 @@
 }
 @media (max-width: 360px) {
   .empty { padding-top: 24px; }
-  .empty .chips .chip { padding: 0 12px; }
+  .empty .chips .chip { padding: 6px 8px; gap: 6px; }
   .composer .icon-btn { width: 36px; height: 36px; flex-basis: 36px; }
 }
 @media (pointer: coarse) {

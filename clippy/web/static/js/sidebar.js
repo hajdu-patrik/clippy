@@ -39,7 +39,6 @@ function busyChats() {
 function chatItem(chat, busy) {
   const el = document.createElement("div");
   el.className = "chat-item" + (chat.id === state.current ? " active" : "");
-  el.setAttribute("role", "listitem");
   if (busy) {
     const dot = document.createElement("span");
     dot.className = "running";
@@ -105,7 +104,7 @@ export function renderSidebar() {
     const b = bucketOf(chat.updated || chat.created);
     if (b !== lastBucket) {
       lastBucket = b;
-      const head = document.createElement("div");
+      const head = document.createElement("h2");
       head.className = "chat-bucket";
       head.textContent = t(b);
       nodes.push(head);

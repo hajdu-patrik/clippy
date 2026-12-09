@@ -6,10 +6,13 @@
   <title>Clippy privacy policy</title>
   <meta name="description" content="How Clippy, a free, open-source AI clipper that runs on your own computer, handles your data and the YouTube, Instagram and TikTok accounts you connect to it.">
   <link rel="canonical" href="https://clippyai.vercel.app/privacy.html">
-  <meta name="theme-color" content="#18171a">
+  <meta name="theme-color" content="#18171a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f3f5" media="(prefers-color-scheme: light)">
+  <meta name="color-scheme" content="dark light">
   <link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
-  <link rel="stylesheet" href="assets/site.css?v=c5dae99fbb">
+  <script src="assets/theme.js?v=987889bb84"></script>
+  <link rel="stylesheet" href="assets/site.css?v=d908e04701">
 </head>
 <body class="doc">
 <main>
@@ -18,6 +21,11 @@
     <strong>Clippy</strong>
     <nav aria-label="Main"><a href="./">Home</a><a href="#magyarul">Magyarul</a>
       <a href="https://github.com/hajdu-patrik/clippy">GitHub</a></nav>
+    <div class="theme-switch" role="group" aria-label="Theme">
+        <button type="button" data-theme-set="system" aria-pressed="true" aria-label="Match system" title="Match system"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 20h6M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" data-theme-set="light" aria-pressed="false" aria-label="Light" title="Light"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <button type="button" data-theme-set="dark" aria-pressed="false" aria-label="Dark" title="Dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+      </div>
   </header>
 
   <section>

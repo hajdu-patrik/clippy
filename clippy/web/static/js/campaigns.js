@@ -44,8 +44,8 @@ function cardHtml(c) {
       ${c.brief ? `<p class="camp-brief">${esc(c.brief)}</p>` : ""}
       <p class="hint">${esc(t("camp.sourcesCount", { n: (c.sources || []).length, chats }))}</p>
       <p class="camp-totals">${esc(t("camp.totals", { views: count(c.views), owed: money(c.owed) }))}</p>
-      <div class="sched-actions">
-        ${button(t("camp.clip"), { variant: "primary", data: { camp: "clip", id: c.id } })}
+      <div class="sched-actions camp-actions">
+        ${button(t("camp.clip"), { variant: "", data: { camp: "clip", id: c.id } })}
         ${button(t("camp.refresh"), { variant: "", data: { camp: "refresh", id: c.id } })}
         ${button(t(c.active ? "camp.pause" : "camp.resume"), { data: { camp: "toggle", id: c.id } })}
         ${button(t("camp.edit"), { data: { camp: "edit", id: c.id } })}
@@ -56,7 +56,7 @@ function cardHtml(c) {
       <form class="camp-add" data-id="${c.id}">
         <input class="field" name="clipper" maxlength="60" placeholder="${esc(t("camp.clipper"))}" aria-label="${esc(t("camp.clipper"))}">
         <input class="field" name="url" type="url" required maxlength="500" placeholder="${esc(t("camp.postUrl"))}" aria-label="${esc(t("camp.postUrl"))}">
-        <button type="submit" class="btn sm">${esc(t("camp.addPost"))}</button>
+        <button type="submit" class="btn">${esc(t("camp.addPost"))}</button>
       </form>
     </div></li>`;
 }
@@ -79,6 +79,7 @@ async function load() {
 function showForm(on, campaign = null) {
   editing = campaign;
   $("#campList").hidden = on;
+  $("#campNew").hidden = on;
   $("#campForm").hidden = !on;
   $("#campError").hidden = true;
   if (!on) return;

@@ -229,6 +229,7 @@ function renderForm(fresh, pre = {}) {
 function showForm(on, pre) {
   $("#schedList").hidden = on;
   $("#schedForm").hidden = !on;
+  $("#schedNew").hidden = on;
   dialog().scrollTop = 0;
   if (on) {
     renderForm(true, pre);

@@ -52,13 +52,15 @@ def test_the_not_found_page_works_at_any_depth_and_leads_home():
     assets = {u.split("?")[0].lstrip("/") for u in local if u.startswith("/assets/")}
     assert assets and all((DOCS / a).is_file() for a in assets), sorted(a for a in assets if not (DOCS / a).is_file())
     assert 'class="btn primary" href="/"' in html
-    assert '<meta name="robots" content="noindex">' in html and "<script" not in html
+    assert '<meta name="robots" content="noindex">' in html
+    assert re.findall(r"<script[^>]*>", html) == [f'<script src="/assets/theme.js?v={fingerprint(DOCS / "assets" / "theme.js")}">']
 
 
 def test_the_cache_rules_are_valid_and_keep_pages_fresh():
     rules = json.loads((DOCS / "vercel.json").read_text(encoding="utf-8"))["headers"]
     values = {r["source"]: r["headers"][0]["value"] for r in rules}
     assert "immutable" in values["/assets/site.(css|js)"]
+    assert "immutable" in values["/assets/theme.js"]
     assert values["/"].startswith("public, max-age=0")
 
 

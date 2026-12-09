@@ -49,8 +49,10 @@ function ago(seconds) {
 
 function profileState(p) {
   if (p.problem) {
-    const text = esc(tx(p.problem, t("results.profileBad")));
-    return `<small class="profile-state bad">${p.problem.key === "profile.needs_instagram" ? `<a href="#/settings">${text}</a>` : text}</small>`;
+    if (p.problem.key === "profile.needs_instagram") {
+      return `<a class="profile-state link" href="#/settings">${esc(t("results.connectInstagram"))}</a>`;
+    }
+    return `<small class="profile-state bad">${esc(tx(p.problem, t("results.profileBad")))}</small>`;
   }
   const text = p.read_at ? t("results.profileRead", { n: p.clips, when: ago(p.read_at) }) : t("results.profileNew");
   return `<small class="profile-state">${esc(text)}</small>`;
@@ -171,6 +173,7 @@ function render() {
   if (!list || !found) return;
   const summary = $("#resultsSummary");
   summary.hidden = !found.measured && Boolean(found.totals?.clips);
+  $("#resultsFindingsBox").hidden = summary.hidden && !found.findings.length;
   if (!found.measured) summary.textContent = t("results.none");
   else if (found.compared < 5) summary.textContent = t("results.few", { n: found.measured });
   else if (!found.findings.length) summary.textContent = t("results.nothing", { n: found.compared });

@@ -14,6 +14,7 @@ export function openDrawer() {
   scrim().hidden = false;
   requestAnimationFrame(() => scrim().classList.add("show"));
   sidebar().classList.add("open");
+  $("#main").inert = true;
   $("#openSide").setAttribute("aria-expanded", "true");
   setTimeout(() => sidebar().querySelector(".chat-item.active a, #newChat")?.focus({ preventScroll: true }), 320);
 }
@@ -21,6 +22,7 @@ export function openDrawer() {
 export function closeDrawer() {
   if (!isOpen()) return;
   sidebar().classList.remove("open");
+  $("#main").inert = false;
   sidebar().style.transform = "";
   scrim().classList.remove("show");
   scrim().style.opacity = "";
