@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { isActive } from "./views.js";
+import { isActive, onView } from "./views.js";
 import { showCopyDialog } from "./cards.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
@@ -65,7 +65,7 @@ function render() {
   }
 }
 
-export async function loadPicks() {
+async function loadPicks() {
   try {
     ({ daily, games, ...defaults } = await api.daily());
   } catch {
@@ -138,6 +138,7 @@ async function addDaily() {
 }
 
 export function bindPicks() {
+  onView("daily", loadPicks);
   $("#picksList").addEventListener("click", onClick);
   $("#picksSave").addEventListener("click", addDaily);
   onLive((event) => {

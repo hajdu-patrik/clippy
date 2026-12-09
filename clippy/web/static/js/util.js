@@ -1,5 +1,22 @@
 export const $ = (selector) => document.querySelector(selector);
 
+export function lazy(load) {
+  let loading = null;
+  return () => (loading ||= load().catch((err) => {
+    loading = null;
+    throw err;
+  }));
+}
+
+const formats = new Map();
+
+export function intl(kind, options) {
+  const lang = document.documentElement.lang || undefined;
+  const key = `${kind}|${lang}|${JSON.stringify(options || {})}`;
+  if (!formats.has(key)) formats.set(key, new Intl[kind](lang, options));
+  return formats.get(key);
+}
+
 const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ENTITIES[c]);
 

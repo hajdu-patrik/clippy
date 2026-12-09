@@ -4,13 +4,8 @@ import { bindComposer } from "./composer.js";
 import { bindDrawer, closeDrawer } from "./drawer.js";
 import { applyStatic, loadCatalog } from "./i18n.js";
 import { startLive } from "./live.js";
-import { askOnce } from "./llm.js";
-import { bindSettings, loadSettings } from "./settings.js";
-import { bindPublish } from "./publish.js";
-import { bindCampaigns } from "./campaigns.js";
-import { bindSchedule } from "./schedule.js";
 import { bindProjects } from "./projects.js";
-import { showView, viewOf } from "./views.js";
+import { prefetchPages, showView, viewOf, warm } from "./views.js";
 import { bindViewport } from "./viewport.js";
 import { bindNotify } from "./notify.js";
 import { bindTabs } from "./tabs.js";
@@ -18,7 +13,7 @@ import { bindTheme } from "./theme.js";
 import { bindVoice } from "./voice.js";
 import { bindCopyDialog } from "./cards.js";
 import { bindScroll } from "./messages.js";
-import { bindSidebarChrome, loadChats, setWorker } from "./sidebar.js";
+import { bindSidebarChrome, renderSidebar, setHeader, setWorker } from "./sidebar.js";
 import { state } from "./state.js";
 import { $ } from "./util.js";
 
@@ -66,13 +61,12 @@ function bindChrome() {
   });
   window.addEventListener("hashchange", route);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
+  for (const type of ["pointerover", "focusin"]) {
+    $("#sidebar").addEventListener(type, (e) => warm(e.target.closest?.("[data-view]")?.dataset.view), { passive: true });
+  }
   bindDrawer();
   bindSidebarChrome();
   bindScroll();
-  bindSettings();
-  bindPublish();
-  bindSchedule();
-  bindCampaigns();
   bindProjects();
   bindTabs();
   bindViewport();
@@ -82,15 +76,17 @@ function bindChrome() {
 }
 
 bindTheme();
-await loadCatalog(api.i18n);
+const [, chats, status] = await Promise.all([loadCatalog(api.i18n), api.chats(), api.status().catch(() => null)]);
+state.chats = chats;
+state.status = status;
 applyStatic();
 bindChrome();
 bindComposer();
-await loadChats();
-await refreshStatus();
-await loadSettings();
+renderSidebar();
+setHeader();
+setWorker(status);
 startLive();
 setInterval(refreshStatus, STATUS_POLL_MS);
 route();
-await askOnce();
+prefetchPages();
 if (matchMedia("(pointer: fine)").matches) $("#input").focus();

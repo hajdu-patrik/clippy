@@ -2,73 +2,13 @@ import { api } from "./api.js";
 import { go } from "./views.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
-import { POSTING, platformLabel } from "./platforms.js";
-import { state } from "./state.js";
+import { POSTING } from "./platforms.js";
+import { whenText } from "./posts.js";
+import { loadAccounts, state } from "./state.js";
 import { $, esc, toast } from "./util.js";
 import { PlatformPicker } from "./ui.js";
 
 let target = null;
-
-export async function loadAccounts() {
-  try { state.accounts = await api.accounts(); } catch { return state.accounts; }
-  return state.accounts;
-}
-
-function whenText(seconds) {
-  return new Date(seconds * 1000).toLocaleString(document.documentElement.lang || undefined,
-    { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-const count = (n) => new Intl.NumberFormat(document.documentElement.lang || undefined, { notation: "compact" }).format(n || 0);
-
-const percent = (x) => Math.round(100 * Math.min(1, x));
-
-function curveHtml(s) {
-  const curve = (s.curve || []).filter((p) => Array.isArray(p) && p.length === 2);
-  if (curve.length < 2) return "";
-  const top = Math.max(1, ...curve.map((p) => p[1]));
-  const points = [[0, curve[0][1]], ...curve].map(([x, y]) => `${(100 * x).toFixed(1)},${(30 - 28 * y / top).toFixed(1)}`);
-  const label = t("results.curve", { p: percent(s.hold ?? curve[0][1]) });
-  return `<svg class="retention" viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">
-    <polyline points="${points.join(" ")}"/></svg>`;
-}
-
-function statsHtml(s) {
-  if (!s) return "";
-  const parts = [
-    t("results.views", { n: count(s.views) }),
-    s.likes ? `❤ ${count(s.likes)}` : "",
-    s.comments ? `💬 ${count(s.comments)}` : "",
-    s.shares ? `↗ ${count(s.shares)}` : "",
-    s.watched != null ? t("results.watched", { p: Math.round(100 * s.watched) }) : "",
-    s.hold != null ? t("results.hold", { p: percent(s.hold) }) : "",
-  ].filter(Boolean);
-  return `<span class="post-stats">${esc(parts.join(" · "))}</span>${curveHtml(s)}`;
-}
-
-function plannedHtml(c) {
-  return (c.scheduled || []).map((s) => `<li class="post planned"><b>${esc(whenText(s.due))}</b>
-    <span class="pf-list">${s.platforms.map(platformLabel).join("")}</span>
-    <button type="button" class="link-btn" data-act="unschedule" data-sid="${s.id}">${esc(t("publish.unschedule"))}</button></li>`).join("");
-}
-
-export function postsHtml(c) {
-  const posts = c.posts || [];
-  const planned = plannedHtml(c);
-  if (!posts.length && !planned) return "";
-  const items = posts.map((p) => {
-    const label = platformLabel(p.platform);
-    if (p.state === "failed" || p.state === "unconfirmed") {
-      return `<li class="post failed"><b>${label}</b> ${esc(tx(p.error_t, t(`publish.state.${p.state}`)))}</li>`;
-    }
-    const what = esc(t(`publish.state.${p.state}`));
-    const link = p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(t("publish.open"))}</a>` : "";
-    const unlink = p.state === "linked"
-      ? ` <button type="button" class="link-btn" data-act="unlink" data-pid="${Number(p.id)}">${esc(t("publish.unlink"))}</button>` : "";
-    return `<li class="post ok"><b>${label}</b> ${what}${link}${unlink}${statsHtml(p.stats)}</li>`;
-  }).join("");
-  return `<ul class="posts" aria-label="${esc(t("publish.posts"))}">${planned}${items}</ul>`;
-}
 
 function caption(c) {
   return (c.txt || "").split("\n---\n")[0].trim() || c.clip?.description || c.clip?.title || "";

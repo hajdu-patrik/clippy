@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { isActive } from "./views.js";
+import { isActive, onView } from "./views.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
 import { ListEditor } from "./listedit.js";
@@ -36,7 +36,7 @@ let slotsEditor = null;
 const slots = () => (slotsEditor ||= new ListEditor($("#watchSlots"), { type: "time", label: t("watch.slots"),
   save: (items) => [...items].sort() }));
 
-export async function loadWatches() {
+async function loadWatches() {
   try {
     ({ watches, max_slots: slots().max } = await api.watches());
   } catch {
@@ -109,6 +109,7 @@ async function addWatch() {
 }
 
 export function bindWatches() {
+  onView("watched", loadWatches);
   platforms().render();
   slots().set([]);
   $("#watchList").addEventListener("click", onWatch);

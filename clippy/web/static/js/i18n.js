@@ -55,6 +55,7 @@ const UI = {
   "side.daily": "Daily picks",
   "side.watched": "Watched channels",
   "side.brand": "Brand kit",
+  "view.failed": "This part could not be loaded. Check the connection and try again.",
   "page.projects": "Projects",
   "page.projectsLead": "Every chat with its clips, newest first.",
   "projects.search": "Search projects",
@@ -651,11 +652,16 @@ export function chatTitle(title) {
 }
 
 export function applyStatic(root = document) {
-  root.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  root.querySelectorAll("[data-i18n]").forEach((el) => {
+    const text = t(el.dataset.i18n);
+    if (el.textContent !== text) el.textContent = text;
+  });
   root.querySelectorAll("[data-i18n-attr]").forEach((el) => {
     for (const pair of el.dataset.i18nAttr.split(";")) {
       const [attr, key] = pair.split(":");
-      if (attr && key) el.setAttribute(attr.trim(), t(key.trim()));
+      if (!attr || !key) continue;
+      const text = t(key.trim());
+      if (el.getAttribute(attr.trim()) !== text) el.setAttribute(attr.trim(), text);
     }
   });
 }

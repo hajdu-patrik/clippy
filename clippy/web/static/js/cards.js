@@ -1,7 +1,13 @@
 import { t } from "./i18n.js";
-import { cancelPlanned, openLinkDialog, openPostDialog, postsHtml, unlinkPost } from "./publish.js";
+import { postsHtml } from "./posts.js";
 import { state } from "./state.js";
-import { $, copyText, esc, fmtTs, toast } from "./util.js";
+import { $, copyText, esc, fmtTs, lazy, toast } from "./util.js";
+
+const publisher = lazy(async () => {
+  const publish = await import("./publish.js");
+  publish.bindPublish();
+  return publish;
+});
 
 function whyHtml(d) {
   const rows = [
@@ -41,7 +47,7 @@ export function cardHtml(id) {
   const risky = (d.risks || []).length ? `<span class="risk">${esc(t("card.risky"))}</span>` : "";
   return `<article class="card ${old ? "old" : ""} ${c.deleted ? "deleted" : ""}" data-cid="${c.id}" data-num="${c.number}">
     <div class="vid${fmt ? ` fmt-${fmt.replace(":", "x")}` : ""}">
-      <video controls preload="metadata" playsinline ${c.jpg ? `poster="${esc(c.jpg)}"` : ""} src="${esc(c.mp4 || "")}"
+      <video controls preload="${c.jpg ? "none" : "metadata"}" playsinline ${c.jpg ? `poster="${esc(c.jpg)}"` : ""} src="${esc(c.mp4 || "")}"
         aria-label="${esc(t("card.aria", { n: c.number, v: c.version }))}"></video>
       <span class="badge ${old ? "" : "cur"}">#${c.number} · v${c.version}</span>
     </div>
@@ -78,6 +84,13 @@ export function bindCopyDialog() {
   $("#copyClose").addEventListener("click", () => $("#copyDialog").close());
 }
 
+const PUBLISHING = {
+  unschedule: (publish, clip, button) => publish.cancelPlanned(Number(button.dataset.sid)),
+  post: (publish, clip) => publish.openPostDialog(clip),
+  link: (publish, clip) => publish.openLinkDialog(clip),
+  unlink: (publish, clip, button) => publish.unlinkPost(clip, Number(button.dataset.pid)),
+};
+
 async function onCardClick(event) {
   const pressed = event.target.closest("button");
   const act = pressed?.dataset.act;
@@ -91,14 +104,15 @@ async function onCardClick(event) {
     } else {
       showCopyDialog(text);
     }
-  } else if (act === "unschedule") {
-    cancelPlanned(Number(pressed.dataset.sid));
-  } else if (act === "post") {
-    openPostDialog(clip);
-  } else if (act === "link") {
-    openLinkDialog(clip);
-  } else if (act === "unlink") {
-    unlinkPost(clip, Number(pressed.dataset.pid));
+  } else if (Object.hasOwn(PUBLISHING, act)) {
+    let publish;
+    try {
+      publish = await publisher();
+    } catch {
+      toast(t("view.failed"));
+      return;
+    }
+    PUBLISHING[act](publish, clip, pressed);
   } else if (act === "edit") {
     document.dispatchEvent(new CustomEvent("clippy:compose", { detail: t("card.editPrefix", { n: clip.number }) }));
   }
@@ -108,6 +122,9 @@ export function bindCards(root) {
   if (root.dataset.cardsBound) return;
   root.dataset.cardsBound = "1";
   root.addEventListener("click", onCardClick);
+  root.addEventListener("pointerover", (e) => {
+    if (Object.hasOwn(PUBLISHING, e.target.closest?.("button")?.dataset.act)) publisher().catch(() => {});
+  }, { passive: true });
 }
 
 export function appendCards(grid, ids) {

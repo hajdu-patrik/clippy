@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 import requests
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, StringConstraints
@@ -271,8 +271,11 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         return JSONResponse({"detail": "No such chat"}, status_code=404)
 
     @app.get("/")
-    def index():
-        return HTMLResponse(index_page)
+    def index(request: Request):
+        tag = f'"{build}"'
+        if request.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers={"ETag": tag})
+        return HTMLResponse(index_page, headers={"ETag": tag})
 
     @app.get("/favicon.ico")
     def favicon():

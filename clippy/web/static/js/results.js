@@ -1,10 +1,10 @@
 import { api } from "./api.js";
-import { isActive } from "./views.js";
+import { isActive, onView } from "./views.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
 import { ListEditor } from "./listedit.js";
 import { LABELS, platformIcon } from "./platforms.js";
-import { $, esc, toast } from "./util.js";
+import { $, esc, intl, toast } from "./util.js";
 
 let found = null;
 let playbook = null;
@@ -42,7 +42,7 @@ function parseProfile(raw) {
 
 function ago(seconds) {
   const diff = seconds - Date.now() / 1000;
-  const rtf = new Intl.RelativeTimeFormat(document.documentElement.lang || undefined, { numeric: "auto" });
+  const rtf = intl("RelativeTimeFormat", { numeric: "auto" });
   const [unit, size] = [["day", 86400], ["hour", 3600], ["minute", 60]].find(([, s]) => Math.abs(diff) >= s) || ["second", 1];
   return rtf.format(Math.round(diff / size), unit);
 }
@@ -68,7 +68,7 @@ function platformRow(p) {
   return `<li class="platform-row">${platformIcon(p.platform)}<b>${esc(LABELS[p.platform] || p.platform)}</b><span class="platform-nums">${nums}</span></li>`;
 }
 
-const fmtNum = (n) => new Intl.NumberFormat(document.documentElement.lang || undefined).format(Number(n || 0));
+const fmtNum = (n) => intl("NumberFormat").format(Number(n || 0));
 
 function findingRow(f) {
   const detail = [t("results.count", { n: f.count }),
@@ -194,7 +194,7 @@ async function loadProfiles() {
   }
 }
 
-export async function loadResults() {
+async function loadResults() {
   loadProfiles();
   try {
     overview = await api.resultsOverview();
@@ -245,6 +245,7 @@ async function importCsv() {
 }
 
 export function bindResults() {
+  onView("results", loadResults);
   $("#resultsRefresh").addEventListener("click", refresh);
   profileEditor = new ListEditor($("#resultsProfiles"), {
     type: "url", variant: "rows", label: t("results.profilesLabel"), placeholder: t("results.profilesPlaceholder"),

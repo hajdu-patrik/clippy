@@ -161,7 +161,9 @@ export function patchProgress(m, previous) {
     box.insertAdjacentHTML("beforeend", `<details><summary>${esc(t("progress.log"))}</summary><pre></pre></details>`);
     log = box.querySelector("details pre");
   }
-  if (log) {
+  if (log && !log.parentElement.open) {
+    log.textContent = lines.join("\n");
+  } else if (log) {
     const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
     log.textContent = lines.join("\n");
     if (pinned) log.scrollTop = log.scrollHeight;

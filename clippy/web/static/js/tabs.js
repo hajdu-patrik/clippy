@@ -30,5 +30,4 @@ export function bindTabs() {
   });
   document.addEventListener("clippy:view", () => requestAnimationFrame(() => syncAll(true)));
   addEventListener("resize", () => syncAll(false));
-  syncAll(true);
 }

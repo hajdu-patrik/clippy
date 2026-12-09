@@ -3,13 +3,8 @@ import { t, tx } from "./i18n.js";
 import { bindLlm, loadLlm } from "./llm.js";
 import { onLive } from "./live.js";
 import { ListEditor } from "./listedit.js";
-import { LABELS, platformIcon } from "./platforms.js";
-import { loadAccounts } from "./publish.js";
-import { state } from "./state.js";
-import { bindKit, loadKit } from "./kit.js";
-import { bindResults, loadResults } from "./results.js";
-import { bindPicks, loadPicks } from "./picks.js";
-import { bindWatches, loadWatches } from "./watches.js";
+import { platformIcon } from "./platforms.js";
+import { loadAccounts, state } from "./state.js";
 import { isActive, onView } from "./views.js";
 import { formatBytes } from "./sidebar.js";
 import { $, copyText, esc, toast } from "./util.js";
@@ -17,7 +12,6 @@ import { actions, blank, button } from "./ui.js";
 
 let storageCache = null;
 let glossary = null;
-let profileLinks = null;
 
 function showSettingsTab(tab) {
   document.querySelectorAll("#settingsTabs [data-stab]").forEach((btn) =>
@@ -74,10 +68,6 @@ async function runStorageGc() {
   } finally {
     btn.disabled = false;
   }
-}
-
-export async function loadSettings() {
-  try { state.settings = await api.settings(); } catch { return; }
 }
 
 function dateText(seconds) {
@@ -182,53 +172,6 @@ function openSettings() {
   document.dispatchEvent(new CustomEvent("clippy:settingsOpen"));
 }
 
-const SITE_OF = { "youtube.com": "YouTube", "youtu.be": "YouTube", "tiktok.com": "TikTok", "instagram.com": "Instagram",
-  "facebook.com": "Facebook", "x.com": "X", "twitter.com": "X", "twitch.tv": "Twitch", "kick.com": "Kick", "threads.net": "Threads" };
-
-function siteName(host) {
-  const bare = host.replace(/^(www|m)\./, "");
-  const known = Object.keys(SITE_OF).find((domain) => bare === domain || bare.endsWith(`.${domain}`));
-  return known ? SITE_OF[known] : bare;
-}
-
-function parseLink(raw) {
-  let url;
-  try {
-    url = new URL(raw);
-  } catch {
-    return { error: t("settings.linkBad") };
-  }
-  if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) return { error: t("settings.linkBad") };
-  const value = `${siteName(url.hostname)}: ${url.href}`;
-  const max = state.settings.limits?.line;
-  return max && value.length > max ? { error: t("settings.linkLong", { max }) } : { value };
-}
-
-function splitLink(item) {
-  const at = item.search(/https?:\/\//);
-  return at < 0 ? { label: "", url: item } : { label: item.slice(0, at).replace(/:\s*$/, ""), url: item.slice(at) };
-}
-
-function showLink(item) {
-  const { label, url } = splitLink(item);
-  const platform = Object.keys(LABELS).find((name) => LABELS[name] === label);
-  return `${platform ? platformIcon(platform, "sm") : ""}<span class="link-text"><b>${esc(label || url)}</b>${label ? `<small>${esc(url)}</small>` : ""}</span>`;
-}
-
-function openBrand() {
-  const links = state.settings.profile_links || [];
-  profileLinks ||= new ListEditor($("#profileLinks"), { type: "url", variant: "rows", label: t("settings.links"),
-    placeholder: t("settings.linkPlaceholder"), max: state.settings.limits?.links, maxLength: state.settings.limits?.line,
-    parse: parseLink, show: showLink, name: (item) => splitLink(item).url,
-    save: async (items) => {
-      state.settings = await api.saveProfileLinks(items.join("\n"));
-      return state.settings.profile_links;
-    } });
-  profileLinks.max = state.settings.limits?.links;
-  profileLinks.set(links);
-  loadKit();
-}
-
 function openSetup(platform) {
   opened = platform;
   pasting = false;
@@ -315,10 +258,6 @@ async function onAccount(event) {
 
 export function bindSettings() {
   onView("settings", openSettings);
-  onView("brand", openBrand);
-  onView("daily", loadPicks);
-  onView("watched", loadWatches);
-  onView("results", loadResults);
   $("#settingsTabs")?.addEventListener("click", (e) => {
     const tab = e.target.closest("button[data-stab]")?.dataset.stab;
     if (tab) showSettingsTab(tab);
@@ -332,12 +271,7 @@ export function bindSettings() {
     e.target.closest(".account-setup")?.querySelector('button[data-account="token-save"], button[data-account="save"]')?.click();
   });
   bindLlm();
-  bindPicks();
-  bindWatches();
-  bindResults();
-  bindKit();
   onLive((event) => {
-    if (event.type === "settings") state.settings = event.settings;
     if (event.type === "accounts") refreshAccounts();
   });
 }

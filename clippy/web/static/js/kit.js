@@ -1,6 +1,9 @@
 import { api } from "./api.js";
 import { t, tx } from "./i18n.js";
-import { bindRange } from "./listedit.js";
+import { ListEditor, bindRange } from "./listedit.js";
+import { LABELS, platformIcon } from "./platforms.js";
+import { loadSettings, state } from "./state.js";
+import { onView } from "./views.js";
 import { $, esc } from "./util.js";
 
 const SLOTS = ["logo", "intro", "outro"];
@@ -12,6 +15,7 @@ let kit = null;
 let timer = 0;
 let statusTimer = 0;
 let queue = Promise.resolve();
+let profileLinks = null;
 
 function percent(fraction) {
   return Math.round(fraction * 100);
@@ -174,7 +178,55 @@ function say(message) {
   if (message) statusTimer = setTimeout(() => { status.textContent = ""; }, STATUS_SECONDS);
 }
 
-export async function loadKit() {
+const SITE_OF = { "youtube.com": "YouTube", "youtu.be": "YouTube", "tiktok.com": "TikTok", "instagram.com": "Instagram",
+  "facebook.com": "Facebook", "x.com": "X", "twitter.com": "X", "twitch.tv": "Twitch", "kick.com": "Kick", "threads.net": "Threads" };
+
+function siteName(host) {
+  const bare = host.replace(/^(www|m)\./, "");
+  const known = Object.keys(SITE_OF).find((domain) => bare === domain || bare.endsWith(`.${domain}`));
+  return known ? SITE_OF[known] : bare;
+}
+
+function parseLink(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { error: t("settings.linkBad") };
+  }
+  if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) return { error: t("settings.linkBad") };
+  const value = `${siteName(url.hostname)}: ${url.href}`;
+  const max = state.settings.limits?.line;
+  return max && value.length > max ? { error: t("settings.linkLong", { max }) } : { value };
+}
+
+function splitLink(item) {
+  const at = item.search(/https?:\/\//);
+  return at < 0 ? { label: "", url: item } : { label: item.slice(0, at).replace(/:\s*$/, ""), url: item.slice(at) };
+}
+
+function showLink(item) {
+  const { label, url } = splitLink(item);
+  const platform = Object.keys(LABELS).find((name) => LABELS[name] === label);
+  return `${platform ? platformIcon(platform, "sm") : ""}<span class="link-text"><b>${esc(label || url)}</b>${label ? `<small>${esc(url)}</small>` : ""}</span>`;
+}
+
+async function openBrand() {
+  loadKit();
+  await loadSettings();
+  const links = state.settings.profile_links || [];
+  profileLinks ||= new ListEditor($("#profileLinks"), { type: "url", variant: "rows", label: t("settings.links"),
+    placeholder: t("settings.linkPlaceholder"), max: state.settings.limits?.links, maxLength: state.settings.limits?.line,
+    parse: parseLink, show: showLink, name: (item) => splitLink(item).url,
+    save: async (items) => {
+      state.settings = await api.saveProfileLinks(items.join("\n"));
+      return state.settings.profile_links;
+    } });
+  profileLinks.max = state.settings.limits?.links;
+  profileLinks.set(links);
+}
+
+async function loadKit() {
   try { kit = await api.kit(); } catch { return; }
   render();
 }
@@ -237,6 +289,7 @@ async function remove(slot) {
 }
 
 export function bindKit() {
+  onView("brand", openBrand);
   const formats = { size: (v) => String(v), height: (v) => `${v}%`, logoSize: (v) => `${v}%`, opacity: (v) => `${v}%` };
   const inputs = { size: "#kitSize", height: "#kitHeight", logoSize: "#kitLogoSize", opacity: "#kitOpacity" };
   for (const [name, selector] of Object.entries(inputs)) {

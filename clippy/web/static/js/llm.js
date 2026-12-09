@@ -2,9 +2,8 @@ import { api } from "./api.js";
 import { t, tx } from "./i18n.js";
 import { onLive } from "./live.js";
 import { state } from "./state.js";
-import { $, esc, store, toast } from "./util.js";
+import { $, esc, toast } from "./util.js";
 
-const ASKED_KEY = "clippy-llm-asked";
 const WITH_MODEL = ["ollama", "openrouter", "claude", "codex"];
 const PILL_MODES = ["ollama", "codex", "openrouter", "claude"];
 const CHAIN_MODES = ["codex", "openrouter", "claude", "ollama", "none"];
@@ -255,7 +254,6 @@ async function save() {
   button.disabled = true;
   try {
     state.llm = { ...(await api.saveLlm(body())), here: true };
-    store.set(ASKED_KEY, "1");
     fillDraft();
     render();
     toast(t("llm.saved"));
@@ -328,12 +326,6 @@ export async function loadLlm() {
   if (panel && chainState && !document.querySelector('.recipe-card[aria-checked="true"]')) panel.open = true;
   check();
   probePills();
-}
-
-export async function askOnce() {
-  if (store.get(ASKED_KEY)) return;
-  await loadLlm();
-  if (state.llm?.chosen) store.set(ASKED_KEY, "1");
 }
 
 export function bindLlm() {

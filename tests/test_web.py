@@ -281,6 +281,81 @@ def test_static_files_get_content_hashed_urls_and_long_caching(env):
     assert manifest["short_name"] == "Clippy" and {i["sizes"] for i in manifest["icons"]} >= {"192x192", "512x512"}
 
 
+def test_rarely_used_pages_are_loaded_when_opened_not_at_start():
+    from clippy.web.server import STATIC
+
+    def imports(name):
+        return set(re.findall(r'^import .* from "\./([\w-]+\.js)";', (STATIC / "js" / name).read_text("utf-8"), re.M))
+
+    eager, todo = set(), ["main.js"]
+    while todo:
+        name = todo.pop()
+        if name not in eager:
+            eager.add(name)
+            todo.extend(imports(name))
+    index = (STATIC / "index.html").read_text("utf-8")
+    assert set(re.findall(r'rel="modulepreload" href="/static/js/([\w-]+\.js)"', index)) == eager
+    views = (STATIC / "js" / "views.js").read_text("utf-8")
+    on_demand = set(re.findall(r'import\("\./([\w-]+\.js)"\)', views)) | {"publish.js"}
+    assert on_demand and not on_demand & eager
+    lazy_views = set(re.findall(r"^  (\w+): lazy\(", views, re.M))
+    assert lazy_views == set(re.search(r"VIEWS = \[(.*?)\]", views).group(1).replace('"', "").split(", ")) - {"projects"}
+    assert "@import" not in index and index.count('rel="stylesheet"') == 5
+
+
+def test_text_is_compressed_but_media_and_the_event_stream_are_not(env):
+    client, _, storage = env
+    page = client.get("/")
+    assert page.headers["content-encoding"] == "gzip" and page.headers["vary"] == "Accept-Encoding"
+    assert "script-src 'self'" in page.headers["content-security-policy"] and page.headers["x-frame-options"] == "DENY"
+    assert client.get("/", headers={"Accept-Encoding": "identity"}).headers.get("content-encoding") is None
+    again = client.get("/", headers={"If-None-Match": page.headers["etag"]})
+    assert again.status_code == 304 and not again.content and again.headers["cache-control"] == "no-cache"
+    assert client.get("/", headers={"If-None-Match": '"other"'}).status_code == 200
+    build = re.search(r'/static/([0-9a-f]{12})/', page.text).group(1)
+    sheet = client.get(f"/static/{build}/css/base.css")
+    assert sheet.headers["content-encoding"] == "gzip" and sheet.headers["cache-control"].endswith("immutable")
+    assert client.get("/api/i18n").headers["content-encoding"] == "gzip"
+    clips = storage.chat_clips(7)
+    video = bytes(range(256)) * 16
+    (clips / "clip_01_v1.mp4").write_bytes(video)
+    (clips / "clip_01_v1.jpg").write_bytes(b"\xff\xd8\xff" + bytes(range(256)) * 16)
+    part = client.get("/media/7/clip_01_v1.mp4", headers={"Range": "bytes=100-1099"})
+    assert part.status_code == 206 and part.content == video[100:1100]
+    assert part.headers.get("content-encoding") is None and part.headers["content-range"] == f"bytes 100-1099/{len(video)}"
+    for name in ("clip_01_v1.mp4", "clip_01_v1.jpg"):
+        assert client.get(f"/media/7/{name}").headers.get("content-encoding") is None
+
+
+def test_the_event_stream_reaches_the_browser_at_once_and_uncompressed(env):
+    import asyncio
+
+    client, _, _ = env
+
+    async def first_chunk():
+        sent, got = [], asyncio.Event()
+
+        async def receive():
+            await got.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+            if message["type"] == "http.response.body" and message.get("body"):
+                got.set()
+
+        scope = {"type": "http", "method": "GET", "path": "/api/events", "raw_path": b"/api/events", "query_string": b"",
+                 "headers": [(b"host", b"127.0.0.1"), (b"accept-encoding", b"gzip, br")], "client": ("127.0.0.1", 5),
+                 "server": ("127.0.0.1", 80), "scheme": "http", "http_version": "1.1", "root_path": ""}
+        await asyncio.wait_for(client.app(scope, receive, send), 10)
+        return sent
+
+    sent = asyncio.run(first_chunk())
+    headers = {k.decode(): v.decode() for k, v in sent[0]["headers"]}
+    assert headers["content-type"].startswith("text/event-stream") and "content-encoding" not in headers
+    assert sent[1]["body"].startswith(b'data: {"type": "hello"')
+
+
 def png_bytes() -> bytes:
     import cv2
     import numpy as np

@@ -330,6 +330,11 @@ change, what changed rather than how; dates are ISO 8601.
   of seconds away.
 
 ### Performance
+- The app starts faster, most of all on a phone: the pages and dialogs that are used now and then (Settings, Brand
+  kit, Results, Calendar, Daily picks, Watched channels, Campaigns, the Post and Link dialogs) load when they are first
+  opened, so the first visit fetches 36 files (122 KB) instead of 55 (164 KB), the style sheets and the first lists load
+  side by side, the page is not sent again when it has not changed, and opening a chat with clips no longer makes
+  the browser lay the page out again for every progress card; clip previews fetch their video only when played.
 - Frames are composed on up to 16 threads instead of 8, with the same frames bit for bit: a whole NVENC render of a
   32 s clip with the automatic layout took 49 s instead of 63 s on 32 logical processors, and three at once are not
   slower. The frames kept in memory follow the thread count: with 16 threads a render holds about twice as many
