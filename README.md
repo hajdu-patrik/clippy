@@ -314,6 +314,7 @@ clip's hook type, length and kind of moment, so Clippy keeps learning from them.
 * **[docs/local-llm.md](docs/local-llm.md)**: Qwen3-14B Q6_K tuned for a 16 GB GPU: quantisation, context, sampling, VRAM scheduling.
 * **[docs/BRAND.md](docs/BRAND.md)**: the logo, colours, type and motion rules (icons and the social image are
   regenerated with `dev/make_icons.py` and `dev/make_og.py`).
+* **[dev/demo](dev/demo/README.md)**: how the demo video and the project page's pictures are recorded from the real app.
 
 ## Security
 

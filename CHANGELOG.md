@@ -6,6 +6,9 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- The tools that record the demo are in the repository (`dev/demo`): a recorder that captures the real app frame by
+  frame in 4K at 60 a second, the scenes, the cut, the soundtrack and the export of the page's videos and pictures;
+  `dev/site_versions.py` sets the version of every file the project page asks for.
 - The project page has its own page for an address that does not exist: a 404 in the site's look with one button
   back to the home page, working at any depth of the address and kept out of search results, instead of the
   host's bare error text.
