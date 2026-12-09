@@ -274,10 +274,12 @@ async function busy() {
 async function untilJobEnds(recorder, everyMs) {
   const began = Date.now();
   let seen = false;
+  let idleSince = null;
   return recorder.timelapse(async () => {
     const running = await busy();
     seen = seen || running;
-    return (seen && !running) || (!seen && Date.now() - began > 90000);
+    idleSince = running ? null : idleSince ?? Date.now();
+    return (seen && !running && Date.now() - idleSince > 15000) || (!seen && Date.now() - began > 300000);
   }, everyMs);
 }
 

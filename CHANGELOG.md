@@ -170,8 +170,11 @@ change, what changed rather than how; dates are ISO 8601.
 ### Changed
 - The Projects page is gone from the app: the sidebar's chat list already shows every chat with its clips and its
   filter finds them. The project page, `llms.txt` and the brand notes no longer name it, the demo's tour script no
-  longer visits it, and a site test now checks that the docs name exactly the pages the app has (the published demo
-  video still shows it for two seconds until it is recorded again).
+  longer visits it, and a site test now checks that the docs name exactly the pages the app has.
+- The demo, its poster, the README preview and the four step images are recorded again from the app as it is now: the
+  three-way theme switch, the even button grids and the sidebar without Projects, from a real run on a fresh Clippy.
+  The recorder waits up to five minutes for a slow model to start the job and takes a job as finished only after
+  15 seconds without work, so a short pause between two steps no longer ends a recording early.
 - Text fields, selects and the time and number fields have an outline that stands out from the page at least 3:1 in
   both themes, so where to type is clear at a glance.
 - The theme has three choices, Match system, Light and Dark, in the app's sidebar and in the project page's bar: Match
