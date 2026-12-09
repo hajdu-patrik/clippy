@@ -110,6 +110,7 @@ Every stage is cached, so re-runs are fast.
 | `--layout auto/face/center/blur/stream` | `auto`: decides per shot (speaking face → tracking, otherwise blur) |
 | `--facecam x,y,w,h` | facecam for the stream layout (estimated automatically otherwise) |
 | `--no-tighten` | keep dead air and filler words |
+| `--strict-max` | `--max` is a ceiling: no clip is longer than it, even to finish its thought (default: a clip may run a little past it, up to a quarter of the maximum, 3 to 12 seconds) |
 | `--hook` / `--punch` | burn the suggested opening text / punch-in zoom on cuts (both off by default: a clip is the moment, framed, with captions) |
 | `--audio natural` | loudness normalisation only, no speech EQ or compressor (music, gameplay) |
 | `--isolate auto/on/off`, `--no-align`, `--duck 6` | voice isolation, word alignment, music ducking (dB) |

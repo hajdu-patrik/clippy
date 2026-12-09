@@ -1,5 +1,6 @@
 import pytest
 
+from clippy.editing.operations import OperationCatalogue
 from clippy.editing.operations.audio import AddMusic, AdjustAudio
 from clippy.editing.operations.meta import RemoveLayer
 from clippy.editing.operations.structure import CutRange, SetCamera, SetIntro, SetOutro, Trim
@@ -149,3 +150,21 @@ def test_a_fix_with_more_words_shares_the_time():
     fixed = corrected([{"start": 1.0, "end": 2.0, "word": "féleltem."}],
                       [FixCaption(find="féleltem", replace="fél arcom")])
     assert [(w["word"], w["start"], w["end"]) for w in fixed] == [("fél", 1.0, 1.333), ("arcom.", 1.333, 2.0)]
+
+
+def test_relative_caption_size_follows_the_current_size(timeline, ctx):
+    base = timeline.layer("captions").size
+    bigger, _ = StyleCaptions(scale=1.1).apply(timeline, ctx)
+    assert bigger.layer("captions").size == round(base * 1.1) and base < bigger.layer("captions").size <= 100
+    smaller, _ = StyleCaptions(scale=0.8).apply(bigger, ctx)
+    assert smaller.layer("captions").size == round(bigger.layer("captions").size * 0.8)
+    assert StyleCaptions(scale=2.0).apply(bigger, ctx)[0].layer("captions").size == 100
+    assert StyleCaptions(scale=0.5).apply(smaller, ctx)[0].layer("captions").size == 56
+
+
+def test_absolute_caption_size_still_works_and_scale_needs_it_alone(timeline, ctx):
+    assert StyleCaptions(size=72).apply(timeline, ctx)[0].layer("captions").size == 72
+    parsed, errors = OperationCatalogue().parse([{"kind": "style_captions", "size": 70, "scale": 1.2},
+                                                 {"kind": "style_captions", "scale": 9},
+                                                 {"kind": "style_captions", "scale": 1.3}])
+    assert [op.scale for op in parsed] == [1.3] and len(errors) == 2

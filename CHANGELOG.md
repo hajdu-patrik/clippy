@@ -378,6 +378,14 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- "Make the captions bigger" in a chat edit now makes them bigger: the editor changes the caption size relative to the
+  clip's current size (and is told that size and its allowed range) instead of inventing a small number; a size you
+  name still sets exactly that size.
+- A maximum stated as a ceiling ("3 clips under 30 seconds", `--strict-max` on the command line) is now kept
+  exactly: no clip is longer, where it used to come out at 42-59 seconds. Without a ceiling a clip may still run a
+  little past the maximum to finish its thought, but joined or extended clips no longer run past the allowed length.
+- The number of clips you asked for comes back when two picks touch and are joined: the next best moment takes the
+  place of the one that was merged away.
 - Whisper no longer leaves whole windows of speech out of a transcript: a stretch where the voice filter hears five
   seconds or more of speech and no word was written is heard again on its own, with any model and also when
   `CLIPPY_WHISPER_DRAFT=off`. On three cached large-v3 podcasts every such stretch came back: 7-32% more words

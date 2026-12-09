@@ -52,6 +52,7 @@ class Options:
     n: int = 5
     min_len: float = 20
     max_len: float = 90
+    strict_len: bool = False
     instructions: str = ""
     avoid: tuple[str, ...] = ()
     llm: str | None = None
@@ -437,7 +438,8 @@ class Project:
                                 cache=PickCache(self.storage.cache("picks"), self.video_stem) if self.video_stem else None,
                                 signals=reactions, lessons=lessons, speakers=self.speaker_turns,
                                 chapters=self.meta["chapters"], refine=self.refine, smart_llm=smart_llm,
-                                video=self.video if ready else None, on_polish=_polish_and_persist)
+                                video=self.video if ready else None, on_polish=_polish_and_persist,
+                                strict_len=o.strict_len)
         if not clips and short and o.whole and not avoid:
             log("[hook] the picker found nothing: the whole moment becomes the clip")
             clips = [self.whole_moment(llm, duration, o, re.findall(r"#\w+", wishes or "")[:5])]
@@ -448,7 +450,7 @@ class Project:
             clips[0].hook = clips[0].alt_hook = ""
             clips = clips[:1]
         else:
-            clips = self.land(clips, duration)
+            clips = self.land(clips, duration, max_len if o.strict_len else None)
         return clips
 
     def _persist_polished_words(self, polished: list[dict]) -> None:
@@ -464,10 +466,10 @@ class Project:
         except OSError:
             pass
 
-    def land(self, clips: list[Clip], duration: float) -> list[Clip]:
+    def land(self, clips: list[Clip], duration: float, limit: float | None = None) -> list[Clip]:
         """Each clip stays open after its last word until the moment has landed: a beat at least, and the laughter,
         shout or reaction that follows, as long as it sounds (heard on the voice track when there is one), never into
-        the next words."""
+        the next words and never past `limit` seconds of clip."""
         if not self.words:
             return clips
         bounds = Boundaries(self.words)
@@ -485,6 +487,8 @@ class Project:
                 log(f"[hook] landing skipped: {type(exc).__name__}")
                 return clips
             end = round(last + landing(env, audio.HOP, last - t0, following - last), 3)
+            if limit is not None:
+                end = min(end, round(clip.start + limit, 3))
             if end > clip.end + 0.05:
                 log(f"[hook] end lands: {clip.end:.1f} s -> {end:.1f} s (the moment finishes)")
                 clip.end = end

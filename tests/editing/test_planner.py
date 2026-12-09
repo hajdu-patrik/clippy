@@ -30,6 +30,15 @@ def test_prompt_lists_layers_attachments_and_the_transcript(make_request):
     assert "[0.0] Senki nem tud megállítani." in state and "CLIP #2, version 1" in state
 
 
+def test_prompt_tells_the_current_caption_size_and_a_bigger_request_scales_it(make_request, ctx):
+    request = make_request("make the captions bigger")
+    assert "size 84 (allowed 56-100)" in PromptFormatter().state(request)
+    llm = ScriptedLLM({"reply": "Bigger.", "operations": [{"kind": "style_captions", "scale": 1.15}]})
+    plan = EditPlanner(llm).plan(request, ctx)
+    assert plan.result.ok and plan.result.timeline.layer("captions").size == 97
+    assert "scale: number" in llm.prompts[0][0]
+
+
 def test_valid_plan_is_applied_in_one_call(make_request, ctx):
     llm = ScriptedLLM({"reply": "Kész.", "operations": [{"kind": "add_music", "asset": "a1b2c3", "gain_db": -20}]})
     plan = EditPlanner(llm).plan(make_request(), ctx)

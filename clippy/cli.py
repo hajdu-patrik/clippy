@@ -29,6 +29,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-n", "--clips", type=int, default=5, help="how many clips (default: 5)")
     p.add_argument("--min", dest="min_len", type=float, default=20, help="minimum clip length in seconds (default: 20)")
     p.add_argument("--max", dest="max_len", type=float, default=90, help="maximum clip length in seconds; the topic sets the length up to it (default: 90)")
+    p.add_argument("--strict-max", dest="strict_max", action="store_true",
+                   help="--max is a ceiling: no clip is longer, even to finish its thought (default: a clip may run a "
+                        "little past it)")
     p.add_argument("--wish", default="", help='what kind of moments to pick, e.g. "the funniest parts"')
     p.add_argument("--avoid", nargs="+", default=[], choices=list(AVOIDABLE), metavar="TOPIC",
                    help="topics no clip may contain: profanity, politics, sensitive (addiction, suicide, illness…); a "
@@ -208,7 +211,7 @@ def facecam_box(text: str | None) -> tuple[int, int, int, int] | None:
 def options_from_args(args) -> Options:
     facecam = facecam_box(args.facecam)
     return Options(
-        n=args.clips, min_len=args.min_len, max_len=args.max_len, instructions=args.wish, avoid=tuple(args.avoid),
+        n=args.clips, min_len=args.min_len, max_len=args.max_len, strict_len=args.strict_max, instructions=args.wish, avoid=tuple(args.avoid),
         llm=args.llm,
         model=args.model, lang=args.lang, captions=args.captions, whisper=args.whisper, vocab=args.vocab,
         title_vocab=not args.no_title_vocab, device=args.device, isolate=args.isolate, align=not args.no_align,

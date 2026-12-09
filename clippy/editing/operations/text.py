@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from ...captions import caption_size
 from ...tools import ClippyError
 from ..changes import Change
 from ..timeline import HEX_COLOR, HIGHLIGHTS, TEXT_ANIMATIONS, CaptionLayer, TextLayer, TextStyle, Timeline, WordFix
@@ -117,19 +118,31 @@ class SetCta(RoleText):
 
 @operation
 class StyleCaptions(Operation):
+    """size is the exact size, only for a number the user names; for bigger or smaller use scale, a multiplier of the
+    current size (1.25 = bigger, 0.8 = smaller), never both."""
+
     kind: Literal["style_captions"] = "style_captions"
     visible: bool | None = None
     font: str | None = Field(None, max_length=40)
     size: int | None = Field(None, ge=24, le=160)
+    scale: float | None = Field(None, ge=0.5, le=2.0)
     highlight: Literal[HIGHLIGHTS] | None = None
     uppercase: bool | None = None
     height: Literal["high", "middle", "low"] | None = None
     language: Literal["hu", "en", "spoken"] | None = None
 
+    @model_validator(mode="after")
+    def _one_size(self):
+        if self.size is not None and self.scale is not None:
+            raise ValueError("give either size or scale, not both")
+        return self
+
     def apply(self, timeline: Timeline, ctx: EditContext) -> Applied:
         old = next(iter(timeline.layers_of("captions")), None)
         update = {k: getattr(self, k) for k in ("visible", "font", "size", "highlight", "uppercase")
                   if getattr(self, k) is not None}
+        if self.scale is not None:
+            update["size"] = caption_size((old or CaptionLayer(id="captions")).size * self.scale)
         if self.language is not None:
             update["language"] = None if self.language == "spoken" else self.language
         if self.height is not None:

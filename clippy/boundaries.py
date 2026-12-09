@@ -41,6 +41,7 @@ START_REACH = 3.0
 LEAN_BACK = 10.0
 END_OVERFLOW = 12.0
 OVERFLOW_SHARE, MIN_OVERFLOW = 0.25, 3.0
+AIR = 0.6
 SNAP_REACH = 6.0
 STRETCHED = 0.8
 LONG_PAUSE = 1.0
@@ -71,6 +72,18 @@ _CLOSERS = "\"”»)'"
 def overflow(max_len: float) -> float:
     """How far past the asked maximum a clip may run to finish its thought: a quarter of it, 3 to 12 seconds."""
     return min(END_OVERFLOW, max(MIN_OVERFLOW, OVERFLOW_SHARE * max_len))
+
+
+def room(max_len: float) -> float:
+    """The longest stretch of speech (first word's start to last word's end) that, with the air a clip keeps around
+    it, still fits the maximum."""
+    return max(0.0, max_len - AIR)
+
+
+def ceiling(max_len: float, strict: bool = False) -> float:
+    """The longest a finished clip may be: the maximum itself when it is a ceiling the user stated (`strict`), else
+    the maximum and the overflow a clip may take to finish its thought."""
+    return max_len if strict else max_len + overflow(max_len)
 
 
 def start_time(words: Sequence[dict], i: int) -> float:
@@ -134,10 +147,12 @@ def landing(env_db: np.ndarray, hop: float, speech_s: float, room: float) -> flo
 
 
 class Boundaries:
-    """Every lookup is a binary search over the word times (a long podcast has tens of thousands of words)."""
+    """Every lookup is a binary search over the word times (a long podcast has tens of thousands of words). `strict`:
+    the maximum length is a ceiling that no end passes (else a clip may run past it to finish its thought)."""
 
-    def __init__(self, words: Sequence[dict]):
+    def __init__(self, words: Sequence[dict], strict: bool = False):
         self.words = list(words)
+        self.strict = strict
         self.cased = _cased(self.words)
         self.starts = [w["start"] for w in self.words]
         self.ends = [w["end"] for w in self.words]
@@ -206,6 +221,10 @@ class Boundaries:
     def duration(self, i0: int, i1: int) -> float:
         return self.ends[i1] - self.starts[i0]
 
+    def reach(self, max_len: float) -> float:
+        """The longest stretch of speech from a first word to an end word that a clip of this maximum may hold."""
+        return room(max_len) if self.strict else max_len + overflow(max_len)
+
     def _upto(self, i0: int, max_dur: float) -> range:
         """Word indices from i0 whose end is within max_dur of word i0's start."""
         return range(i0, bisect_right(self.ends, self.starts[i0] + max_dur))
@@ -236,9 +255,11 @@ class Boundaries:
         """The end for a clip from word i0 whose picker wanted it to end near `t`: a complete thought inside the
         length limits (the one nearest `t`), else the first complete one a little past the maximum (up to 12 s past
         it when nothing nearer is complete), else a sentence end that the next sentence carries on, else the clearest
-        pause. Never inside a run of words."""
-        extra = overflow(max_len)
-        span = self._upto(i0, max_len + extra)
+        pause. Never inside a run of words. A strict maximum is never passed: the nearest complete thought inside it,
+        else a looser end inside it."""
+        extra = 0.0 if self.strict else overflow(max_len)
+        high = room(max_len) if self.strict else max_len
+        span = self._upto(i0, high + extra)
         if not span:
             return None
 
@@ -249,13 +270,14 @@ class Boundaries:
         def first(level: int, lo: float, hi: float) -> int | None:
             return next((j for j in span if self.level[j] == level and lo < self.duration(i0, j) <= hi), None)
 
-        for found in (near(COMPLETE_SENTENCE, min_len, max_len), near(COMPLETE_PAUSE, min_len, max_len),
-                      first(COMPLETE_SENTENCE, max_len, max_len + extra),
-                      first(COMPLETE_PAUSE, max_len, max_len + extra)):
+        inside = [near(COMPLETE_SENTENCE, min_len, high), near(COMPLETE_PAUSE, min_len, high)]
+        past = [] if self.strict else [first(COMPLETE_SENTENCE, max_len, max_len + extra),
+                                       first(COMPLETE_PAUSE, max_len, max_len + extra)]
+        for found in (*inside, *past):
             if found is not None:
                 return found
         wider = self._upto(i0, max_len + END_OVERFLOW)
-        for level in (COMPLETE_SENTENCE, COMPLETE_PAUSE):
+        for level in (COMPLETE_SENTENCE, COMPLETE_PAUSE) if not self.strict else ():
             found = next((j for j in wider if self.level[j] == level and self.duration(i0, j) > max_len), None)
             if found is not None:
                 return found
@@ -296,7 +318,7 @@ class Boundaries:
         complete end before it (first when the clip ends on a question or in somebody else's turn). Complete
         ends only, within the length limits, never a sign-off. `turns` are the times where a speaker's sentence is
         followed by another voice."""
-        ends = [j for j in self.complete_ends(i0, max_len + overflow(max_len)) if not self.signs_off(j)]
+        ends = [j for j in self.complete_ends(i0, self.reach(max_len)) if not self.signs_off(j)]
         later = [j for j in ends if j > i1]
         turn_ends = {self.index_at_end(t) for t in turns}
         structural = next((j for j in later[1:] if j in turn_ends or (

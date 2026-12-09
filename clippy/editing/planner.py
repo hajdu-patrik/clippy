@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
 from .. import playbook
+from ..captions import CAPTION_SIZES
 from ..text import ends_sentence, no_dashes
 from ..tools import ClippyError, log
 from .assets import Asset, describe
@@ -33,6 +34,8 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
   "nyitó felirat", "felirat az elején", "fekete szöveg"). The hook itself is the clip's first 3 seconds: to make it
   stronger, start the clip on the funny, bold or surprising moment.
   The text at the end is the CTA (layer "cta"). Captions are the word-by-word subtitles (layer "captions").
+- Captions "bigger / smaller / nagyobb / kisebb" -> style_captions with scale (a multiplier of the size in the
+  state, e.g. 1.25 or 0.8); an exact size only when the user names a number.
 - A misheard word in the captions ("nem X-et mond, hanem Y-t", "javítsd a feliratban") -> fix_caption with the
   words as they are written in the transcript below and what is really said; one operation per wrong word or phrase.
 - To remove anything use remove_layer with its id ("intro" / "outro" for the bumpers).
@@ -151,7 +154,8 @@ class PromptFormatter:
             return f"{layer.id}: {layer.role} text {json.dumps(layer.text, ensure_ascii=False)}{where}{span}"
         if layer.kind == "captions":
             state = "visible" if layer.visible else "hidden"
-            return (f"{layer.id}: captions {state}, highlight {layer.highlight}, "
+            return (f"{layer.id}: captions {state}, size {layer.size} (allowed {CAPTION_SIZES[0]}-{CAPTION_SIZES[1]}), "
+                    f"highlight {layer.highlight}, "
                     f"{'UPPERCASE' if layer.uppercase else 'normal case'}, language {layer.language or 'spoken'}")
         if layer.kind == "image":
             return f"{layer.id}: image {json.dumps(layer.name)} opacity {layer.transform.opacity}{span}"

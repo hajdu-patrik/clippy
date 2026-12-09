@@ -1,6 +1,6 @@
 import dataclasses
 
-from clippy.boundaries import COMPLETE_SENTENCE, END_OVERFLOW, OPEN_SENTENCE, Boundaries, end_time
+from clippy.boundaries import COMPLETE_SENTENCE, END_OVERFLOW, OPEN_SENTENCE, Boundaries, ceiling, end_time, room
 from clippy.highlights import Clip, _check_starts, _snap
 
 
@@ -270,6 +270,16 @@ def test_two_picks_of_one_thought_become_one_clip_or_the_stronger_one():
     assert join_touching([long_a, long_b], 30) == [long_b] and long_b.start == 30.5
 
 
+def test_joined_clips_never_run_past_the_allowed_length():
+    from clippy.highlights import join_touching
+    a, b = Clip(0.0, 20.0, 80), Clip(19.5, 40.0, 90)
+    assert join_touching([a, b], 30) == [b] and (b.start, b.end) == (19.5, 40.0)
+    c, d = Clip(0.0, 20.0, 80), Clip(19.5, 36.0, 70)
+    assert join_touching([c, d], 30) == [c] and (c.start, c.end) == (0.0, 36.0)
+    e, f = Clip(0.0, 20.0, 80), Clip(19.5, 36.0, 70)
+    assert join_touching([e, f], 30, strict=True) == [e] and (e.start, e.end) == (0.0, 20.0)
+
+
 def test_a_clip_may_run_past_the_maximum_only_by_a_quarter():
     from clippy.boundaries import overflow
     assert overflow(10) == 3.0 and overflow(30) == 7.5 and overflow(90) == 12.0
@@ -283,3 +293,53 @@ def test_a_stammer_or_a_long_pause_inside_a_sentence_is_no_end():
     assert bounds.cased and bounds.level[5] < OPEN_SENTENCE
     plain = speech("are you ready find a better job immediately or stay here forever and ever", pause_after={3: 2.6})
     assert Boundaries(plain).level[3] >= 0
+
+
+def test_the_default_still_finishes_the_thought_past_the_maximum_as_before():
+    words = speech("This is one very long sentence " + "that keeps going " * 20 + "and finally ends here. Next.")
+    bounds = Boundaries(words)
+    found = []
+    for limit in (10, 20, 30, 45):
+        end = bounds.end_near(0, limit + 3.0, 5, limit)
+        found.append((limit, end, round(bounds.duration(0, end), 1), bounds.end_candidates(0, end, 5, limit)))
+    assert found == [(10, 6, 3.4, [6]), (20, 32, 16.4, [32]), (30, 69, 34.9, [69, 70]), (45, 70, 35.4, [69, 70])]
+
+
+def test_a_strict_maximum_is_never_passed():
+    words = speech("This is one very long sentence " + "that keeps going " * 20 + "and finally ends here. Next.")
+    strict = Boundaries(words, strict=True)
+    for limit in (10, 20, 30, 45):
+        end = strict.end_near(0, limit + 3.0, 5, limit)
+        assert end_time(words, end) - words[0]["start"] <= limit
+        assert all(strict.duration(0, j) <= room(limit) for j in strict.end_candidates(0, end, 5, limit) if j != end)
+    clip = _snap(Clip(0.0, 10.0, 50), words, 5, 20, strict)
+    assert clip.end - clip.start <= 20
+
+
+def test_a_strict_end_takes_a_complete_thought_inside_the_limit_not_one_past_it():
+    words = speech("Short opening here. " + "Then a middle thought goes on. " * 2 + "And a long final thought "
+                   "that only ends well after the limit has long gone by now. Next.")
+    strict = Boundaries(words, strict=True)
+    for limit in (10, 15, 20, 30):
+        clip = _snap(Clip(0.0, limit + 5.0, 50), words, 4, limit, strict)
+        assert clip is not None and clip.end - clip.start <= limit
+
+
+def test_every_end_inside_a_strict_limit_on_a_story():
+    words = speech(GTA)
+    strict = Boundaries(words, strict=True)
+    for limit in (12, 20, 30, 45):
+        for start in range(0, 28, 7):
+            i0 = strict.start_near(float(start))
+            i1 = strict.end_near(i0, start + limit + 5.0, 5, limit)
+            assert end_time(words, i1) - words[i0]["start"] <= limit
+
+
+def test_the_start_check_extends_backwards_only_inside_the_ceiling():
+    words = speech(GTA)
+    for strict in (False, True):
+        bounds = Boundaries(words, strict)
+        clip = _snap(Clip(14.0, 22.0, 50), words, 2, 12, bounds)
+        _check_starts(Reply({"clips": [{"id": 0, "verdict": "extend", "sentences": 4}]}), [clip], words, bounds, 2,
+                      12, "English")
+        assert clip.end - clip.start <= (12 if strict else ceiling(12)) + 0.01

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import claims, content, i18n, packaging, playbook, tournament, vision
 from .asking import ask_cached
-from .boundaries import Boundaries, end_time, overflow, start_time
+from .boundaries import Boundaries, ceiling, end_time, start_time
 from .llm import LLM, thinks
 from .signals import Signals, banter_spans
 from .text import ends_sentence, post_clean
@@ -588,7 +588,11 @@ def _edge_verdicts(llm: LLM, prompt: str, lines: dict[int, str], what: str) -> l
 TOUCH = 1.0
 
 
-def join_touching(clips: list[Clip], max_len: float, last=lambda clip: False) -> list[Clip]:
+def _touches(a: Clip, b: Clip) -> bool:
+    return a.start < b.end + TOUCH and b.start < a.end + TOUCH
+
+
+def join_touching(clips: list[Clip], max_len: float, last=lambda clip: False, strict: bool = False) -> list[Clip]:
     """Two picked clips that overlap or run straight into each other hold one thought cut in two: one clip of both
     when that still fits the length (with the stronger one's texts), else only the stronger one. A clip that comes
     `last` (the host's question next to the guest's answer) is the weaker one whatever its score."""
@@ -600,7 +604,7 @@ def join_touching(clips: list[Clip], max_len: float, last=lambda clip: False) ->
             k += 1
             continue
         strong, weak = (a, b) if (not last(a), a.score) >= (not last(b), b.score) else (b, a)
-        if max(a.end, b.end) - a.start <= max_len + overflow(max_len):
+        if max(a.end, b.end) - a.start <= ceiling(max_len, strict):
             strong.start, strong.end = a.start, max(a.end, b.end)
             log(f"[hook] one thought in two clips: joined ({strong.start:.1f} s -> {strong.end:.1f} s)")
         else:
@@ -635,7 +639,7 @@ def _check_starts(llm: LLM, clips: list[Clip], words: list[dict], bounds: Bounda
     for v in _edge_verdicts(llm, prompt, lines, "start"):
         clip, (i0, i1, before) = clips[v.clip], spans[v.clip]
         if v.move == "extend":
-            fits = [i for i in before[-v.sentences:] if bounds.duration(i, i1) <= max_len + overflow(max_len)]
+            fits = [i for i in before[-v.sentences:] if bounds.duration(i, i1) <= bounds.reach(max_len)]
             target = fits[0] if fits else None
         else:
             later = [i for i in bounds.open_at if i0 < i <= i1 and bounds.duration(i, i1) >= min_len]
@@ -1032,7 +1036,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
                     signals: Signals | None = None, lessons: str = "", speakers=None,
                     chapters: list[dict] = (), avoid: tuple[str, ...] = (), splits: int | None = None,
                     borders: bool | None = None, refine=None, smart_llm: LLM | None = None,
-                    video: Path | None = None, on_polish=None) -> list[Clip]:
+                    video: Path | None = None, on_polish=None, strict_len: bool = False) -> list[Clip]:
     """`exclude`: clips that already exist (new picks must not overlap them).
     `instructions`: free-text wishes from the user ("the funniest parts", "only the parts about music"…).
     `cache`: earlier window answers for this video; when they no longer hold enough new moments, the windows are
@@ -1044,6 +1048,8 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
     `avoid`: topics no clip may contain (content.AVOIDABLE), on top of those `instructions` says to leave out.
     `splits`: how many window splits are read and merged (default `window_splits()`); `borders`: whether topic borders
     are found and kept (default `topic_borders()`).
+    `strict_len`: `max_len` is a ceiling the user stated: no clip passes it (else one may run a little past it to finish
+    its thought).
     `refine`: called with the stretches around the chosen clips once they are chosen, it may return better words
     (a second, more careful transcript of them); their starts, ends and texts are then settled on those."""
     words = [w for s in transcript["segments"] for w in s["words"]]
@@ -1099,7 +1105,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             log(f"[hook] {len(peaks)} more candidates from reactions (sound, picture, chat)")
         raw += peaks
 
-    bounds = Boundaries(words)
+    bounds = Boundaries(words, strict_len)
     unique = _fresh(raw, words, min_len, max_len, exclude, bounds, screen, topics)
     if llm.backend != "none":
         unique = _leave_out(screen, llm, unique, language)
@@ -1121,26 +1127,45 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
                      for c in chosen]) if refine is not None and chosen else None
     if better:
         words, sents = better, respeak(sentences(better), sents)
-        bounds, screen = Boundaries(words), content.Screen(words, avoid)
+        bounds, screen = Boundaries(words, strict_len), content.Screen(words, avoid)
         for c in chosen:
             if not c.reason.startswith(PEAK_REASON):
                 _snap(c, words, min_len, max_len, bounds)
-    checked = {id(c): (c.start, c.end) for c in chosen}
-    spoken = [c for c in chosen if _speaks(c, words)]
-    if llm.backend != "none" and spoken:
-        _check_starts(llm, spoken, words, bounds, min_len, max_len, language, chosen)
-        again, floors, turns = spoken, {}, _turn_ends(sents)
-        for _ in range(CHECK_ROUNDS):
-            again = _check_endings(llm, again, words, bounds, min_len, max_len, language, chosen, floors,
-                                   turns) if again else []
-            floors |= {id(c): c.end for c in again}
-        _undo_unwanted(screen, llm, spoken, checked, language)
-    chosen = join_touching(chosen, max_len, last)
+    def settle(group: list[Clip], neighbours: list[Clip]) -> None:
+        checked = {id(c): (c.start, c.end) for c in group}
+        spoken = [c for c in group if _speaks(c, words)]
+        if llm.backend != "none" and spoken:
+            _check_starts(llm, spoken, words, bounds, min_len, max_len, language, neighbours)
+            again, floors, turns = spoken, {}, _turn_ends(sents)
+            for _ in range(CHECK_ROUNDS):
+                again = _check_endings(llm, again, words, bounds, min_len, max_len, language, neighbours, floors,
+                                       turns) if again else []
+                floors |= {id(c): c.end for c in again}
+            _undo_unwanted(screen, llm, spoken, checked, language)
+
+    settle(chosen, chosen)
+    chosen = join_touching(chosen, max_len, last, strict_len)
+    spare = unique[max_clips:]
+    while len(chosen) < max_clips and spare:
+        fill = []
+        for c in spare[:]:
+            if len(chosen) + len(fill) >= max_clips:
+                break
+            spare.remove(c)
+            if better and not c.reason.startswith(PEAK_REASON) and _snap(c, words, min_len, max_len, bounds) is None:
+                continue
+            if not any(_touches(c, o) for o in chosen + fill):
+                fill.append(c)
+        if not fill:
+            break
+        log(f"[hook] {len(fill)} more clip(s) to make up for joined ones")
+        settle(fill, chosen + fill)
+        chosen = join_touching(chosen + fill, max_len, last, strict_len)
     if better:
         again = refine([(c.start, c.end) for c in chosen])
         if again and again is not words:
             old, words = words, again
-            bounds, screen = Boundaries(words), content.Screen(words, avoid)
+            bounds, screen = Boundaries(words, strict_len), content.Screen(words, avoid)
             for c in chosen:
                 if not c.reason.startswith(PEAK_REASON) and _heard(c, old) != _heard(c, words):
                     _snap(c, words, min_len, max_len, bounds)

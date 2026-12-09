@@ -17,6 +17,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "n": ("int", 1, 12),
     "min_len": ("float", 8, 120),
     "max_len": ("float", 10, 180),
+    "strict_len": ("bool",),
     "cta": ("str", 80),
     "hook": ("bool",),
     "title_bar": ("bool",),
@@ -77,7 +78,10 @@ Actions:
 - {"type": "none"}  (questions, small talk, unclear requests -> ask a short clarifying question in "reply")
 
 options (all optional, for generate / more):
-  n (1-12), min_len / max_len (clip length in seconds), cta (end text, max 80 chars, "" = none; only when asked),
+  n (1-12), min_len / max_len (clip length in seconds),
+  strict_len (true/false: max_len is a hard ceiling; true ONLY when the user states one: "under 30 seconds", "at most",
+  "no longer than", "max 30 s", "30 mp alatt", "legfeljebb", "max 30 mp"; false for a plain target length like
+  "30 second clips" or "about 30 s"), cta (end text, max 80 chars, "" = none; only when asked),
   hook (true/false: burn the suggested opening text over the first 3 s; default false, only when asked),
   title_bar (true/false: the clip's title in a black box at the top for the whole clip; only when asked), highlight ("yellow","green","cyan","red","white"), uppercase (true/false),
   layout ("auto","face","center","blur","stream","split"), tighten (true/false: cut dead air), punch (true/false: zoom on cuts; default false),
