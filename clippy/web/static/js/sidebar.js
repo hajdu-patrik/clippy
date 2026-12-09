@@ -94,7 +94,7 @@ export function renderSidebar() {
   if (!shown.length) {
     const empty = document.createElement("div");
     empty.className = "empty-list";
-    empty.textContent = t(q ? "projects.none" : "side.empty");
+    empty.textContent = t(q ? "side.none" : "side.empty");
     list.replaceChildren(empty);
     return;
   }

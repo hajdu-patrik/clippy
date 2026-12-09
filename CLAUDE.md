@@ -30,6 +30,10 @@ belongs in `data/` (ignored) and `.env` (ignored).
   pass `require_public_url`, and LLM output is validated by `ActionValidator` before anything runs.
 - The UI is plain ES modules, responsive down to 320 px, honours `prefers-reduced-motion`; colours are tokens in
   `style.css` (`docs/BRAND.md`).
+- The project page and the docs describe the app as it is. A commit that adds, removes or renames a page, a setting,
+  a command or a feature updates in the same commit every place that names it: `docs/index.html`, `docs/llms.txt`,
+  `README.md`, `docs/BRAND.md`, `docs/cli.md` and the demo scripts in `dev/demo` (and says in its message when the demo
+  video or the step images show the old state and need recording again). `tests/test_site.py` checks the page names.
 
 ## Checks
 

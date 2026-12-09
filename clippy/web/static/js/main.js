@@ -4,7 +4,6 @@ import { bindComposer } from "./composer.js";
 import { bindDrawer, closeDrawer } from "./drawer.js";
 import { applyStatic, loadCatalog } from "./i18n.js";
 import { startLive } from "./live.js";
-import { bindProjects } from "./projects.js";
 import { prefetchPages, showView, viewOf, warm } from "./views.js";
 import { bindViewport } from "./viewport.js";
 import { bindNotify } from "./notify.js";
@@ -67,7 +66,6 @@ function bindChrome() {
   bindDrawer();
   bindSidebarChrome();
   bindScroll();
-  bindProjects();
   bindTabs();
   bindViewport();
   bindNotify();

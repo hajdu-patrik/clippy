@@ -74,3 +74,35 @@ def test_every_page_is_served_with_security_headers():
     assert "default-src 'self'" in sent["Content-Security-Policy"] and "unsafe" not in sent["Content-Security-Policy"]
     assert sent["X-Content-Type-Options"] == "nosniff" and sent["X-Frame-Options"] == "DENY"
     assert {"Referrer-Policy", "Permissions-Policy"} <= set(sent)
+
+
+APP = DOCS.parent / "clippy" / "web" / "static"
+RETIRED_PAGES = ("Projects",)
+
+
+def app_pages() -> tuple[set[str], set[str]]:
+    """The labels of the app's sidebar links and the titles of its pages, as the app shows them."""
+    index = (APP / "index.html").read_text(encoding="utf-8")
+    catalog = dict(re.findall(r'^  "([\w.]+)": "([^"]*)",$', (APP / "js" / "i18n.js").read_text(encoding="utf-8"), re.M))
+    views = (APP / "js" / "views.js").read_text(encoding="utf-8")
+    titles = {catalog[key] for key in re.findall(r'\w+: "([\w.]+)"', re.search(r"TITLES = \{(.*?)\};", views, re.S).group(1))}
+    nav = set(re.findall(r'<a class="nav-item"[^>]*>.*?<span data-i18n="[\w.]+">([^<]+)</span></a>', index))
+    return nav, titles
+
+
+def test_the_docs_name_the_pages_the_app_has_and_no_other():
+    nav, titles = app_pages()
+    brand = (DOCS / "BRAND.md").read_text(encoding="utf-8")
+    listed = re.search(r"Every screen is a page in the main area \((.*?)\)", brand, re.S).group(1)
+    assert {name.strip() for name in re.sub(r"\s+", " ", listed).split(",")} == titles
+    workspace = next(line for line in (DOCS / "llms.txt").read_text(encoding="utf-8").splitlines() if line.startswith("- Workspace:"))
+    assert all(label.lower() in workspace.lower() for label in nav), sorted(label for label in nav if label.lower() not in workspace.lower())
+    for doc in (DOCS / "index.html", DOCS / "llms.txt", DOCS / "BRAND.md", DOCS.parent / "README.md"):
+        text = doc.read_text(encoding="utf-8")
+        assert not any(re.search(rf"\b{page}\b", text) for page in RETIRED_PAGES), doc.name
+
+
+def test_the_demo_tour_only_visits_pages_that_exist():
+    views = re.search(r"VIEWS = \[(.*?)\]", (APP / "js" / "views.js").read_text(encoding="utf-8")).group(1)
+    tour = (DOCS.parent / "dev" / "demo" / "scene_tour.js").read_text(encoding="utf-8")
+    assert set(re.findall(r"'#/(\w+)'", tour)) <= set(re.findall(r'"(\w+)"', views))

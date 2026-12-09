@@ -37,9 +37,7 @@
   <link rel="modulepreload" href="/static/js/sidebar.js">
   <link rel="modulepreload" href="/static/js/drawer.js">
   <link rel="modulepreload" href="/static/js/composer.js">
-  <link rel="modulepreload" href="/static/js/projects.js">
   <link rel="modulepreload" href="/static/js/views.js">
-  <link rel="modulepreload" href="/static/js/ui.js">
   <link rel="modulepreload" href="/static/js/viewport.js">
   <link rel="modulepreload" href="/static/js/notify.js">
   <link rel="modulepreload" href="/static/js/tabs.js">
@@ -124,7 +122,6 @@
         <a class="nav-item" href="#/results" data-view="results"><svg aria-hidden="true"><use href="#i-chart"/></svg><span data-i18n="side.results">Results</span></a>
         <a class="nav-item" href="#/calendar" data-view="calendar"><svg aria-hidden="true"><use href="#i-calendar"/></svg><span data-i18n="side.calendar">Calendar</span></a>
         <a class="nav-item" href="#/daily" data-view="automate"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="side.groupAuto">Automate</span></a>
-        <a class="nav-item" href="#/projects" data-view="projects"><svg aria-hidden="true"><use href="#i-film"/></svg><span data-i18n="side.projects">Projects</span></a>
       </nav>
       <div class="side-footer">
         <div class="side-config">
@@ -183,12 +180,6 @@
         <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
       </section>
 
-      <div class="page" id="view-projects" hidden>
-        <header class="page-head"><div><h1 id="projectsTitle" data-i18n="page.projects">Projects</h1><p class="page-lead" data-i18n="page.projectsLead">Every chat with its clips, newest first.</p></div></header>
-        <div class="page-body">
-<input class="field" id="projectSearch" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search by video, guest, or game…" aria-label="Search projects" data-i18n-attr="aria-label:projects.search"><ul class="project-grid" id="projectList"></ul>
-        </div>
-      </div>
       <div class="page" id="view-calendar" hidden>
         <header class="page-head"><div><h1 id="scheduleTitle" data-i18n="sched.title">Calendar</h1><p class="page-lead" data-i18n="sched.hint">Every post that waits for its time, on YouTube or here in Clippy.</p></div><button type="button" class="btn primary" id="schedNew" data-i18n="sched.new">Schedule a clip</button></header>
         <div class="page-body">

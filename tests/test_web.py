@@ -299,7 +299,7 @@ def test_rarely_used_pages_are_loaded_when_opened_not_at_start():
     on_demand = set(re.findall(r'import\("\./([\w-]+\.js)"\)', views)) | {"publish.js"}
     assert on_demand and not on_demand & eager
     lazy_views = set(re.findall(r"^  (\w+): lazy\(", views, re.M))
-    assert lazy_views == set(re.search(r"VIEWS = \[(.*?)\]", views).group(1).replace('"', "").split(", ")) - {"projects"}
+    assert lazy_views == set(re.search(r"VIEWS = \[(.*?)\]", views).group(1).replace('"', "").split(", "))
     assert "@import" not in index and index.count('rel="stylesheet"') == 5
 
 

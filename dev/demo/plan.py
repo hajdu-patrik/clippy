@@ -115,8 +115,7 @@ def scene_tour() -> list[dict]:
         return app("tour", frames, [cams[i] for i in frames], cap=cap)
 
     brand = cap_in(part(mark["brand"] + 10, mark["calendar"] + 36, 1.15, ("5", "Your look on every clip", "Brand kit: caption style, logo, intro and outro")))
-    cap = ("6", "Plan and automate", "Calendar, daily picks, watched channels, campaigns, projects")
-    rest = cross(cap_in(part(mark["calendar"] + 36, mark["results"], 1.25, cap)), part(mark["projects"], n, 1.25, cap), 8)
+    rest = cap_in(part(mark["calendar"] + 36, n, 1.25, ("6", "Plan and automate", "Calendar, daily picks, watched channels, campaigns")))
     return cap_out(brand, 10) + rest
 
 

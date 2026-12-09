@@ -168,6 +168,10 @@ change, what changed rather than how; dates are ISO 8601.
   profile / channel / playlist link, no video in the post, no sound, each with what helps.
 
 ### Changed
+- The Projects page is gone from the app: the sidebar's chat list already shows every chat with its clips and its
+  filter finds them. The project page, `llms.txt` and the brand notes no longer name it, the demo's tour script no
+  longer visits it, and a site test now checks that the docs name exactly the pages the app has (the published demo
+  video still shows it for two seconds until it is recorded again).
 - Text fields, selects and the time and number fields have an outline that stands out from the page at least 3:1 in
   both themes, so where to type is clear at a glance.
 - The theme has three choices, Match system, Light and Dark, in the app's sidebar and in the project page's bar: Match

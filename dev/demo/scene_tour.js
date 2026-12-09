@@ -25,8 +25,7 @@ run(async () => {
   await r.click();
   await r.hold(0.7);
 
-  for (const [name, link, move, stay] of [['calendar', '#/calendar', 0.7, 1.5], ['automate', '#/daily', 0.45, 1.4], ['results', '#/results', 0.5, 1.4],
-    ['projects', '#/projects', 0.5, 1.9]]) {
+  for (const [name, link, move, stay] of [['calendar', '#/calendar', 0.7, 1.5], ['automate', '#/daily', 0.45, 1.4], ['results', '#/results', 0.5, 1.9]]) {
     r.mark(name);
     await r.moveToElement(`a[href="${link}"]`, move);
     await r.click();

@@ -1,8 +1,8 @@
 import { t } from "./i18n.js";
 import { $, lazy, toast } from "./util.js";
 
-export const VIEWS = ["projects", "calendar", "results", "daily", "watched", "campaigns", "brand", "settings"];
-const TITLES = { projects: "page.projects", calendar: "sched.title", results: "results.title", daily: "picks.title",
+export const VIEWS = ["calendar", "results", "daily", "watched", "campaigns", "brand", "settings"];
+const TITLES = { calendar: "sched.title", results: "results.title", daily: "picks.title",
   watched: "watch.title", campaigns: "camp.title", brand: "kit.title", settings: "settings.title" };
 
 const MODULES = {
