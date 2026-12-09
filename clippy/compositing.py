@@ -7,6 +7,7 @@ from typing import Protocol
 import cv2
 import numpy as np
 
+from . import lanczos
 from .director import FramePlan
 
 OUT_W, OUT_H = 1080, 1920
@@ -62,7 +63,7 @@ class CropCompositor:
         x0, y0, cw, _ = self.window(W, H, plan)
         s = OUT_W / cw
         m = np.float32([[s, 0, -x0 * s], [0, s, -y0 * s]])
-        return cv2.warpAffine(frame, m, (OUT_W, OUT_H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
+        return lanczos.warp(frame, m, (OUT_W, OUT_H))
 
 
 class FitCompositor:
@@ -172,8 +173,7 @@ class SplitCompositor:
         y0 = min(max(cy * H - ch * 0.38, 0.0), max(0.0, H - ch))
         sx, sy = OUT_W / cw, cls.HALF_H / ch
         m = np.float32([[sx, 0, -x0 * sx], [0, sy, -y0 * sy]])
-        return cv2.warpAffine(frame, m, (OUT_W, cls.HALF_H), flags=cv2.INTER_LANCZOS4,
-                              borderMode=cv2.BORDER_REPLICATE)
+        return lanczos.warp(frame, m, (OUT_W, cls.HALF_H))
 
     def compose(self, frame: np.ndarray, plan: FramePlan) -> np.ndarray:
         top = self._panel(frame, plan.cx, plan.cy)

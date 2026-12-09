@@ -335,6 +335,10 @@ change, what changed rather than how; dates are ISO 8601.
   opened, so the first visit fetches 36 files (122 KB) instead of 55 (164 KB), the style sheets and the first lists load
   side by side, the page is not sent again when it has not changed, and opening a chat with clips no longer makes
   the browser lay the page out again for every progress card; clip previews fetch their video only when played.
+- Face-following and split-screen shots are composed with about a fifth of the processor time, with the same frames
+  bit for bit: a 1080x1920 face-following frame takes about 0.1 s of one core instead of 0.5 s. Decoding and composing
+  a 32 s 60 fps clip with the automatic layout took about 41 s instead of 50 s; the whole NVENC render is now limited
+  by the encoder's own filters. A render holds about 60 MB more memory per composing thread while it runs.
 - Frames are composed on up to 16 threads instead of 8, with the same frames bit for bit: a whole NVENC render of a
   32 s clip with the automatic layout took 49 s instead of 63 s on 32 logical processors, and three at once are not
   slower. The frames kept in memory follow the thread count: with 16 threads a render holds about twice as many
