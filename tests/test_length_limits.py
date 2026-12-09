@@ -73,6 +73,22 @@ def test_the_chat_agent_takes_the_ceiling_option_as_a_yes_or_no():
     assert Options.from_dict({"strict_len": True}).strict_len and not Options().strict_len
 
 
+def test_the_users_own_words_decide_whether_a_length_is_a_ceiling():
+    ceilings = ["Make 3 clips under 30 seconds", "clips of at most 25 seconds", "Csinálj 3 klipet 30 mp alatt",
+                "Legfeljebb 40 másodperces klipeket", "max 30s clips", "no longer than 1 minute",
+                "30 másodperc alatti klipek", "nem hosszabb, mint 30 mp"]
+    targets = ["Make 3 30-second clips", "about 45 second clips", "Csinálj 30 másodperces klipeket", "Make 3 clips",
+               "up to 5 clips", "max 3 clips", "legfeljebb 3 klipet", "45 mp körüli klipek"]
+    assert all(agent.states_ceiling(m) for m in ceilings)
+    assert not any(agent.states_ceiling(m) for m in targets)
+    url = " https://www.youtube.com/watch?v=abc"
+    raw = [{"type": "generate", "url": url.strip(), "options": {"max_len": 30, "strict_len": True}}]
+    target = agent.ActionValidator(set(), {}, "Make 3 30-second clips" + url).validate(raw)
+    ceiling = agent.ActionValidator(set(), {}, "Make 3 clips under 30 seconds" + url).validate(
+        [{**raw[0], "options": {"max_len": 30, "strict_len": False}}])
+    assert target[0]["options"]["strict_len"] is False and ceiling[0]["options"]["strict_len"] is True
+
+
 def test_the_command_line_flag_sets_the_ceiling():
     assert options_from_args(build_parser().parse_args(["v.mp4", "--max", "30", "--strict-max"])).strict_len is True
     assert options_from_args(build_parser().parse_args(["v.mp4", "--max", "30"])).strict_len is False

@@ -238,6 +238,18 @@ PRIVATE_WORDS = re.compile(r"\b(privát\w*|privat\w*|private\w*|csak én)", re.I
 UNLISTED_WORDS = re.compile(r"\b(unlisted|nem listázott|listázatlan)", re.I)
 
 
+_LENGTH = r"\d+(?:[.,]\d+)?\s*-?\s*(?:s|secs?|seconds?|mins?|minutes?|mp|másodperc\w*|perc\w*)\b"
+CEILING = re.compile(
+    r"\b(?:under|below|at\s+most|no\s+(?:longer|more)\s+than|not\s+(?:longer|more)\s+than|less\s+than|shorter\s+than"
+    r"|max(?:imum)?\.?|up\s+to|legfeljebb|nem\s+hosszabb(?:ak)?,?\s+mint|kevesebb,?\s+mint|rövidebb(?:ek)?,?\s+mint)"
+    r"\s*(?:of\s+)?" + _LENGTH + r"|" + _LENGTH + r"\s*(?:alatt|alatti\w*)", re.IGNORECASE)
+
+
+def states_ceiling(message: str) -> bool:
+    """A length the user gave as a hard maximum ("under 30 seconds", "legfeljebb 40 mp"), not as a target."""
+    return bool(CEILING.search(message or ""))
+
+
 class ActionValidator:
     """Turns the LLM's proposal into safe actions. The LLM also sees transcript text from the video, so anything
     destructive or outward-reaching must be backed by the user's own message, not just by the model."""
@@ -268,6 +280,8 @@ class ActionValidator:
                 opts.pop("lang", None)
             for key, params in warnings:
                 self.note(key, **params)
+            if "max_len" in opts or "strict_len" in opts:
+                opts["strict_len"] = states_ceiling(self.message)
             action = handler(self, raw, opts)
             if action:
                 actions.append(action)
