@@ -35,6 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--quality-gate", dest="quality_gate", action="store_true",
                    help="judge the picked clips by what is said and how it sounds, drop the ones below the bar and "
                         "stop when none reaches it (default: off)")
+    p.add_argument("--active-speaker", dest="active_speaker", action="store_true",
+                   help="follow the face whose mouth moves with the voice, and show an exchange between two people "
+                        "as a split screen in the auto layout (default: off)")
     p.add_argument("--wish", default="", help='what kind of moments to pick, e.g. "the funniest parts"')
     p.add_argument("--avoid", nargs="+", default=[], choices=list(AVOIDABLE), metavar="TOPIC",
                    help="topics no clip may contain: profanity, politics, sensitive (addiction, suicide, illness…); a "
@@ -215,7 +218,7 @@ def options_from_args(args) -> Options:
     facecam = facecam_box(args.facecam)
     return Options(
         n=args.clips, min_len=args.min_len, max_len=args.max_len, strict_len=args.strict_max,
-        quality_gate=args.quality_gate, instructions=args.wish, avoid=tuple(args.avoid),
+        quality_gate=args.quality_gate, active_speaker=args.active_speaker, instructions=args.wish, avoid=tuple(args.avoid),
         llm=args.llm,
         model=args.model, lang=args.lang, captions=args.captions, whisper=args.whisper, vocab=args.vocab,
         title_vocab=not args.no_title_vocab, device=args.device, isolate=args.isolate, align=not args.no_align,

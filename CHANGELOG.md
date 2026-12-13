@@ -19,6 +19,9 @@ change, what changed rather than how; dates are ISO 8601.
   the job as `needs_source` with its reasons instead of failing, and the next of several sources is tried at once.
   `POST /api/jobs` starts a generate job from a mode, one or several sources, a prompt and options, and
   `GET /api/jobs/<id>` returns its state, reasons and results; both only on the computer that runs Clippy.
+- Active speaker from picture and sound together, off by default (`--active-speaker`): the face whose mouth motion
+  follows the voice's energy over a sliding window leads the camera, a short noise does not switch it, and in the auto
+  layout an exchange between two faces becomes a split-screen shot.
 - J-cut and L-cut: a joined clip can start its sound before its picture (`audio_lead`) or keep the outgoing sound going
   into the picture transition (`audio_lag`), up to 0.5 s, set by the edit planner; the guard that keeps a crossfade from
   starting before the outgoing sound has ended still holds, and a join without either is built as before.

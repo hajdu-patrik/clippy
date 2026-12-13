@@ -37,6 +37,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "vocab": ("str", 200),
     "instructions": ("str", 400),
     "quality_gate": ("bool",),
+    "active_speaker": ("bool",),
 }
 RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "caption_size", "caption_position", "layout", "tighten", "punch", "audio", "duck"}
 

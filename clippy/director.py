@@ -7,7 +7,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import speaking
 from .analysis import ClipAnalysis
+from .speaking import NONE
 
 
 @dataclass
@@ -114,7 +116,26 @@ def reaction_windows(an: ClipAnalysis, env_db, hop: float, facecam) -> list[tupl
             for p in sorted(picked)]
 
 
-def _shot_modes(an: ClipAnalysis, layout: str, facecam=None) -> list[tuple[int, int, str]]:
+def _with_exchanges(shots: list[list], exchanges, fps: float) -> list[list]:
+    """Each stretch of an exchange inside a shot becomes a split-screen shot of its own; a bit left over at either end
+    that is too short to stand alone goes into the split."""
+    short = int(0.6 * fps)
+    out = []
+    for s, e, mode in shots:
+        at = s
+        for a, b in sorted((max(a, s), min(b, e)) for a, b in exchanges if a < e and b > s):
+            a = s if a - s < short else a
+            b = e if e - b < short else b
+            if a > at:
+                out.append([at, a, mode])
+            out.append([a, b, "split"])
+            at = b
+        if at < e:
+            out.append([at, e, mode])
+    return out
+
+
+def _shot_modes(an: ClipAnalysis, layout: str, facecam=None, exchanges=()) -> list[tuple[int, int, str]]:
     bounds = an.cuts + [an.n_frames]
     shots = []
     for s, e in zip(bounds[:-1], bounds[1:]):
@@ -142,6 +163,8 @@ def _shot_modes(an: ClipAnalysis, layout: str, facecam=None) -> list[tuple[int, 
     for k, sh in enumerate(shots):
         if sh[1] - sh[0] < 0.6 * an.fps and len(shots) > 1:
             sh[2] = shots[k - 1][2] if k > 0 else shots[k + 1][2]
+    if layout == "auto" and exchanges:
+        shots = _with_exchanges(shots, exchanges, an.fps)
     return [tuple(s) for s in shots]
 
 
@@ -156,7 +179,7 @@ def _smooth_series(vals: list[float], k: int) -> np.ndarray:
     return np.convolve(np.pad(med, pad, mode="edge"), kernel, mode="valid")[: len(arr)]
 
 
-def _targets(an: ClipAnalysis, s: int, e: int, cw: float, speaker_changes: tuple[int, ...] = ()):
+def _targets(an: ClipAnalysis, s: int, e: int, cw: float, speaker_changes: tuple[int, ...] = (), voice=None):
     fps = an.fps
     tracks: dict[int, dict[int, object]] = {}
     for i in range(s, e):
@@ -191,6 +214,10 @@ def _targets(an: ClipAnalysis, s: int, e: int, cw: float, speaker_changes: tuple
                 if current is not None and new != current:
                     switches.add(i - s)
                 current, hold_until, challenge = new, i + int(1.0 * fps), 0
+            elif (heard := voice[i - s] if voice is not None else NONE) not in (NONE, current) and heard in present \
+                    and i >= hold_until:
+                current, hold_until, challenge = heard, i + int(1.5 * fps), 0
+                switches.add(i - s)
             else:
                 best = max(present, key=lambda t: act[t][i - s])
                 near_cue = any(abs(i - c) <= audio_cue_win for c in speaker_changes)
@@ -284,11 +311,14 @@ def _split_centers(an: ClipAnalysis, s: int, e: int) -> tuple[np.ndarray, np.nda
 
 def plan_frames(an: ClipAnalysis, layout: str = "auto", join_frames=(), sentence_frames=(),
                 punch: bool = True, facecam=None, reactions=(), speaker_changes=(),
-                punchline_frame: int | None = None) -> tuple[list[FramePlan], list[tuple[int, int, str]]]:
+                punchline_frame: int | None = None, voice=None) -> tuple[list[FramePlan], list[tuple[int, int, str]]]:
     """`facecam` and `reactions` (frame windows) only matter for the stream layout; `speaker_changes` sharpen camera
-    cuts onto audio handovers; `punchline_frame` drives a smooth comedic slow-zoom build-up into the payoff."""
+    cuts onto audio handovers; `punchline_frame` drives a smooth comedic slow-zoom build-up into the payoff. `voice`
+    is the voice's energy envelope and its hop: with it the face whose mouth follows the voice leads the camera, and in
+    the auto layout an exchange between two faces becomes a split screen; without it neither happens."""
     fps = an.fps
-    shots = _shot_modes(an, layout, facecam)
+    cue = speaking.cue_for(an, *voice) if voice is not None else None
+    shots = _shot_modes(an, layout, facecam, cue.exchanges if cue else ())
     plans: list[FramePlan] = [FramePlan("fit")] * an.n_frames
     zmax = max_zoom(an)
     joins, sents = set(join_frames), set(sentence_frames)
@@ -325,7 +355,7 @@ def plan_frames(an: ClipAnalysis, layout: str = "auto", join_frames=(), sentence
         if mode == "center":
             tx = ty = None
         else:
-            tx, ty, switches = _targets(an, s, e, cw, changes)
+            tx, ty, switches = _targets(an, s, e, cw, changes, cue.speaker[s:e] if cue and len(cue.speaker) else None)
         if tx is None:
             cams = [(0.5, None)] * (e - s)
         else:

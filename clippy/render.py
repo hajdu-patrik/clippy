@@ -61,6 +61,7 @@ class RenderSettings:
     speaker_changes: tuple[float, ...] = ()
     preserve_spans: tuple[tuple[float, float], ...] = ()
     cold_open: tuple[float, float] | None = None
+    active_speaker: bool = False
 
 
 TITLE_BAR_Y, TITLE_BAR_STREAM_Y = 250, 120
@@ -174,7 +175,7 @@ class ClipRenderer:
                     if self.s.punchline_at is not None and self.start < self.s.punchline_at < self.end else None)
         plans, shots = plan_frames(an, layout, edit.join_frames, edit.sentence_frames, punch=self.s.punch,
                                    facecam=facecam, reactions=reactions, speaker_changes=sp_frames,
-                                   punchline_frame=pl_frame)
+                                   punchline_frame=pl_frame, voice=(env, aud.HOP) if self.s.active_speaker else None)
         prebuilt = facecam is not None and bool(plans) and all(p.mode == "stream" for p in plans)
         compositor = Prebuilt() if prebuilt else LayoutCompositor(facecam)
         self._graph = StreamCompositor(facecam).graph(self.meta["width"], self.meta["height"]) if prebuilt else None

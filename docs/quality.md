@@ -205,6 +205,19 @@ clips. `fusion.dramatic_order` lays montage elements out as an opener, a build, 
 thresholds are first guesses, not measured. On the command line it is `--quality-gate`; in a job it is the option
 `quality_gate`.
 
+## Active speaker (off by default)
+
+`--active-speaker` (the job option `active_speaker`) lets the camera follow who is talking by picture and sound
+together (`clippy/speaking.py`). Each face track's mouth motion is correlated with the voice's energy over a sliding
+window of one second, damped by how much of the window the face is in view; the face that leads the current speaker by
+0.15 for 0.8 s without a break takes over, so a short noise never moves the camera, and a track below 0.3 never counts as
+speaking. The camera's own choice between faces still runs as before; the voice only adds a switch to the speaking face
+(after the 1 s hold a switch brings). In the auto layout, a stretch of at least 3 s in which two faces that are both in
+view (and tall enough to split) each speak in a share of the last 4 s becomes a split-screen shot, as the `split`
+layout would make it; a fixed layout is never changed. A steady voice (under 6 dB of range) gives no cue. With the
+option off, nothing is computed and the camera path is exactly what it was. The limits are first guesses, not
+calibrated on real footage.
+
 ## Modes of a generate job
 
 A generate job takes an optional `mode` (`clippy/modes.py`); without one it is `podcast_clip`, the picker as it always

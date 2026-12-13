@@ -81,6 +81,7 @@ class Options:
     duck: float = 0.0
     whole: bool = False
     quality_gate: bool = False
+    active_speaker: bool = False
     encoder: str = "auto"
     cookies_from_browser: str | None = field(default_factory=lambda: os.environ.get("CLIPPY_COOKIES_FROM_BROWSER") or None)
 
@@ -114,7 +115,8 @@ class Options:
         return RenderSettings(translate=translate,
             layout=self.layout, style=self.caption_style(),
             hook=hook if self.hook else "", cta=self.cta, facecam=self.facecam, tighten=self.tighten,
-            punch=self.punch, audio_mode=self.audio, encoder=self.encoder, audio_src=audio_src)
+            punch=self.punch, audio_mode=self.audio, encoder=self.encoder, audio_src=audio_src,
+            active_speaker=self.active_speaker)
 
 
 LINK_LINES = {"YouTube": "post.youtube", "Instagram": "post.instagram", "TikTok": "post.tiktok"}
