@@ -259,7 +259,17 @@ story order to any montage, also the montage button's, which otherwise plays the
 judged as montage elements and laid out as an opener, a build, a peak and a closer. When the judging does not cover every
 clip (no transcript) the order by score stays.
 
-The chat assistant knows `mode`, `quality_gate`, `active_speaker` and `dramatic_order` and sets them only when the
+A source can be a still image. A JPEG, PNG or WebP file (found by its first bytes, not its name; at most 30 MB and 40
+million pixels, read from the header before anything is decoded) or an address that ends in `.jpg`, `.jpeg`, `.png` or
+`.webp` becomes a video of `still_seconds` seconds (1 to 60, default 5) with a silent sound track, at most 3840 pixels on
+the long side and with even sides, made once per image and length in the cache. Nothing is downloaded with the video
+downloader, transcribed or voice-isolated for it, so the whole source is the span of a `custom_edit` and every operation
+the editor has (a zoom or a slow zoom, text, colour, music, hiding a part) works on it. An address is fetched directly:
+it must be public like every source, every redirect is checked the same way, at most three are followed, and what is not
+an image within the limits is thrown away. A job has one source, so an image is not mixed with video sources in one job;
+the sources of a job are the next ones to try when the quality gate stops the first.
+
+The chat assistant knows `mode`, `quality_gate`, `active_speaker` and `dramatic_order` and `still_seconds` and sets them only when the
 user asks; a value it cannot read (`"quality_gate": "maybe"`) is dropped with a note, an unknown mode is refused. A J-cut
 or an L-cut asked for in the chat goes to the edit planner like any other edit, which sets `audio_lead` or `audio_lag` on
 the join.

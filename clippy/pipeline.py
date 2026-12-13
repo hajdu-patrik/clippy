@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import align, audio, audio_events, content, covers, feedback, fusion, i18n, separation, signals, speakers, vision
+from . import align, audio, audio_events, content, covers, feedback, fusion, i18n, separation, signals, speakers, stills, vision
 from .boundaries import MAX_LANDING, SPEECH_WINDOW, Boundaries, landing
 from .analysis import ClipAnalysis
 from .analysis_cache import cached_analysis, keep, prepare
@@ -82,6 +82,7 @@ class Options:
     whole: bool = False
     quality_gate: bool = False
     active_speaker: bool = False
+    still_seconds: float = stills.DEFAULT_SECONDS
     encoder: str = "auto"
     cookies_from_browser: str | None = field(default_factory=lambda: os.environ.get("CLIPPY_COOKIES_FROM_BROWSER") or None)
 
@@ -246,6 +247,8 @@ class Project:
             return self
         o, st = self.opts, self.storage
         downloads = st.cache("downloads")
+        if (still := stills.resolve(self.source, st.cache("stills"), o.still_seconds)) is not None:
+            return self.use_still(still)
         sound = None
         if not is_url(self.source):
             self.video, self.title = fetch(self.source, downloads)
@@ -322,6 +325,15 @@ class Project:
                 heard = read_json(path) if path.exists() else {**tr, "refined": []}
                 self._second["done"] = heard["refined"]
         self.stems, self.transcript, self.words = stems, tr, all_words(heard)
+        return self
+
+    def use_still(self, still: stills.Still) -> "Project":
+        self.video, self.title = still.video, still.title
+        self._stem, self.sound = self.video.stem, self.video
+        if self.on_stem is not None:
+            self.on_stem(self._stem, self.source)
+        self.stems, self.words = None, []
+        self.transcript = stills.silence(still.seconds, self.opts.lang)
         return self
 
     def refine(self, spans: list[tuple[float, float]]) -> list[dict] | None:

@@ -79,6 +79,10 @@ CATALOG: dict[str, str] = {
     "error.download_unsupported": "There is no video at this {host} link. Paste the link of one video.",
     "error.download_live": "This {host} stream is live right now; clip it once it has ended (its replay link).",
     "error.download_playlist": "This {host} link is a profile, channel or playlist; paste the link of one video.",
+    "error.still_limits": "That image is too large: at most {mb} MB and {pixels} million pixels.",
+    "error.still_not_image": "The address does not give a JPEG, PNG or WebP image.",
+    "error.still_fetch": "The image could not be fetched from {host}.",
+    "error.still_video": "The image could not be turned into a video: {detail}",
     "error.no_sound": "The video from {host} has no sound, and Clippy picks and captions clips by what is said. If the post does have sound, the site may hide it from signed-out visitors: see CLIPPY_COOKIES_FROM_BROWSER in .env.example.",
     "error.llm_unreachable": "The local AI is not reachable right now: {error}",
     "error.ollama_unreachable": "Ollama is not reachable at {url}. Start the Ollama app and pull the model: "

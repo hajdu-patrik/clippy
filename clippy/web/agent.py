@@ -39,6 +39,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "quality_gate": ("bool",),
     "active_speaker": ("bool",),
     "dramatic_order": ("bool",),
+    "still_seconds": ("float", 1, 60),
 }
 RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "caption_size", "caption_position", "layout", "tighten", "punch", "audio", "duck"}
 
@@ -100,7 +101,8 @@ options (all optional, for generate / more):
   quality_gate (true/false: keep only clips that pass the quality check, and stop with the reasons when none does;
   default false, only when asked), active_speaker (true/false: the camera follows who is actually speaking, judged
   from picture and sound; default false, only when asked), dramatic_order (true/false: a montage is laid out as a
-  story: a strong opener, a rising middle, a closer; default false, only when asked)
+  story: a strong opener, a rising middle, a closer; default false, only when asked), still_seconds (how long an
+  image source is shown, 1-60 seconds; default 5)
 
 Rules:
 - Captions, opening texts, titles and descriptions stay in the VIDEO's own spoken language. Set "captions" (or

@@ -28,6 +28,9 @@ change, what changed rather than how; dates are ISO 8601.
   face track over a span, with ffmpeg filters (crop, blur or pixelate, overlay) and the camera's own smoothing for a
   moving face. The base render now keeps the face tracks as the viewer sees them; a timeline without the operation
   builds the same filter graph as before.
+- A still image (JPEG, PNG or WebP, found by its bytes, with size and pixel limits) can be the source of a job, also a
+  `custom_edit` one, as a file or as a public address that names an image: it becomes a silent video of `still_seconds`
+  seconds that the editor treats like any source, with no download, transcript or voice isolation.
 - A hidden box can follow a moving thing (`follow` on `hide_region`): a small `Tracker` interface (start from a box on
   one frame, update on the next, give a box and a confidence) with a template-matching baseline that needs no extra
   package; the thing is lost under a confidence of 0.6 and the patch then holds its last place.
