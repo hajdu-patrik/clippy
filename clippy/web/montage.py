@@ -19,9 +19,10 @@ def order(rows: list[dict]) -> list[dict]:
     return [best, *sorted(rest, key=lambda r: float((r.get("clip") or {}).get("score") or 0)), second]
 
 
-def joins(rows: list[dict]) -> tuple[dict, list[JoinClip]] | None:
-    """The clip the montage is built on and the joins that play the others after it; None for fewer than two."""
-    ordered = order(rows)[:MAX_JOINED + 1]
+def joins(rows: list[dict], arrange=None) -> tuple[dict, list[JoinClip]] | None:
+    """The clip the montage is built on and the joins that play the others after it; None for fewer than two. `arrange`
+    gives the order the moments play in, or None for the order by score."""
+    ordered = ((arrange(rows) if arrange else None) or order(rows))[:MAX_JOINED + 1]
     if len(ordered) < 2:
         return None
     return ordered[0], [JoinClip(clip=r["number"], transition="fade", transition_duration=CUT) for r in ordered[1:]]

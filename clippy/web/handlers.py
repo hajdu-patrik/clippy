@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .. import covers, recovery
+from .. import covers, modes, recovery
 from ..concurrency import RENDER, GuardedLLM
 from ..editing.operations.text import EditText, StyleCaptions
 from ..editing.render.base import BaseRender, BaseStore
@@ -267,8 +267,9 @@ class GenerateJob(JobHandler):
 
     def run(self, ctx: JobContext) -> dict:
         p, chat = ctx.job.payload, ctx.chat
+        mode = modes.checked(p)
         same_video = chat.get("source") == p["url"]
-        chat_opts = {**StyleKit(ctx.runner.storage).render_options(), **(chat.get("options") or {}),
+        chat_opts = {**StyleKit(ctx.runner.storage).render_options(), **(chat.get("options") or {}), **mode.options,
                      **p.get("options", {})}
         ctx.db.update_chat(chat["id"], source=p["url"], options=chat_opts)
         proj = ctx.project(p["url"], ctx.options())
@@ -288,10 +289,9 @@ class GenerateJob(JobHandler):
             updates["title"] = title[:80]
         ctx.runner.hub.publish(chat["id"], {"type": "chat", "chat": ctx.db.update_chat(chat["id"], **updates)})
         existing = [Clip.from_dict(c["clip"]) for c in ctx.current_clips()] if same_video else []
-        clips = proj.select(n=p.get("n"), exclude=existing, instructions=p.get("instructions") or "",
-                            lessons=results.unified_lessons(ctx.db, ctx.runner.storage))
+        found = mode.find(proj, modes.brief_of(p, existing, results.unified_lessons(ctx.db, ctx.runner.storage)))
         first = ctx.db.next_number(chat["id"])
-        n = self.render_new(ctx, proj, clips, render_options(chat_opts))
+        n = self.render_new(ctx, proj, found.clips, render_options(chat_opts))
         self.apply_kit(ctx, proj, first)
         if p.get("autopost") and not p.get("planned"):
             numbers = [c["number"] for c in ctx.current_clips() if c["number"] >= first]
@@ -307,14 +307,15 @@ class GenerateJob(JobHandler):
             p["posted"] = True
             ctx.remember()
             self.post_new(ctx, first, p["post"])
-        if p.get("montage") and not p.get("montage_done"):
-            self.build_montage(ctx, proj, first)
+        if (p.get("montage") or mode.montage) and not p.get("montage_done"):
+            self.build_montage(ctx, proj, first, lambda rows: mode.order(rows, found, first))
             p["montage_done"] = True
             ctx.remember()
-        if p.get("then_edit") and not p.get("edit_queued"):
+        follow = p.get("then_edit") or mode.follow_up(p)
+        if follow and not p.get("edit_queued"):
             numbers = [c["number"] for c in ctx.current_clips() if c["number"] >= first]
             if numbers:
-                ctx.runner.submit(chat["id"], "edit", {"type": "edit", "clips": numbers, **p["then_edit"]})
+                ctx.runner.submit(chat["id"], "edit", {"type": "edit", "clips": numbers, **follow})
             p["edit_queued"] = True
             ctx.remember()
             if numbers:
@@ -322,9 +323,9 @@ class GenerateJob(JobHandler):
         return tx("done.generate", n=n, title=title)
 
     @staticmethod
-    def build_montage(ctx, proj: Project, first: int) -> None:
+    def build_montage(ctx, proj: Project, first: int, arrange=None) -> None:
         """The new moments joined into one clip, as a new version of the one that opens it."""
-        planned = montage.joins([c for c in ctx.current_clips() if c["number"] >= first])
+        planned = montage.joins([c for c in ctx.current_clips() if c["number"] >= first], arrange)
         if planned is None:
             return
         row, ops = planned

@@ -196,7 +196,21 @@ the semantic score, the acoustic score and the model's own score (weights 0.40, 
 check finds). A clip passes with a fused score of 0.50 or more, a semantic score of 0.35 or more, a finished ending and
 (as a standalone clip) no lean on an earlier block; when none passes, the job stops with a message instead of making weak
 clips. `fusion.dramatic_order` lays montage elements out as an opener, a build, a peak and a closer. The weights and
-thresholds are first guesses, not measured, and the option has no switch in the app or the command line yet.
+thresholds are first guesses, not measured. On the command line it is `--quality-gate`; in a job it is the option
+`quality_gate`.
+
+## Modes of a generate job
+
+A generate job takes an optional `mode` (`clippy/modes.py`); without one it is `podcast_clip`, the picker as it always
+was, and a mode the app does not know is refused before any work.
+
+| Mode | Finds | Puts together |
+|---|---|---|
+| `podcast_clip` (default) | the picker's moments | one clip per moment |
+| `funny_montage` | twice as many moments as asked, in the quick length class (15 to 25 seconds, no tight edit); the ones that suit a montage best are kept: a funny block, a reaction at the end, energy, a peak, a quick clip | one clip that plays them as an opener, a build, a peak and a closer (`fusion.dramatic_order`) instead of by score |
+| `custom_edit` | nothing: the source, or a `span` of it (`[start, end]` in seconds, 1 to 900 seconds long; a source over 900 seconds needs one), becomes one clip | the edit planner reads the job's `prompt` and changes that clip, as if it had been asked for in the chat |
+
+The preferences of `funny_montage` are first guesses, not measured.
 
 ## Measuring the picks: `clippy eval`
 

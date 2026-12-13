@@ -205,6 +205,7 @@ class Project:
         self.llm_desc = ""
         self.meta: dict = {"heatmap": [], "chapters": []}
         self.on_stem = None
+        self._heard: signals.Signals | None = None
 
     def cancel(self) -> None:
         """Stops background download/chat/analysis executors immediately when a chat is deleted."""
@@ -414,6 +415,7 @@ class Project:
             with report_span(0.5, 1.0):
                 ready = self._video_task is None or self._video_task.done()
                 reactions = vision.look(reactions, self.video if ready else None, self.words, self.title)
+        self._heard = reactions
         base_llm = create_llm(o.llm, o.model, self.storage)
         llm = GuardedLLM(base_llm)
         smart_raw = create_smart_llm(base_llm, self.storage) if o.llm is None and o.model is None else base_llm
@@ -455,6 +457,10 @@ class Project:
             if o.quality_gate:
                 clips = fusion.screen(clips, self.words, self._voice(), reactions)
         return clips
+
+    def fuse(self, clips: list[Clip], role: str = "standalone") -> list[fusion.FusedCandidate]:
+        """The picked clips judged by what is said and how it sounds, with what the last selection heard."""
+        return fusion.candidates(clips, self.words, self._voice(), self._heard, role)
 
     def _persist_polished_words(self, polished: list[dict]) -> None:
         """Persists LLM-proofread clip words into the refined cache so EditJob and render() never revert them."""

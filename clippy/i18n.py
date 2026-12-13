@@ -407,6 +407,10 @@ CATALOG: dict[str, str] = {
     "cli.eval_step_local": "without LLM",
 
     "error.quality_gate": "No clip reached the quality bar (best {best}, {threshold} needed). Try a different request or a longer video.",
+    "error.unknown_mode": "There is no mode called \"{mode}\". The modes are: {known}.",
+    "error.mode_prompt": "The {mode} mode needs a prompt that says what to change.",
+    "error.span_invalid": "A span runs from a start to an end in seconds of the source and lasts {min} to {max} seconds.",
+    "error.span_needed": "The source is longer than {limit} seconds: name the span to work on.",
 }
 
 

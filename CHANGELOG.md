@@ -10,6 +10,10 @@ change, what changed rather than how; dates are ISO 8601.
   context blocks, each block is labelled by its sound (energy, reactions, dramatic and dead pauses), and every clip gets
   a fused score from what is said, how it sounds and the model's own score; clips below the bar are dropped and the job
   stops with a message when none reaches it. Montage elements can be laid out as an opener, a build, a peak and a closer.
+- Modes of a generate job: `podcast_clip` (the default and the picker as it was), `funny_montage` (funny, quick moments
+  that sound like a peak, played as an opener, a build, a peak and a closer) and `custom_edit` (no picking: the source
+  or a span of it goes to the edit planner with a prompt). An unknown mode is refused. The quality gate is
+  `--quality-gate` on the command line and the option `quality_gate` in a job.
 - A model catalogue behind `GET /api/llm/providers`, `GET /api/llm/catalog` and `POST /api/llm/catalog/refresh`: per
   provider (Ollama, OpenRouter) its models with cost, size and usability, its readiness, plan and cooldown, kept for a
   while and shown as stale when a refresh fails.

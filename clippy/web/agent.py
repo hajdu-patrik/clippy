@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 
-from .. import categories, i18n, playbook, streamers
+from .. import categories, i18n, modes, playbook, streamers
 from ..captions import CAPTION_POSITIONS, CAPTION_SIZES, HEX_RE, normalize_hex
 from ..editing.timeline import HIGHLIGHTS
 from ..download import is_list_url
 from ..render import LAYOUTS
-from ..tools import fmt_ts
+from ..tools import ClippyError, fmt_ts
 from . import presets
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
@@ -36,6 +36,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "captions": ("lang",),
     "vocab": ("str", 200),
     "instructions": ("str", 400),
+    "quality_gate": ("bool",),
 }
 RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "caption_size", "caption_position", "layout", "tighten", "punch", "audio", "duck"}
 
@@ -315,6 +316,23 @@ class ActionValidator:
         extras = [a for a in self.attachments if a != source.get("asset")]
         if extras or presets.edits_after(self.message):
             action["then_edit"] = {"request": presets.edit_request(self.message), "attachments": extras}
+        return self._mode(raw, action)
+
+    def _mode(self, raw: dict, action: dict) -> dict | None:
+        """The mode the model named: one the app has, and for a custom edit the user's own words are the prompt."""
+        name = str(raw.get("mode") or "").strip().lower()
+        if not name:
+            return action
+        try:
+            mode = modes.get(name)
+            if mode.name == "custom_edit":
+                action["prompt"] = presets.edit_request(self.message)
+            mode.check(action)
+        except ClippyError as exc:
+            self.note(exc.key, **exc.params)
+            return None
+        if mode.name != modes.DEFAULT:
+            action["mode"] = mode.name
         return action
 
     def _more(self, raw: dict, opts: dict) -> dict | None:

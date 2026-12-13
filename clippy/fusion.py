@@ -119,6 +119,8 @@ def _semantic(covered: list[tuple[ContextBlock, float]], start: float, end: floa
             reasons.append("arc_payoff")
         if risk:
             risks.append(risk)
+    if any(block.tone == "funny" for block, _ in covered):
+        reasons.append("funny_tone")
     first, last = covered[0][0], covered[-1][0]
     if first.depends_on_previous:
         risks.append("needs_context")
@@ -219,13 +221,22 @@ def dramatic_order(candidates: Sequence[FusedCandidate]) -> list[FusedCandidate]
     return [first, *middle, last]
 
 
+def candidates(clips: list, words: Sequence[dict], voice: Path | None, reactions: Signals | None,
+               role: str = "standalone") -> list[FusedCandidate]:
+    """The clips as fused candidates, judged by what is said and, when the voice can be read, how it sounds; none when
+    there is no transcript."""
+    if not words or not clips:
+        return []
+    env = loudness_db(voice, HOP) if voice is not None else np.zeros(0)
+    sound = Acoustics(env, HOP, 0.0, reactions, words) if len(env) else None
+    return fuse(clips, build_blocks(words), sound, role)
+
+
 def screen(clips: list, words: Sequence[dict], voice: Path | None, reactions: Signals | None) -> list:
     """The clips that pass the quality gate, in their order; raises when none does."""
     if not words or not clips:
         return clips
-    env = loudness_db(voice, HOP) if voice is not None else np.zeros(0)
-    sound = Acoustics(env, HOP, 0.0, reactions, words) if len(env) else None
-    found = fuse(clips, build_blocks(words), sound)
+    found = candidates(clips, words, voice, reactions)
     report = gate(found)
     if not report.passed:
         raise ClippyError(key="error.quality_gate", best=f"{report.best:.2f}", threshold=f"{report.threshold:.2f}")
