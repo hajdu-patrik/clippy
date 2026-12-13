@@ -438,6 +438,12 @@ CATALOG: dict[str, str] = {
     "error.span_needed": "The source is longer than {limit} seconds: name the span to work on.",
     "error.jobs_here_only": "Jobs can be started and read only on the computer that runs Clippy.",
     "error.job_transition": "A job cannot go from {old} to {new}.",
+    "error.cli_needs_app": "This request is carried out by the running app, which is not running: start it with clippy start.",
+    "error.cli_mode_flags": "--prompt, --span and --still-seconds with a mode need --mode; --span is for custom_edit.",
+    "error.cli_still_seconds": "--still-seconds is a number of seconds ({min} to {max}; more or less is held to those).",
+    "cli.job_started": "Job {id} started in the app ({mode}).",
+    "cli.job_done": "Job {id}: {state}. {message}",
+    "cli.job_result": "  #{number} v{version}  {title}  {url}",
     "error.job_needs_source": "A job needs a source: a link in \"source\", or a list of links in \"sources\".",
     "error.too_many_sources": "A job takes at most {limit} sources.",
 }

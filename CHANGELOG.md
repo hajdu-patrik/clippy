@@ -6,6 +6,9 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- `clippy clip` can ask for a mode of the running app (`--mode custom_edit` with `--prompt` and `--span`, or
+  `funny_montage`), checked by the same code as the job endpoint, and takes a still image as the source with its length
+  in `--still-seconds`.
 - Two optional trackers for a followed region, chosen only by `--tracker mediapipe` or `--tracker sam2` with `--tracker-model`
   (the `tracker` and `tracker_model` options; extras `mediapipe` and `sam2`): MediaPipe's face detector in place of YuNet,
   and SAM 2 on the CPU. Neither package is imported until asked for, and a missing package or model file is said in

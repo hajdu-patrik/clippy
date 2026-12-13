@@ -101,12 +101,32 @@ clippy clip --from-json "data\projects\...\clips.json"           :: render the e
 
 Every stage is cached, so re-runs are fast.
 
+### Modes, edits and still images
+
+A source can also be a still image (a `.jpg`, `.png` or `.webp` file or address): it plays as a silent video for
+`--still-seconds` seconds (1 to 60, default 5; a number outside is held to them). A plain `clippy clip` run
+picks moments by what is said, so an image is useful with an edit, which is a **mode**: `--mode` hands the request to the
+running app's job runner (`clippy start` first; it is the same request as `POST /api/jobs`, checked first by the same
+code, and the command waits for the job and lists the clips it made with their addresses):
+
+```bat
+clippy clip "https://example.com/poster.png" --mode custom_edit --prompt "add a title at the top" --still-seconds 8
+clippy clip "https://youtu.be/..." --mode custom_edit --span 120 175 --prompt "blur the face on the left"
+clippy clip "https://youtu.be/..." --mode funny_montage --wish "the best bits" -n 6
+```
+
+`custom_edit` needs `--prompt` (what to change) and, for a source longer than 15 minutes, `--span START END` in seconds of the
+source (a span lasts 1 to 900 seconds); `--prompt` is the wish of the other modes. As on the endpoint, a source in a mode
+must be a public address, and only the options changed from their defaults are sent. `--prompt` and `--span` without `--mode`,
+and `--span` with another mode than `custom_edit`, are refused. Without `--mode` nothing changes.
+
 ## Main options
 
 | Option | What it does |
 |---|---|
 | `-n 5` | number of clips |
 | `--min 20 --max 90` | clip length limits in seconds before the tight edit; inside them the topic sets the length (a clip ends where its story or rant is finished; TikTok Creator Rewards needs 60+) |
+| `--mode custom_edit`, `--prompt "..."`, `--span 120 175`, `--still-seconds 8` | a mode of the running app instead of the plain run, the edit it applies, the part of the source it applies to, the length of a still image as the source ([below](#modes-edits-and-still-images)) |
 | `--wish "..."` | what kind of moments to pick, e.g. "the funniest parts" |
 | `--avoid TOPIC...` | topics no clip may contain: `profanity`, `politics`, `sensitive` (addiction, suicide, illness…). A wish such as "no politics" or "trágár rész nélkül" does the same |
 | `--lang hu` | spoken language (default: detected, the video's own language) |

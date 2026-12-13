@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, evaluation, i18n
+from . import __version__, evaluation, i18n, modes, remote_job, stills
 from .captions import COLORS
 from .concurrency import GuardedLLM
 from .content import AVOIDABLE
@@ -15,6 +15,7 @@ from .i18n import CAPTION_LANGUAGES
 from .llm import BACKENDS, create_llm
 from .optional_trackers import CHOICES
 from .pipeline import Options, Project
+from .remote_job import still_seconds
 from .render import LAYOUTS
 from .storage import Storage
 from .tools import ROOT, ClippyError, fmt_ts, log, slugify, write_json
@@ -39,6 +40,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--active-speaker", dest="active_speaker", action="store_true",
                    help="follow the face whose mouth moves with the voice, and show an exchange between two people "
                         "as a split screen in the auto layout (default: off)")
+    p.add_argument("--mode", default=None, choices=list(modes.MODES),
+                   help="a mode of the app's job runner instead of the plain run here: podcast_clip, funny_montage or "
+                        "custom_edit (the clip of a --span edited as --prompt says); the running app carries it out")
+    p.add_argument("--prompt", default="",
+                   help="with --mode: what custom_edit changes in the span, or the wish of the other modes")
+    p.add_argument("--span", nargs=2, type=float, default=None, metavar=("START", "END"),
+                   help="with --mode custom_edit: the part of the source to edit, in seconds (a source up to the "
+                        "limit needs none)")
+    p.add_argument("--still-seconds", dest="still_seconds", type=still_seconds, default=stills.DEFAULT_SECONDS,
+                   help="how long a still image as the source plays, in seconds (default: 5)")
     p.add_argument("--wish", default="", help='what kind of moments to pick, e.g. "the funniest parts"')
     p.add_argument("--avoid", nargs="+", default=[], choices=list(AVOIDABLE), metavar="TOPIC",
                    help="topics no clip may contain: profanity, politics, sensitive (addiction, suicide, illness…); a "
@@ -231,7 +242,7 @@ def options_from_args(args) -> Options:
         title_vocab=not args.no_title_vocab, device=args.device, isolate=args.isolate, align=not args.no_align,
         layout=args.layout, facecam=facecam, cta=args.cta, hook=args.hook, highlight=args.highlight,
         uppercase=not args.no_upper, font=args.font, tighten=not args.no_tighten, punch=args.punch,
-        audio=args.audio, duck=args.duck, encoder=args.encoder, tracker=args.tracker, tracker_model=args.tracker_model, cookies_from_browser=args.cookies_from_browser,
+        audio=args.audio, duck=args.duck, still_seconds=args.still_seconds, encoder=args.encoder, tracker=args.tracker, tracker_model=args.tracker_model, cookies_from_browser=args.cookies_from_browser,
     )
 
 
@@ -259,6 +270,11 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args) -> int:
     t0 = time.time()
+    if remote_job.asked_for(args) or args.prompt or args.span:
+        if not args.source or args.from_json:
+            raise ClippyError(key="error.no_source")
+        defaults = vars(build_parser().parse_args([]))
+        return remote_job.submit(remote_job.body_of(args, defaults))
     opts = options_from_args(args)
 
     if args.from_json:
