@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 
 from ...analysis import Decoder, FaceDetector
-from ...tracking import Faces, Followed, chosen, follow
+from ...optional_trackers import chosen_by_option
+from ...tracking import Faces, Followed, follow
 from ..timeline import RegionLayer, Timeline
 from .base import BaseRender
 from .regions import BASE_H, BASE_W
@@ -38,8 +39,9 @@ def detector(width: int, height: int) -> Faces:
 
 
 def follow_region(layer: RegionLayer, timeline: Timeline, base: BaseRender,
-                  faces: Callable[[int, int], Faces] | None = None) -> Followed | None:
-    """The layer's box moved along the frames of its span, as fractions of the base frame."""
+                  faces: Callable[[int, int], Faces] | None = None, tracker: tuple[str, str] = ("auto", "")) -> Followed | None:
+    """The layer's box moved along the frames of its span, as fractions of the base frame; `tracker` is the option
+    naming the tracker and the path of its model."""
     width, height = timeline.size
     top = round((BASE_H - height) * 0.4) if (width, height) != (BASE_W, BASE_H) else 0
     start, end = (layer.span.start, min(layer.span.end, base.duration)) if layer.span else (0.0, base.duration)
@@ -50,5 +52,5 @@ def follow_region(layer: RegionLayer, timeline: Timeline, base: BaseRender,
     first = next(frames, None)
     if first is None:
         return None
-    tracker = chosen(first[1], rect, (faces or detector)(w, h))
-    return follow(chain([first], frames), rect, tracker, rate=base.fps, until=end)
+    chosen = chosen_by_option(*tracker, first[1], rect, (faces or detector)(w, h))
+    return follow(chain([first], frames), rect, chosen, rate=base.fps, until=end)

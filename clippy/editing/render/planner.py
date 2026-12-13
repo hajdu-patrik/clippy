@@ -25,8 +25,10 @@ class TimelineRender:
 class TimelineRenderer:
     def __init__(self, project, store: BaseStore, finisher: FinishingRenderer | None = None):
         self.project, self.store = project, store
-        encoder = getattr(getattr(project, "opts", None), "encoder", "auto")
-        self.finisher = finisher or FinishingRenderer(Encoder.choose(encoder))
+        opts = getattr(project, "opts", None)
+        encoder = getattr(opts, "encoder", "auto")
+        tracker = (getattr(opts, "tracker", "auto"), getattr(opts, "tracker_model", ""))
+        self.finisher = finisher or FinishingRenderer(Encoder.choose(encoder), tracker)
 
     def base(self, timeline: Timeline) -> tuple[BaseRender, bool]:
         key = timeline.base_key()

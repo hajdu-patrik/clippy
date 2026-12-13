@@ -48,8 +48,8 @@ FINAL = RenderProfile("final", 1.0, True, "256k")
 class FinishingRenderer:
     VIDEO_STAGES = (FormatStage(), RegionStage(), ColorStage(), OverlayStage(), EffectStage(), TextStage())
 
-    def __init__(self, encoder: Encoder | None = None):
-        self.encoder = encoder or Encoder.choose("auto")
+    def __init__(self, encoder: Encoder | None = None, tracker: tuple[str, str] = ("auto", "")):
+        self.encoder, self.tracker = encoder or Encoder.choose("auto"), tracker
 
     def render(self, timeline: Timeline, base: BaseRender, assets: AssetIndex, work: Path, fonts_dir: str,
                out_file: Path, profile: RenderProfile = FINAL, translate: Translate | None = None,
@@ -87,11 +87,10 @@ class FinishingRenderer:
                  "params": {"layer": layer, "seconds": path.lost_seconds}}
                 for layer, path in followed.items() if path.covers]
 
-    @staticmethod
-    def _followed(timeline: Timeline, base: BaseRender) -> dict:
+    def _followed(self, timeline: Timeline, base: BaseRender) -> dict:
         """The paths of the boxes the tracker has to follow; nothing is decoded when no region asks for it."""
         layers = [layer for layer in timeline.layers_of("region") if layer.follow]
-        return {layer.id: path for layer in layers if (path := follow_region(layer, timeline, base)) is not None}
+        return {layer.id: path for layer in layers if (path := follow_region(layer, timeline, base, tracker=self.tracker)) is not None}
 
     def _compile(self, ctx: CompileContext, profile: RenderProfile, measured: dict | None,
                  with_video: bool) -> tuple[Pad | None, Pad, float]:

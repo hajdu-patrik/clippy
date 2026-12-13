@@ -13,6 +13,7 @@ from .concurrency import GuardedLLM
 from .content import AVOIDABLE
 from .i18n import CAPTION_LANGUAGES
 from .llm import BACKENDS, create_llm
+from .optional_trackers import CHOICES
 from .pipeline import Options, Project
 from .render import LAYOUTS
 from .storage import Storage
@@ -76,6 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-align", action="store_true", help="no forced word alignment")
     p.add_argument("--duck", type=float, default=0.0, help="lower music under speech by this many dB (e.g. 8); 0 = off")
     p.add_argument("--encoder", default="auto", choices=["auto", "nvenc", "x264"], help="video encoder (auto: NVENC on NVIDIA)")
+    p.add_argument("--tracker", default="auto", choices=list(CHOICES),
+                   help="what follows a moving hidden region: auto (a face by detection, anything else by template "
+                        "matching), mediapipe (MediaPipe's face detector) or sam2 (SAM 2 on the CPU); the last two need "
+                        "their package and --tracker-model")
+    p.add_argument("--tracker-model", default="", metavar="PATH",
+                   help="the model file of --tracker mediapipe (a .tflite face detector) or sam2 (a checkpoint)")
     p.add_argument("--out", default=None, help="library folder for finished clips (default: CLIPPY_LIBRARY)")
     p.add_argument("--cookies-from-browser", default=None,
                    help="yt-dlp: browser cookies when the site asks for a sign-in (e.g. firefox; or CLIPPY_COOKIES_FROM_BROWSER)")
@@ -224,7 +231,7 @@ def options_from_args(args) -> Options:
         title_vocab=not args.no_title_vocab, device=args.device, isolate=args.isolate, align=not args.no_align,
         layout=args.layout, facecam=facecam, cta=args.cta, hook=args.hook, highlight=args.highlight,
         uppercase=not args.no_upper, font=args.font, tighten=not args.no_tighten, punch=args.punch,
-        audio=args.audio, duck=args.duck, encoder=args.encoder, cookies_from_browser=args.cookies_from_browser,
+        audio=args.audio, duck=args.duck, encoder=args.encoder, tracker=args.tracker, tracker_model=args.tracker_model, cookies_from_browser=args.cookies_from_browser,
     )
 
 

@@ -148,6 +148,8 @@ CATALOG: dict[str, str] = {
     "edit.follow_lost": "The thing in the box of {layer} could not be followed: the clip has no picture there.",
     "error.track_box": "The box to follow is too small (at least {min} pixels each way).",
     "error.track_no_face": "There is no face in the box to follow.",
+    "error.tracker_extra": "The {tracker} tracker needs an optional package that is not installed ({name}): pip install {name}",
+    "error.tracker_model": "The {tracker} tracker needs a model file, given with --tracker-model: {path} is not a file.",
     "error.track_not_started": "The tracker has no box to follow yet.",
     "edit.track_stale": "{layer} follows a face of an earlier picture of this clip (it was cut or reframed since). Remove it and hide the face again.",
     "asset.unknown": "This file type is not supported: {name}. Use an image, audio, video or .cube LUT.",

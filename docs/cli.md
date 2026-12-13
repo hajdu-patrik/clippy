@@ -123,6 +123,7 @@ Every stage is cached, so re-runs are fast.
 | `--hook` / `--punch` | burn the suggested opening text / punch-in zoom on cuts (both off by default: a clip is the moment, framed, with captions) |
 | `--audio natural` | loudness normalisation only, no speech EQ or compressor (music, gameplay) |
 | `--isolate auto/on/off`, `--no-align`, `--duck 6` | voice isolation, word alignment, music ducking (dB) |
+| `--tracker mediapipe/sam2`, `--tracker-model <file>` | what follows a hidden region that moves: `auto` (default: a face by detection, anything else by template matching), `mediapipe` (MediaPipe's face detector instead of YuNet) or `sam2` (SAM 2 on the CPU); the last two need their optional package (`pip install "clippy-clipper[mediapipe]"` or `[sam2]`) and the model file in `--tracker-model`; [quality.md](quality.md#hiding-a-part-of-the-picture) |
 | `--encoder x264` | CPU x264 slow CRF 16 instead of NVENC |
 | `--cta "..."`, `--highlight green`, `--no-upper`, `--font "Impact"` | CTA and caption style |
 | `--cookies-from-browser firefox` | when YouTube asks for a sign-in |

@@ -264,6 +264,22 @@ the others), then covers the 3.2 s without the face and takes it up again when i
 the first frame were tried too and left out: they locked on other things in 57 to 80 of the frames without the target;
 colour matching gained nothing. The thresholds are first guesses from this one clip.
 
+Two optional trackers are chosen only by the `tracker` option (`--tracker mediapipe` or `sam2` with `--tracker-model`, the
+path of the model file; default `auto`, which is everything above) and need their package, installed by the extra of the
+same name (`pip install "clippy-clipper[mediapipe]"` or `[sam2]`, which bring torch for SAM 2); a missing package or model
+file is an error that says so, and neither is imported before it is asked for (`clippy/optional_trackers.py`). The MediaPipe
+package has no tracker in its Python interface, so `mediapipe` replaces only the face detector of the face follower
+(BlazeFace, the short-range `.tflite` model from Google's MediaPipe model storage): a box that holds a face is followed as
+above, any other box still by template matching. `sam2` prompts SAM 2's image predictor on every frame with a box around the
+last place (the start box's size, 15 % wider, 15 % wider again for every frame lost), takes the centre of the mask inside it as
+the new place and counts it sure only when the mask fills at least 2 % of the prompt and the box still looks like the first
+frame's (the same colour check); it runs on the CPU with the checkpoint of the smallest model (`sam2.1_hiera_tiny.pt`, the
+config is taken from the file name) and needs about 0.9 s a frame there, so a 6 s span takes some minutes. Measured on the
+same 6 s clip as above, through the region follower: MediaPipe sure on 58 of 150 frames (39 %, 58 of them on the face, none on
+others, 4.6 ms a frame), against 60 for YuNet; SAM 2 tiny sure on 40 of 150 (27 %) in 141 s, and three of its five runs
+(from 24.6 s to 26.6 s) lie where the face was not in the picture, so it followed something else there and the colour check
+did not stop it. Neither beats the automatic choice on this clip. The thresholds of `sam2` are first guesses from this one clip.
+
 ## Modes of a generate job
 
 A generate job takes an optional `mode` (`clippy/modes.py`); without one it is `podcast_clip`, the picker as it always

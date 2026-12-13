@@ -84,6 +84,8 @@ class Options:
     active_speaker: bool = False
     still_seconds: float = stills.DEFAULT_SECONDS
     encoder: str = "auto"
+    tracker: str = "auto"
+    tracker_model: str = ""
     cookies_from_browser: str | None = field(default_factory=lambda: os.environ.get("CLIPPY_COOKIES_FROM_BROWSER") or None)
 
     def merged(self, overrides: dict | None) -> "Options":

@@ -55,7 +55,7 @@ def grey(frame: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
 
 
-def _crop(image: np.ndarray, box: Rect) -> Rect:
+def crop_box(image: np.ndarray, box: Rect) -> Rect:
     height, width = image.shape[:2]
     x, y, w, h = box
     x0, y0 = int(max(0, round(x))), int(max(0, round(y)))
@@ -77,7 +77,7 @@ class TemplateTracker:
 
     def start(self, frame: np.ndarray, box: Rect) -> None:
         image = grey(frame)
-        self.box = _crop(image, box)
+        self.box = crop_box(image, box)
         x, y, w, h = (int(v) for v in self.box)
         self.template, self.lost = image[y:y + h, x:x + w].astype(np.float32), 0
 
@@ -110,7 +110,7 @@ class TemplateTracker:
         return Tracked(self.box, confidence, area)
 
 
-def _look(frame: np.ndarray, box: Rect) -> np.ndarray:
+def colour_look(frame: np.ndarray, box: Rect) -> np.ndarray:
     """What a face looks like in colour: a normalised hue and saturation histogram of its box."""
     height, width = frame.shape[:2]
     x, y, w, h = box
@@ -119,7 +119,7 @@ def _look(frame: np.ndarray, box: Rect) -> np.ndarray:
     return cv2.normalize(hist, hist, 1, 0, cv2.NORM_L1)
 
 
-def _likeness(a: np.ndarray, b: np.ndarray) -> float:
+def colour_match(a: np.ndarray, b: np.ndarray) -> float:
     return 1.0 - float(cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA))
 
 
@@ -152,7 +152,7 @@ class FaceFollower:
         held = face_in(self.detect(frame), box)
         if held is None:
             raise ClippyError(key="error.track_no_face")
-        self.box, self.look, self.lost, self.unseen = held[0], _look(frame, held[0]), 0, 0
+        self.box, self.look, self.lost, self.unseen = held[0], colour_look(frame, held[0]), 0, 0
         self._anchor(frame)
 
     def _anchor(self, frame: np.ndarray) -> None:
@@ -169,7 +169,7 @@ class FaceFollower:
         near = []
         for face, score in self.detect(frame):
             distance = float(np.hypot(face[0] + face[2] / 2 - x - w / 2, face[1] + face[3] / 2 - y - h / 2))
-            if distance <= reach and _likeness(self.look, _look(frame, face)) >= self.likeness:
+            if distance <= reach and colour_match(self.look, colour_look(frame, face)) >= self.likeness:
                 near.append((distance, face, score))
         if near:
             _, face, score = min(near, key=lambda n: n[0])

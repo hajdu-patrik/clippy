@@ -6,6 +6,10 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Two optional trackers for a followed region, chosen only by `--tracker mediapipe` or `--tracker sam2` with `--tracker-model`
+  (the `tracker` and `tracker_model` options; extras `mediapipe` and `sam2`): MediaPipe's face detector in place of YuNet,
+  and SAM 2 on the CPU. Neither package is imported until asked for, and a missing package or model file is said in
+  plain words; without the option nothing changes.
 - A followed region holds on real video: a box that holds a face is followed by face detection (the nearest face that
   still looks like it, so a cut to another person is not followed, with template matching bridging a few frames), any
   other box by a template tracker that adapts to every sure match. A thing that stays lost no longer leaves the patch
