@@ -270,6 +270,23 @@ repository); a key is never shown again, and the AI can only be changed on the c
 subscription modes run the tools without tools or file access of their own and without an API key; their use counts
 against your subscription's limits.
 
+*The model catalogue.* `GET /api/llm/providers` tells for each provider whether it is configured and ready, its plan
+when it reports one, and whether it is cooling down after a failure; `GET /api/llm/catalog` (`?provider=`) lists the
+models each provider offers: the installed Ollama models with their size, OpenRouter's free ones, the model names
+Clippy offers for the Claude and Codex subscriptions (cost `subscription`), and always the default and the saved one,
+marked when not installed. The Claude plan is shown when `claude auth status` reports it; Codex's tool reports none, so
+its tier is never marked as verified. Only the report's plan name is read, never a token or an auth file. The models in your local Hugging Face cache
+(`HF_HUB_CACHE`, else `HF_HOME/hub`, else `~/.cache/huggingface/hub`) are listed too, also at `GET /api/llm/local/hf`, but
+only as information: nothing serves them, so Clippy cannot call them. A provider's list is kept for a while and shown as stale when a
+refresh fails; saving the AI settings drops it, and a refresh (`?refresh=true`, `POST /api/llm/catalog/refresh`) is
+possible only on the computer that runs Clippy. No key is ever part of an answer.
+
+A step of a chain can ask for an `effort` (`low`, `medium` or `high`) where its provider takes one; the catalogue lists
+the efforts of each model, and a step asking for one the provider cannot give is refused when the chain is saved. For
+Claude it is passed to the app's `--effort` option. For Ollama it steers the reasoning: `low` never reasons, `medium`
+reasons where the step asks for it within about 2000 tokens, `high` always reasons. Codex and OpenRouter take none, and
+a step without an effort behaves as it always did.
+
 ## Configuration
 
 `.env` (copied from [.env.example](.env.example)) and environment variables. The AI chosen in Settings or with

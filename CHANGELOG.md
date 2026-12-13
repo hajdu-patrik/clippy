@@ -10,6 +10,14 @@ change, what changed rather than how; dates are ISO 8601.
   context blocks, each block is labelled by its sound (energy, reactions, dramatic and dead pauses), and every clip gets
   a fused score from what is said, how it sounds and the model's own score; clips below the bar are dropped and the job
   stops with a message when none reaches it. Montage elements can be laid out as an opener, a build, a peak and a closer.
+- A model catalogue behind `GET /api/llm/providers`, `GET /api/llm/catalog` and `POST /api/llm/catalog/refresh`: per
+  provider (Ollama, OpenRouter) its models with cost, size and usability, its readiness, plan and cooldown, kept for a
+  while and shown as stale when a refresh fails.
+- The catalogue lists the Claude and Codex subscription models Clippy offers and each tool's readiness; the Claude plan
+  is read from `claude auth status` when it reports one, Codex's tier is never verified.
+- A step of an AI chain can set an effort (`low`, `medium`, `high`): Claude gets it as `--effort`, Ollama as how much
+  it reasons; a provider without a confirmed effort setting (Codex, OpenRouter) refuses one when the chain is saved.
+- The catalogue also lists the models found in the local Hugging Face cache, as information only (`GET /api/llm/local/hf`).
 - The tools that record the demo are in the repository (`dev/demo`): a recorder that captures the real app frame by
   frame in 4K at 60 a second, the scenes, the cut, the soundtrack and the export of the page's videos and pictures;
   `dev/site_versions.py` sets the version of every file the project page asks for.
@@ -401,6 +409,8 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- The chat answers through the chain saved for the chat role in the AI settings; before, that chain was saved but never
+  read and the chat used the bulk chain.
 - "Make the captions bigger" in a chat edit now makes them bigger: the editor changes the caption size relative to the
   clip's current size (and is told that size and its allowed range) instead of inventing a small number; a size you
   name still sets exactly that size.
