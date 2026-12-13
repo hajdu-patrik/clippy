@@ -17,6 +17,7 @@ from ..concurrency import RENDER, GuardedLLM
 from ..editing.operations.text import EditText, StyleCaptions
 from ..editing.render.base import BaseRender, BaseStore
 from ..editing.repository import TimelineRepository
+from ..facetracks import FaceTrack
 from ..highlights import Clip, text_language_name, write_texts
 from ..i18n import t
 from ..llm import create_llm, create_smart_llm
@@ -131,7 +132,8 @@ class JobContext:
                 slim = {k: v for k, v in info.items() if k not in ("base", "mp4", "jpg", "txt")}
                 BaseStore(self.runner.storage.chat_base(self.job.chat_id)).put(timeline.base_key(), BaseRender(
                     video, float(info["duration_out"]), base["fps"], base["rate"], base["words"],
-                    tuple(tuple(i) for i in base["intervals"]), {**slim, "hook": ""}))
+                    tuple(tuple(i) for i in base["intervals"]), {**slim, "hook": ""},
+                    tuple(FaceTrack.from_dict(t) for t in base.get("tracks", ()))))
         finally:
             video.unlink(missing_ok=True)
 

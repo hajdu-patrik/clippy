@@ -16,6 +16,7 @@ from ..timeline import Bumper, Join, StickerLayer, TextLayer, TimeRange, Timelin
 from . import stickers
 from .base import BaseRender
 from .graph import Expr, Filter, FilterGraph, Pad
+from .regions import placement
 
 ROLE_SECONDS = 3.0
 STEREO = Filter.of("aformat", sample_rates=48000, channel_layouts="stereo")
@@ -124,6 +125,28 @@ class FormatStage(VideoStage):
 def cover_frame(w: int, h: int) -> list[Filter]:
     return [Filter.of("scale", w, h, force_original_aspect_ratio="increase"), Filter.of("crop", w, h),
             Filter.of("setsar", 1)]
+
+
+class RegionStage(VideoStage):
+    """Hidden parts of the picture: a patch is cut from a copy, blurred or pixelated, and laid back over the picture
+    while the span lasts. A timeline without a region adds nothing to the graph."""
+
+    def apply(self, ctx: CompileContext, video: Pad) -> Pad:
+        layers = ctx.timeline.layers_of("region")
+        tracks = {t.id: t for t in ctx.base.tracks} if layers else {}
+        for layer in layers:
+            video = self._hide(ctx, video, layer, tracks)
+        return video
+
+    @staticmethod
+    def _hide(ctx: CompileContext, video: Pad, layer, tracks: dict) -> Pad:
+        g = ctx.graph
+        place = placement(layer, tracks, ctx.timeline.base_key(), ctx.size, ctx.duration)
+        keep, copy = g.split(video, 2)
+        patch = g.chain(copy, Filter.of("crop", place.width, place.height, x=Expr(place.x), y=Expr(place.y)),
+                        *place.filters(layer))
+        return g.chain([keep, patch], Filter.of("overlay", x=Expr(place.x), y=Expr(place.y), eof_action="pass",
+                                                enable=place.enable()))
 
 
 class ColorStage(VideoStage):

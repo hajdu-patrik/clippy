@@ -22,6 +22,7 @@ from .captions import CaptionStyle, TextEvent, face_safe_margin, write_ass
 from .compositing import OUT_H, OUT_W, CropCompositor, LayoutCompositor, Prebuilt, StreamCompositor
 from .director import guess_facecam, mostly_faces, plan_frames, reaction_windows
 from .edit import EditPlan, build_edit
+from .facetracks import output_tracks
 from .tools import (ROOT, atomic_path, ffmpeg_failed, ffmpeg_features, ffmpeg_path, fps_rational, log,
                     probe_video, report, report_span, spawn_piped)
 
@@ -221,8 +222,10 @@ class ClipRenderer:
             "face_detector": an.detector, "loudness_in": measured.get("input_i") if measured else None,
             "encoder": encoder.kind, "source": f"{self.meta['width']}x{self.meta['height']}@{self.fps:.2f}",
             "frames": written, "hook": hook,
-            **(self._base_info(edit) if self.s.mezzanine else {}),
-            **({"base": {**self._base_info(edit), "fps": self.fps, "rate": self.rate}} if self.s.base_out else {}),
+            **({**self._base_info(edit), "tracks": output_tracks(an, plans, edit.frames)} if self.s.mezzanine else {}),
+            **({"base": {**self._base_info(edit), "fps": self.fps, "rate": self.rate,
+                         "tracks": [t.to_dict() for t in output_tracks(an, plans, edit.frames)]}}
+               if self.s.base_out else {}),
         }
 
     def _base_info(self, edit: EditPlan) -> dict:

@@ -10,6 +10,7 @@ from difflib import SequenceMatcher
 
 from .. import playbook
 from ..captions import CAPTION_SIZES
+from ..facetracks import FaceTrack
 from ..text import ends_sentence, no_dashes
 from ..tools import ClippyError, log
 from .assets import Asset, describe
@@ -63,6 +64,10 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
   effect "slow_zoom" with a span from where the moment starts (a phrase of its first words) to its end (the clip's
   end when it is the last line), never over the whole clip.
 - "Csipogd ki / bleep" a word -> add_sound "bleep" at that word.
+- Hiding a face or a part of the picture ("blur the face on the left from 0:10 to 0:20", "pixelate the logo", "takard
+  el az arcát") -> hide_region with effect blur or pixelate and a span: track = a face track of "Face tracks" in the
+  state (pick it by where it is), or box = x, y, w, h as fractions of the frame when no track fits (a logo, a screen,
+  a number plate). Never use the effect blur for it: that blurs the whole picture.
 - Texts you write on the video use the captions' language unless the user asks otherwise; keep them short.
 - Unclear or impossible request -> one {"kind": "ask", "question": "..."} operation and a reply that asks.
 - Change only what was asked: usually 1-4 operations, never repeat the same operation, and never add an effect,
@@ -100,6 +105,10 @@ User: "amikor azt mondja, hogy pénz, legyen ráközelítés és egy dörrenés,
 User: "make it 16:9 for YouTube and put clip 3 after it"
 {"reply": "Switched to 16:9 and joined clip 3 at the end.", "operations": [
  {"kind": "set_format", "format": "16:9"}, {"kind": "join_clip", "clip": 3}]}
+User: "blur the face on the left from 0:10 to 0:20" (state: track 1 is on the left, 0.0-30.0 s)
+{"reply": "Blurred the face on the left from 10 to 20 seconds.", "operations": [
+ {"kind": "hide_region", "effect": "blur", "track": 1,
+  "span": {"start": {"type": "at", "at": 10}, "end": {"type": "at", "at": 20}}}]}
 User: "legyen a felirat narancs helyett piros és kicsit feljebb"
 {"reply": "Switched the caption highlight from orange to red and moved it higher.", "operations": [
  {"kind": "style_captions", "highlight": "red", "position": 0.58}]}
@@ -124,6 +133,7 @@ class EditRequest:
     question: str = ""
     others: tuple[int, ...] = ()
     hook_idea: str = ""
+    faces: tuple[FaceTrack, ...] = ()
 
 
 @dataclass
@@ -151,9 +161,23 @@ class PromptFormatter:
                  f"{', '.join(f'#{n}' for n in req.others) or 'none'}.",
                  f"Camera: layout {tl.camera.layout}, punch-ins {'on' if tl.camera.punch else 'off'}, "
                  f"dead-air cutting {'on' if tl.camera.tighten else 'off'}. Sound: {tl.audio.mode}.",
+                 *self._faces(req),
                  "Attachments (use these ids):", self._assets(req) or "- none",
                  "Transcript (seconds as the viewer sees them):", self._transcript(req.words) or "(none)"]
         return "\n".join(parts)
+
+    @staticmethod
+    def _faces(req: EditRequest) -> list[str]:
+        """The face tracks a region can follow, each with where it is, so "the face on the left" can be told."""
+        if not req.faces:
+            return []
+        lines = []
+        for track in req.faces:
+            x = sum(b[0] + b[2] / 2 for b in track.boxes) / len(track.boxes)
+            y = sum(b[1] + b[3] / 2 for b in track.boxes) / len(track.boxes)
+            side = "left" if x < 0.4 else "right" if x > 0.6 else "middle"
+            lines.append(f"- track {track.id}: {side} (x {x:.2f}, y {y:.2f}), on screen {track.start:.1f}-{track.end:.1f} s")
+        return ["Face tracks (for hide_region):", *lines]
 
     @staticmethod
     def _ideas(req: EditRequest) -> list[str]:
@@ -189,6 +213,9 @@ class PromptFormatter:
             return f"{layer.id}: effect {layer.effect}{span or ' whole clip'}"
         if layer.kind == "sound":
             return f"{layer.id}: sound effect {layer.sound or json.dumps(layer.name)} at {layer.at:.1f} s"
+        if layer.kind == "region":
+            where = f"face track {layer.track}" if layer.track is not None else "a box"
+            return f"{layer.id}: {layer.effect} over {where}{span or ' whole clip'}"
         if layer.kind == "video":
             return f"{layer.id}: B-roll {json.dumps(layer.name)} {'full frame' if layer.full else 'small'}{span}"
         a = layer.adjust

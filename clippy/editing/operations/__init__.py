@@ -12,6 +12,7 @@ from typing import Annotated, ClassVar, Union
 
 from pydantic import Field, TypeAdapter, ValidationError
 
+from ...facetracks import FaceTrack
 from ..assets import AssetIndex
 from ..changes import Change
 from ..timeline import Frozen, Timeline
@@ -34,6 +35,7 @@ class EditContext:
     number: int = 0
     clips: dict[int, int] = field(default_factory=dict)
     source_words: tuple[dict, ...] = ()
+    tracks: dict[int, FaceTrack] = field(default_factory=dict)
 
     def new_id(self, timeline: Timeline, prefix: str) -> str:
         used = {layer.id for layer in timeline.layers} | self.taken
@@ -52,6 +54,8 @@ class EditContext:
             return "sticker", {"emoji": layer.emoji}
         if layer.kind == "effect":
             return f"effect_{layer.effect}", {}
+        if layer.kind == "region":
+            return f"region_{layer.effect}", {}
         if layer.kind == "sound" and layer.sound:
             return f"sfx_{layer.sound}", {}
         if layer.kind in ("image", "audio", "video", "sound"):

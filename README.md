@@ -167,6 +167,7 @@ version with a **change card** listing what changed and a one-click **undo**.
 | speed | slow motion or faster, for the whole clip or a part (the voice keeps its pitch) |
 | format | 9:16 (TikTok, Shorts, Reels), 1:1 and 4:5 (feed posts), 16:9 (YouTube: the whole source frame) |
 | effects | punch-in zoom, shake, flash, dip to black, black and white, blur, vignette, at a word or a second |
+| hiding | blur or pixelate a face (it is followed) or a box of the frame, for a span (*"blur the face on the left from 0:10 to 0:20"*) |
 | stickers | any emoji in colour, with a pop, bounce, float or fade |
 | sound | music with ducking, sound effects (pop, ding, boom, click, whoosh, riser, bleep) or your own file at a moment, speech volume |
 | pictures and video | logo or image overlay, B-roll from an attached video (full frame or small), colour, LUTs |

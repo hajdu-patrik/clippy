@@ -65,11 +65,12 @@ class EditService:
         others = {c["number"]: c["version"] for c in self.db.current_clips(chat_id) if c["number"] != number}
         ctx = EditContext(assets=index, resolver=TimeResolver(base.duration, words), clock=base.clock,
                           source_duration=source_duration, number=number, clips=others,
-                          source_words=tuple(getattr(project, "words", None) or ()))
+                          source_words=tuple(getattr(project, "words", None) or ()),
+                          tracks={t.id: t for t in base.tracks})
         info = row["clip"]
         req = EditRequest(request, timeline, tuple(index.assets.values()), tuple(attached), tuple(words), number,
                           info.get("title", ""), info.get("alt_hook", ""), info.get("question", ""),
-                          tuple(sorted(others)), info.get("hook", ""))
+                          tuple(sorted(others)), info.get("hook", ""), base.tracks)
         plan = self.planner.plan(req, ctx)
         if plan.control("undo"):
             return self.undo(chat_id, number, plan.reply)
@@ -99,7 +100,8 @@ class EditService:
         others = {c["number"]: c["version"] for c in self.db.current_clips(chat_id) if c["number"] != number}
         ctx = EditContext(assets=index, resolver=TimeResolver(base.duration, words), clock=base.clock,
                           source_duration=float((project.transcript or {}).get("duration") or timeline.cut.source.end),
-                          number=number, clips=others, source_words=tuple(getattr(project, "words", None) or ()))
+                          number=number, clips=others, source_words=tuple(getattr(project, "words", None) or ()),
+                          tracks={t.id: t for t in base.tracks})
         result = Editor().run(timeline, ops, ctx)
         if not result.ok or not result.changes:
             return EditOutcome(number, reply, errors=[i.for_model() for i in result.issues] or ["no change"])

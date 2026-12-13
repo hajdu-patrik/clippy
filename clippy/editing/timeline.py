@@ -23,6 +23,7 @@ TEXT_ANIMATIONS = ("none", "fade", "pop", "slide", "typewriter")
 STICKER_MOTIONS = ("none", "fade", "pop", "bounce", "float")
 EFFECTS = ("zoom", "slow_zoom", "shake", "flash", "fade_black", "black_white", "blur", "vignette")
 MAX_AUDIO_OFFSET = 0.5
+REGION_EFFECTS = ("blur", "pixelate")
 SOUNDS = ("pop", "ding", "boom", "click", "whoosh", "riser", "bleep")
 
 
@@ -199,6 +200,40 @@ class SoundLayer(BaseLayer):
         return self
 
 
+class Box(Frozen):
+    """A rectangle as fractions of the frame, from its top-left corner."""
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def _inside(self) -> "Box":
+        if self.x + self.w > 1 + 1e-6 or self.y + self.h > 1 + 1e-6:
+            raise ValueError("the box must lie inside the frame")
+        return self
+
+
+class RegionLayer(BaseLayer):
+    """A part of the picture hidden over its span: a fixed box of the frame, or a face track that the box follows."""
+
+    kind: Literal["region"] = "region"
+    effect: Literal[REGION_EFFECTS]
+    box: Box | None = None
+    track: int | None = Field(None, ge=0)
+    base: str | None = Field(None, max_length=32)
+    strength: float = Field(0.6, ge=0.05, le=1)
+
+    @model_validator(mode="after")
+    def _one_place(self) -> "RegionLayer":
+        if (self.box is None) == (self.track is None):
+            raise ValueError("give either a box or a face track")
+        if self.track is not None and self.base is None:
+            raise ValueError("a face track belongs to the picture it was found in")
+        return self
+
+
 class VideoLayer(BaseLayer):
     """B-roll: an attached video over a span of the clip, full frame or picture-in-picture; muted unless gain is set."""
 
@@ -210,7 +245,7 @@ class VideoLayer(BaseLayer):
 
 
 Layer = Annotated[TextLayer | CaptionLayer | ImageLayer | ColorLayer | AudioLayer | StickerLayer | EffectLayer
-                  | SoundLayer | VideoLayer, Field(discriminator="kind")]
+                  | SoundLayer | VideoLayer | RegionLayer, Field(discriminator="kind")]
 
 
 class Cut(Frozen):

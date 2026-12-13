@@ -15,8 +15,8 @@ from ..timeline import Timeline
 from ..timeref import corrected
 from .base import BaseRender
 from .graph import Filter, FilterGraph, Pad
-from .layers import (AudioStage, ColorStage, CompileContext, EffectStage, FormatStage, OverlayStage, SequenceStage,
-                     SpeedStage, TextStage)
+from .layers import (AudioStage, ColorStage, CompileContext, EffectStage, FormatStage, OverlayStage, RegionStage,
+                     SequenceStage, SpeedStage, TextStage)
 
 Translate = Callable[[list[dict], str], tuple[list[dict], str]]
 
@@ -45,7 +45,7 @@ FINAL = RenderProfile("final", 1.0, True, "256k")
 
 
 class FinishingRenderer:
-    VIDEO_STAGES = (FormatStage(), ColorStage(), OverlayStage(), EffectStage(), TextStage())
+    VIDEO_STAGES = (FormatStage(), RegionStage(), ColorStage(), OverlayStage(), EffectStage(), TextStage())
 
     def __init__(self, encoder: Encoder | None = None):
         self.encoder = encoder or Encoder.choose("auto")

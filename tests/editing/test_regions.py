@@ -1,0 +1,277 @@
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from clippy.analysis import ClipAnalysis, FaceObs
+from clippy.director import FramePlan
+from clippy.editing.assets import AssetIndex
+from clippy.editing.editor import Editor
+from clippy.editing.factory import timeline_from_clip
+from clippy.editing.operations import EditContext
+from clippy.editing.operations.visual import HideRegion
+from clippy.editing.planner import EditPlanner, EditRequest, PromptFormatter
+from clippy.editing.render.base import BaseRender, BaseStore
+from clippy.editing.render.finishing import FINAL, FinishingRenderer
+from clippy.editing.render.graph import FilterGraph
+from clippy.editing.render.layers import CompileContext, RegionStage
+from clippy.editing.render.regions import lerp_expr, thinned
+from clippy.editing.timeline import Box, ColorAdjust, ColorLayer, EffectLayer, RegionLayer, TimeRange
+from clippy.editing.timeref import Clock, TimeResolver
+from clippy.facetracks import FaceTrack, in_frame, output_tracks
+from clippy.render import Encoder
+from clippy.tools import ClippyError, ffmpeg_path
+
+WORDS = [{"start": 0.2, "end": 0.6, "word": "Ez"}, {"start": 0.7, "end": 1.2, "word": "egy"},
+         {"start": 1.3, "end": 2.0, "word": "próba."}]
+STEPS = [round(0.1 * i, 3) for i in range(0, 51)]
+LEFT = FaceTrack(1, tuple(STEPS), tuple((0.10 + 0.002 * i, 0.30, 0.20, 0.10) for i in range(len(STEPS))))
+RIGHT = FaceTrack(2, (1.0, 1.1, 1.2), ((0.6, 0.3, 0.2, 0.1),) * 3)
+
+
+def timeline():
+    return timeline_from_clip({"start": 10, "end": 15, "hook": "Ezt nézd"}, {"cta": "Kövess!", "hook": True})
+
+
+def base(tracks=()):
+    return BaseRender(Path("base.mkv"), 5.0, 25.0, "25", WORDS, ((10.0, 15.0),), {"duration_out": 5.0}, tuple(tracks))
+
+
+def context(tracks=()):
+    return EditContext(assets=AssetIndex([]), resolver=TimeResolver(5.0, WORDS), clock=Clock(((10.0, 15.0),)),
+                       source_duration=60.0, tracks={t.id: t for t in tracks})
+
+
+def compile_graph(tl, tracks=(), tmp=Path(".")):
+    ctx = CompileContext(FilterGraph(), tl, base(tracks), AssetIndex([]), tmp, "fonts", WORDS, None)
+    FinishingRenderer(Encoder("x264"))._compile(ctx, FINAL, None, True)
+    return ctx.graph.filter_complex()
+
+
+def hide(tl, tracks=(), **fields):
+    result = Editor().run(tl, [HideRegion(**fields)], context(tracks))
+    return result
+
+
+def at(a, b):
+    return {"start": {"type": "at", "at": a}, "end": {"type": "at", "at": b}}
+
+
+def test_a_timeline_without_a_region_builds_the_graph_it_built_before(tmp_path):
+    tl = timeline().with_layer(EffectLayer(id="effect-1", effect="blur", span=TimeRange(start=1.0, end=2.0)))
+    tl = tl.with_layer(ColorLayer(id="color", adjust=ColorAdjust(contrast=1.2)))
+    assert compile_graph(tl, tmp=tmp_path) == (
+        "[0:v]eq=brightness=0:contrast=1.2:saturation=1:gamma=1[p1];"
+        "[p1]gblur=sigma=19.6:enable='between(t,1.000,2.000)'[p2];"
+        "[p2]subtitles=filename=captions.ass:fontsdir=fonts[p3];"
+        "[0:a]aformat=sample_rates=48000:channel_layouts=stereo[p4];"
+        "[p4]loudnorm=I=-14:TP=-1:LRA=11,aresample=48000[a5];"
+        "[p3]scale=1080:1920:flags=lanczos,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:"
+        "colorspace=bt709:range=tv[v6]")
+
+
+def test_a_fixed_box_is_blurred_over_its_span_only(tmp_path):
+    result = hide(timeline(), box=Box(x=0.1, y=0.2, w=0.3, h=0.1), span=at(1, 3))
+    assert result.ok and result.changes[0].subject == "region_blur"
+    layer = result.timeline.layer("region-1")
+    assert (layer.span.start, layer.span.end, layer.track) == (1.0, 3.0, None)
+    graph = compile_graph(result.timeline, tmp=tmp_path)
+    assert graph.startswith(
+        "[0:v]split=2[p1][p2];[p2]crop=324:192:x='108':y='384',gblur=sigma=42.2[p3];"
+        "[p1][p3]overlay=x='108':y='384':eof_action=pass:enable='between(t,1.000,3.000)'[p4];")
+
+
+def test_pixelate_shrinks_the_patch_and_scales_it_back_without_smoothing(tmp_path):
+    result = hide(timeline(), effect="pixelate", strength=0.5, box=Box(x=0.0, y=0.0, w=0.5, h=0.25))
+    graph = compile_graph(result.timeline, tmp=tmp_path)
+    assert "crop=540:480:x='0':y='0',scale=8:7:flags=area,scale=540:480:flags=neighbor" in graph
+    assert "enable='between(t,0.000,5.000)'" in graph
+
+
+def test_a_face_track_moves_the_patch_along_a_straight_line_between_its_samples(tmp_path):
+    tl = timeline()
+    result = hide(tl, [LEFT], track=1, span=at(1, 2))
+    assert result.ok and result.timeline.layer("region-1").base == tl.base_key()
+    graph = compile_graph(result.timeline, [LEFT], tmp_path)
+    head, crop, over = graph.split(";")[:3]
+    assert head == "[0:v]split=2[p1][p2]"
+    assert crop.startswith("[p2]crop=") and "if(lt(t," in crop and "gblur=sigma=" in crop
+    x_expr = crop.split("x='")[1].split("':y=")[0]
+    y_expr = crop.split("y='")[1].split("'")[0]
+    assert "(t-" in x_expr and y_expr.replace(".", "").isdigit()
+    assert f"x='{x_expr}'" in over and f"y='{y_expr}'" in over
+    assert "enable='between(t,1.000,2.000)'" in over
+
+
+def test_the_patch_is_the_face_plus_a_margin_centred_on_it():
+    from clippy.editing.render.regions import placement
+    still = FaceTrack(1, (0.0, 0.1, 0.2, 0.3), ((0.1, 0.3, 0.2, 0.1),) * 4)
+    layer = RegionLayer(id="region-1", effect="blur", track=1, base="k", span=TimeRange(start=0.0, end=0.3))
+    place = placement(layer, {1: still}, "k", (1080, 1920), 5.0)
+    assert (place.width, place.height) == (cover(0.2 * 1080 * 1.6), cover(0.1 * 1920 * 1.6))
+    assert place.x == f"{216 - place.width / 2:.1f}" and place.y == f"{(0.35 * 1920) - place.height / 2:.1f}"
+    assert (place.start, place.end) == (0.0, 0.3)
+
+
+def cover(value):
+    return int(round(value / 2) * 2)
+
+
+def test_validation_refuses_what_cannot_be_hidden():
+    tl = timeline()
+    for fields, key in (({}, "edit.one_region"),
+                        ({"box": Box(x=0, y=0, w=0.5, h=0.5), "track": 1}, "edit.one_region"),
+                        ({"track": 7}, "edit.no_track"),
+                        ({"track": 2, "span": at(3, 4)}, "edit.track_absent"),
+                        ({"box": Box(x=0, y=0, w=0.5, h=0.5), "span": at(1, 9)}, "edit.outside"),
+                        ({"box": Box(x=0, y=0, w=0.5, h=0.5), "span": at(3, 2)}, "edit.bad_range")):
+        result = hide(tl, [LEFT, RIGHT], **fields)
+        assert not result.ok and result.issues[0].key == key, fields
+        assert result.timeline == tl
+    gappy = FaceTrack(3, (0.0, 0.1, 2.5, 2.6), ((0.1, 0.3, 0.2, 0.1),) * 4)
+    assert hide(tl, [gappy], track=3).issues[0].key == "edit.track_gap"
+    wide = tl.evolve(format="16:9")
+    assert hide(wide, [LEFT], track=1).issues[0].key == "edit.track_format"
+    assert hide(wide, box=Box(x=0.1, y=0.1, w=0.2, h=0.2)).ok
+
+
+def test_the_box_must_lie_inside_the_frame_and_the_strength_in_its_range():
+    for bad in ({"x": 0.8, "y": 0, "w": 0.4, "h": 0.1}, {"x": -0.1, "y": 0, "w": 0.2, "h": 0.1},
+                {"x": 0, "y": 0, "w": 0, "h": 0.1}, {"x": 0, "y": 0.95, "w": 0.1, "h": 0.1}):
+        with pytest.raises(ValueError):
+            Box(**bad)
+    with pytest.raises(ValueError):
+        HideRegion(box=Box(x=0, y=0, w=0.1, h=0.1), strength=2)
+    with pytest.raises(ValueError):
+        RegionLayer(id="region-1", effect="blur", track=1)
+
+
+def test_the_planner_can_emit_it_from_the_catalogue_and_sees_the_tracks(catalogue):
+    ops, errors = catalogue.parse([{"kind": "hide_region", "effect": "blur", "track": 1, "span": at(10, 20)},
+                                   {"kind": "hide_region", "effect": "smear", "track": 1}])
+    assert [op.kind for op in ops] == ["hide_region"] and len(errors) == 1 and "effect" in errors[0]
+    assert "hide_region(" in catalogue.describe()
+    state = PromptFormatter().state(EditRequest("x", timeline(), (), faces=(LEFT, RIGHT)))
+    assert "track 1: left" in state and "track 2: right" in state and "Face tracks (for hide_region)" in state
+    assert "Face tracks" not in PromptFormatter().state(EditRequest("x", timeline(), ()))
+
+
+def test_a_region_after_a_new_cut_is_refused_instead_of_following_the_wrong_face(tmp_path):
+    result = hide(timeline(), [LEFT], track=1)
+    cut = result.timeline.evolve(camera=result.timeline.camera.evolve(layout="center"))
+    with pytest.raises(ClippyError) as caught:
+        compile_graph(cut, [LEFT], tmp_path)
+    assert caught.value.key == "edit.track_stale"
+    with pytest.raises(ClippyError) as unknown:
+        compile_graph(result.timeline, [RIGHT], tmp_path)
+    assert unknown.value.key == "edit.no_track"
+
+
+def test_the_expression_helpers_hold_the_ends_and_thin_the_samples_evenly():
+    assert lerp_expr([(0.0, 5.0), (1.0, 5.0)]) == "5.0"
+    expr = lerp_expr([(1.0, 10.0), (2.0, 30.0)])
+    assert expr == "if(lt(t,1.000),10.0,if(lt(t,2.000),(10.0+(20.000)*(t-1.000)),30.0))"
+    picks = thinned(list(range(100)), 5)
+    assert picks[0] == 0 and picks[-1] == 99 and len(picks) == 5
+
+
+def analysis(faces):
+    return ClipAnalysis(10.0, len(faces), 1920, 1080, faces, [0], "yunet")
+
+
+def test_a_face_lands_in_the_cameras_crop_and_a_fitted_shot_gives_none():
+    face = FaceObs(0.45, 0.30, 0.05, 0.12, 0.9, 0.34, track=4)
+    an = analysis([[face]] * 12)
+    crop = FramePlan("crop", 0.5, 0.5, 1.0)
+    box = in_frame(an, face, crop)
+    cw = 1080 * 9 / 16
+    assert box == pytest.approx(((0.45 * 1920 - (960 - cw / 2)) / cw, 0.30, 0.05 * 1920 / cw, 0.12), abs=1e-6)
+    assert in_frame(an, face, FramePlan("fit")) is None
+    off = FaceObs(0.05, 0.3, 0.05, 0.12, 0.9, 0.34, track=4)
+    assert in_frame(an, off, crop) is None
+    tracks = output_tracks(an, [crop] * 12, [(0, 12)])
+    assert [t.id for t in tracks] == [4] and len(tracks[0].times) == 12 and tracks[0].start == 0.0 and tracks[0].end == 1.1
+    assert output_tracks(an, [FramePlan("fit")] * 12, [(0, 12)]) == ()
+
+
+def test_the_tracks_of_a_base_survive_its_cache(tmp_path):
+    (tmp_path / "rendered.mkv").write_bytes(b"x")
+    store = BaseStore(tmp_path / "base")
+    store.put("key", base([LEFT]).__class__(tmp_path / "rendered.mkv", 5.0, 25.0, "25", [], ((0.0, 5.0),), {}, (LEFT,)))
+    assert store.get("key").tracks == (LEFT,)
+    meta = store.paths("key")[1]
+    meta.write_text(meta.read_text(encoding="utf-8").replace(',"tracks"', ',"old"').replace(', "tracks"', ', "old"'),
+                    encoding="utf-8")
+    assert store.get("key").tracks == ()
+
+
+def raw_frames(graph: str | None, size=(1080, 1920)) -> np.ndarray:
+    w, h = size
+    source = f"testsrc2=s={w}x{h}:r=5:d=1"
+    flt = (f"[0:v]{graph}" if graph else "[0:v]null[out]")
+    cmd = [ffmpeg_path(), "-v", "error", "-f", "lavfi", "-i", source, "-filter_complex", flt, "-map", "[out]",
+           "-pix_fmt", "gray", "-f", "rawvideo", "-"]
+    out = subprocess.run(cmd, capture_output=True, check=True).stdout
+    return np.frombuffer(out, np.uint8).reshape(-1, h, w)
+
+
+def stage_graph(tl, tracks=(), tmp=Path(".")):
+    ctx = CompileContext(FilterGraph(), tl, base(tracks), AssetIndex([]), tmp, "fonts", WORDS, None)
+    out = RegionStage().apply(ctx, ctx.graph.input("x.mkv").video)
+    ctx.graph.chains[-1] = ctx.graph.chains[-1].replace(str(out), "[out]")
+    return ";".join(c.replace("[0:v]", "", 1) if i == 0 else c for i, c in enumerate(ctx.graph.chains))
+
+
+def changed(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return np.abs(a.astype(int) - b.astype(int)) > 6
+
+
+def test_ffmpeg_hides_exactly_the_box_inside_the_span_and_nothing_else(tmp_path):
+    result = hide(timeline(), box=Box(x=0.25, y=0.25, w=0.25, h=0.125), span=at(0.3, 0.7))
+    plain, hidden = raw_frames(None), raw_frames(stage_graph(result.timeline, tmp=tmp_path))
+    assert len(hidden) == len(plain) == 5
+    for i in (0, 1, 4):
+        assert not changed(plain[i], hidden[i]).any()
+    for i in (2, 3):
+        mask = changed(plain[i], hidden[i])
+        ys, xs = np.nonzero(mask)
+        assert mask.sum() > 1000
+        assert 270 <= xs.min() and xs.max() < 540 and 480 <= ys.min() and ys.max() < 720
+
+
+def test_ffmpeg_pixelates_a_box_into_flat_blocks(tmp_path):
+    result = hide(timeline(), effect="pixelate", strength=1.0, box=Box(x=0.25, y=0.25, w=0.25, h=0.125))
+    hidden = raw_frames(stage_graph(result.timeline, tmp=tmp_path))[1][480:720, 270:540]
+    row = hidden[100]
+    runs = np.count_nonzero(np.diff(row.astype(int)) != 0)
+    assert runs < 20
+
+
+def test_ffmpeg_moves_the_patch_with_the_face(tmp_path):
+    track = FaceTrack(1, (0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+                      tuple((0.1 + 0.15 * i, 0.3, 0.2, 0.1) for i in range(6)))
+    result = hide(timeline(), [track], track=1)
+    plain, hidden = raw_frames(None), raw_frames(stage_graph(result.timeline, [track], tmp_path))
+    centres = []
+    for i in (0, 4):
+        ys, xs = np.nonzero(changed(plain[i], hidden[i]))
+        assert len(xs) > 1000
+        centres.append(xs.mean())
+    assert centres[1] - centres[0] > 0.4 * 1080 * 0.5
+
+
+def test_a_sentence_becomes_a_validated_region_through_the_planner(words):
+    class Scripted:
+        prompts: list = []
+
+        def chat_json(self, system, user, think=False, schema=None):
+            self.prompts.append((system, user))
+            return {"reply": "Blurred it.", "operations": [{"kind": "hide_region", "effect": "blur", "track": 1,
+                                                            "span": at(1, 2)}]}
+
+    llm = Scripted()
+    request = EditRequest("blur the face on the left from 0:01 to 0:02", timeline(), (), words=tuple(words), faces=(LEFT,))
+    plan = EditPlanner(llm).plan(request, context([LEFT]))
+    assert plan.result.ok and plan.result.timeline.layer("region-1").track == 1
+    assert "track 1: left" in llm.prompts[0][1] and "hide_region with effect blur or pixelate" in llm.prompts[0][0]

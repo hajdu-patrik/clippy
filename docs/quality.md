@@ -218,6 +218,20 @@ layout would make it; a fixed layout is never changed. A steady voice (under 6 d
 option off, nothing is computed and the camera path is exactly what it was. The limits are first guesses, not
 calibrated on real footage.
 
+## Hiding a part of the picture
+
+The edit operation `hide_region` blurs or pixelates a region over a span: a fixed box (`x`, `y`, `w`, `h` as fractions
+of the frame) or a face track, which the box then follows. The base render keeps the tracks of the faces the analysis
+found, as boxes of the 9:16 frame every 0.1 s, in the shots where the camera crops (a fitted, split or stream shot has
+none), and the edit planner is told which tracks there are and where, so "the face on the left" can be told. A track
+region follows the face with the camera's own smoothing, is a patch of the face and a 30 % margin, lasts while the face
+is on screen (plus 0.3 s) and is refused when the face is lost for more than a second inside the span, in the 16:9
+format, and for a track the clip no longer has. A region that follows a face stops being valid when the clip is cut or
+reframed afterwards: it is refused at render time and has to be removed and made again. Blur and block sizes are
+shares of the patch's short side (blur 10 to 30 %, blocks 8 to 20 %, by the strength) and are first guesses, not
+calibrated on real footage. A clip whose base was rendered before this change has no tracks until its base is rendered
+again (a box works at once).
+
 ## Modes of a generate job
 
 A generate job takes an optional `mode` (`clippy/modes.py`); without one it is `podcast_clip`, the picker as it always

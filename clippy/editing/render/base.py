@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from ...facetracks import FaceTrack
 from ...render import RenderSettings, prepare_fonts, render_clip
 from ...tools import atomic_write_text, fps_rational, move_atomic, probe_video
 from ..timeline import Timeline
@@ -22,6 +23,7 @@ class BaseRender:
     words: list[dict]
     intervals: tuple[tuple[float, float], ...]
     info: dict
+    tracks: tuple[FaceTrack, ...] = ()
 
     @property
     def clock(self) -> Clock:
@@ -29,13 +31,15 @@ class BaseRender:
 
     def to_json(self) -> str:
         return json.dumps({"duration": self.duration, "fps": self.fps, "rate": self.rate, "words": self.words,
-                           "intervals": self.intervals, "info": self.info}, ensure_ascii=False)
+                           "intervals": self.intervals, "info": self.info,
+                           "tracks": [t.to_dict() for t in self.tracks]}, ensure_ascii=False)
 
     @classmethod
     def load(cls, video: Path, meta: Path) -> "BaseRender":
         d = json.loads(meta.read_text(encoding="utf-8"))
         return cls(video, d["duration"], d["fps"], d["rate"], d["words"],
-                   tuple(tuple(i) for i in d["intervals"]), d["info"])
+                   tuple(tuple(i) for i in d["intervals"]), d["info"],
+                   tuple(FaceTrack.from_dict(t) for t in d.get("tracks", ())))
 
 
 class BaseStore:
@@ -81,4 +85,4 @@ class BaseRenderer:
                            settings)
         rate, fps = fps_rational(probe_video(p.video)["fps"])
         words, intervals = info.pop("words"), tuple(tuple(i) for i in info.pop("intervals"))
-        return BaseRender(out, float(info["duration_out"]), fps, rate, words, intervals, info)
+        return BaseRender(out, float(info["duration_out"]), fps, rate, words, intervals, info, tuple(info.pop("tracks", ())))

@@ -8,12 +8,14 @@ from pydantic import Field
 
 from ..assets import AssetKind
 from ..changes import Change
-from ..timeline import ColorAdjust, ColorLayer, ImageLayer, Timeline
+from ...tools import ClippyError
+from ..timeline import REGION_EFFECTS, Box, ColorAdjust, ColorLayer, ImageLayer, RegionLayer, Timeline
 from ..timeref import Span
 from . import Applied, EditContext, Operation, operation
 from .placement import Position, place
 
 COLOR_ID = "color"
+MAX_TRACK_GAP = 1.0
 
 
 @operation
@@ -69,3 +71,42 @@ class ApplyLut(Operation):
         asset = ctx.assets.require(self.asset, AssetKind.LUT)
         layer = color_layer(timeline).evolve(lut=asset.id, strength=self.strength)
         return with_color(timeline, layer), [Change.added("lut", name=asset.name)]
+
+
+@operation
+class HideRegion(Operation):
+    """Hides a part of the picture over a span: effect blur or pixelate. The part is a fixed box (x, y, w, h as
+    fractions of the frame from its top-left corner) or a face track from the state, which the box follows; give
+    exactly one of them. No span = the whole clip."""
+
+    kind: Literal["hide_region"] = "hide_region"
+    effect: Literal[REGION_EFFECTS] = "blur"
+    box: Box | None = None
+    track: int | None = Field(None, ge=0)
+    span: Span | None = None
+    strength: float = Field(0.6, ge=0.05, le=1)
+
+    def apply(self, timeline: Timeline, ctx: EditContext) -> Applied:
+        if (self.box is None) == (self.track is None):
+            raise ClippyError(key="edit.one_region")
+        out = ctx.span(self.span)
+        if self.track is not None:
+            self._check_track(timeline, ctx, out)
+        layer = RegionLayer(id=ctx.new_id(timeline, "region"), effect=self.effect, box=self.box, track=self.track,
+                            base=timeline.base_key() if self.track is not None else None, strength=self.strength,
+                            span=out)
+        return timeline.with_layer(layer), [Change.added(f"region_{self.effect}")]
+
+    def _check_track(self, timeline: Timeline, ctx: EditContext, out) -> None:
+        track = ctx.tracks.get(self.track)
+        if track is None:
+            raise ClippyError(key="edit.no_track", track=self.track,
+                              known=", ".join(map(str, sorted(ctx.tracks))) or "none")
+        if timeline.format == "16:9":
+            raise ClippyError(key="edit.track_format")
+        start, end = (out.start, out.end) if out else (0.0, ctx.resolver.duration)
+        if not track.seen_in(start, end):
+            raise ClippyError(key="edit.track_absent", track=track.id, start=round(track.start, 1),
+                              end=round(track.end, 1))
+        if track.gap_within(start, end) > MAX_TRACK_GAP:
+            raise ClippyError(key="edit.track_gap", track=track.id, gap=MAX_TRACK_GAP)

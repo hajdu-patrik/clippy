@@ -24,6 +24,10 @@ change, what changed rather than how; dates are ISO 8601.
   layout an exchange between two faces becomes a split-screen shot.
 - The chat assistant knows the new options: `mode`, `quality_gate`, `active_speaker` and J-cuts and L-cuts (which go to
   the edit planner). `dramatic_order`, off by default, lays any montage out as a story, also the montage button's.
+- Hiding a part of the picture: the edit operation `hide_region` blurs or pixelates a fixed box of the frame or a
+  face track over a span, with ffmpeg filters (crop, blur or pixelate, overlay) and the camera's own smoothing for a
+  moving face. The base render now keeps the face tracks as the viewer sees them; a timeline without the operation
+  builds the same filter graph as before.
 - J-cut and L-cut: a joined clip can start its sound before its picture (`audio_lead`) or keep the outgoing sound going
   into the picture transition (`audio_lag`), up to 0.5 s, set by the edit planner; the guard that keeps a crossfade from
   starting before the outgoing sound has ended still holds, and a join without either is built as before.
