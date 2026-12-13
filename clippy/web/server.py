@@ -26,6 +26,7 @@ from ..editing.assets import LIMITS
 from ..tools import ClippyError, log
 from ..download import sweep_partials
 from .. import llm_setup
+from ..catalog import SHARED as MODELS
 from ..concurrency import GuardedLLM
 from ..llm import create_llm
 from ..publish.registry import LABELS, PLATFORMS, POSTING
@@ -471,6 +472,22 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         if mode not in llm_setup.NAMED:
             return {"models": []}
         return {"models": await run_in_threadpool(llm_setup.choices, storage, mode)}
+
+    @app.get("/api/llm/providers")
+    async def llm_providers():
+        return {"providers": [p.model_dump() for p in await run_in_threadpool(MODELS.providers, storage)]}
+
+    @app.get("/api/llm/catalog")
+    async def llm_catalog(request: Request, provider: str | None = Query(default=None, max_length=20),
+                          refresh: bool = False):
+        if refresh:
+            from_this_computer(request, "error.llm_here_only")
+        return await run_in_threadpool(MODELS.models, storage, provider, refresh)
+
+    @app.post("/api/llm/catalog/refresh")
+    async def llm_catalog_refresh(request: Request):
+        from_this_computer(request, "error.llm_here_only")
+        return await run_in_threadpool(MODELS.models, storage, None, True)
 
     @app.post("/api/llm/problem")
     def llm_problem(body: LLMChoice, request: Request):

@@ -346,6 +346,7 @@ CATALOG: dict[str, str] = {
     "error.codex_not_subscription": "Codex is signed in with an API key, but this mode uses your ChatGPT subscription. Open a terminal, run codex logout, then codex login and sign in with your ChatGPT account.",
     "error.llm_bad_argument": "The AI tool was given a value it cannot pass safely: {arg}",
     "error.llm_here_only": "The AI can be changed only on the computer that runs Clippy.",
+    "catalog.not_installed": "This model is not installed in Ollama yet.",
     "cli.llm_line": "{mark} {mode:<11} {state}",
     "cli.llm_ready": "ready",
     "cli.llm_saved": "AI: {mode}{model}. It applies from the next request; no restart needed.",

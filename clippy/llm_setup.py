@@ -45,6 +45,7 @@ CHAIN_PRESETS = {
 }
 _or_quota_cache: tuple[float, str, dict | None] = (0.0, "", None)
 OR_QUOTA_TTL = 300.0
+SAVED_HOOKS: list[Callable[[], None]] = []
 
 
 CLI_MODELS = {"claude": ("sonnet", "opus", "haiku")}
@@ -54,15 +55,25 @@ _listed: dict[str, tuple[float, list[str]]] = {}
 LIST_TTL = 3600.0
 
 
-def _ollama_models() -> list[str]:
+def ollama_tags() -> list[dict]:
+    """What the Ollama server lists as installed: its model entries, each with a string `name`."""
     body = requests.get(f"{setting('BASE_URL', OLLAMA_URL)}/api/tags", timeout=LIST_TIMEOUT).json()
-    return [m["name"] for m in body.get("models") or [] if isinstance(m, dict) and isinstance(m.get("name"), str)]
+    return [m for m in body.get("models") or [] if isinstance(m, dict) and isinstance(m.get("name"), str)]
+
+
+def openrouter_free_models() -> list[dict]:
+    """OpenRouter's free (":free") model entries by id, at most LIST_MAX."""
+    body = requests.get(f"{OPENROUTER_URL}/models", timeout=LIST_TIMEOUT).json()
+    free = [m for m in body.get("data") or [] if isinstance(m, dict) and str(m.get("id") or "").endswith(":free")]
+    return sorted(free, key=lambda m: m["id"])[:LIST_MAX]
+
+
+def _ollama_models() -> list[str]:
+    return [m["name"] for m in ollama_tags()]
 
 
 def _openrouter_free() -> list[str]:
-    body = requests.get(f"{OPENROUTER_URL}/models", timeout=LIST_TIMEOUT).json()
-    ids = [m.get("id") for m in body.get("data") or [] if isinstance(m, dict)]
-    return sorted(i for i in ids if isinstance(i, str) and i.endswith(":free"))[:LIST_MAX]
+    return [m["id"] for m in openrouter_free_models()]
 
 
 LISTERS: dict[str, Callable[[], list[str]]] = {"ollama": _ollama_models, "openrouter": _openrouter_free}
@@ -126,8 +137,7 @@ def save(storage: Storage, mode: str, model: str = "", key: str = "") -> dict:
         unload_all()
     updated = {**config, "mode": mode, "models": models, "keys": keys}
     write_json(storage.llm_file, updated)
-    PROBLEMS.clear()
-    HEALTH.reset()
+    saved_choice()
     return public(storage)
 
 
@@ -155,6 +165,14 @@ def openrouter_quota(storage: Storage, now: Callable[[], float] = time.time) -> 
     }
     _or_quota_cache = (now(), key, out)
     return out
+
+
+def saved_choice() -> None:
+    """Forget what was learnt about the old choice: readiness, cooldowns and whatever the hooks keep."""
+    PROBLEMS.clear()
+    HEALTH.reset()
+    for hook in SAVED_HOOKS:
+        hook()
 
 
 def default_chains(config: dict) -> dict[str, list[dict]]:
@@ -214,8 +232,7 @@ def save_chains(storage: Storage, chains: dict[str, list[dict]], keys: dict[str,
     primary_mode = merged_chains["bulk"][0]["mode"] if merged_chains.get("bulk") else mode_of(config)
     updated = {**config, "mode": primary_mode, "models": saved_models, "keys": saved_keys, "chains": merged_chains}
     write_json(storage.llm_file, updated)
-    PROBLEMS.clear()
-    HEALTH.reset()
+    saved_choice()
     return chain_status(storage)
 
 

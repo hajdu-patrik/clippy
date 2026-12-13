@@ -270,6 +270,13 @@ repository); a key is never shown again, and the AI can only be changed on the c
 subscription modes run the tools without tools or file access of their own and without an API key; their use counts
 against your subscription's limits.
 
+*The model catalogue.* `GET /api/llm/providers` tells for each provider whether it is configured and ready, its plan
+when it reports one, and whether it is cooling down after a failure; `GET /api/llm/catalog` (`?provider=`) lists the
+models each provider offers: the installed Ollama models with their size, OpenRouter's free ones, and always the
+default and the saved one, marked when not installed. A provider's list is kept for a while and shown as stale when a
+refresh fails; saving the AI settings drops it, and a refresh (`?refresh=true`, `POST /api/llm/catalog/refresh`) is
+possible only on the computer that runs Clippy. No key is ever part of an answer.
+
 ## Configuration
 
 `.env` (copied from [.env.example](.env.example)) and environment variables. The AI chosen in Settings or with
