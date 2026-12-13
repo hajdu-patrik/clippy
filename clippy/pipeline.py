@@ -208,6 +208,8 @@ class Project:
         self.llm_desc = ""
         self.meta: dict = {"heatmap": [], "chapters": []}
         self.on_stem = None
+        self.known_stem: str | None = None
+        self._remote: Remote | None = None
         self._heard: signals.Signals | None = None
 
     def cancel(self) -> None:
@@ -258,8 +260,13 @@ class Project:
                 self.on_stem(self._stem, self.source)
             if key.parent.resolve() == downloads.resolve():
                 self.meta = read_meta(downloads, key.stem)
+        elif (key := self._kept_without_its_page(downloads)) is not None:
+            self.video, self.title = key, self.title or key.stem
+            self.meta = read_meta(downloads, key.stem)
+            if self.on_stem is not None:
+                self.on_stem(key.stem, self.source)
         else:
-            remote = probe(self.source, downloads, cookies_from_browser=o.cookies_from_browser)
+            remote = self._remote
             self.title, self.source_duration = remote.title, remote.duration
             self.is_stream = remote.is_stream
             self._stem = remote.vid
@@ -326,6 +333,19 @@ class Project:
                 self._second["done"] = heard["refined"]
         self.stems, self.transcript, self.words = stems, tr, all_words(heard)
         return self
+
+    def _kept_without_its_page(self, downloads: Path) -> Path | None:
+        """The video of a link whose page cannot be read now (a sign-in wall, no network), when this source was
+        fetched before and is still here: work on a video that is on the disk does not depend on its site."""
+        try:
+            self._remote = probe(self.source, downloads, cookies_from_browser=self.opts.cookies_from_browser)
+        except ClippyError as exc:
+            kept = cached_video(downloads, self.known_stem) if self.known_stem else None
+            if kept is None:
+                raise
+            log(f"[download] the page cannot be read now ({str(exc)[:80]}); using the video already here: {kept.name}")
+            return kept
+        return None
 
     def use_still(self, still: stills.Still) -> "Project":
         self.video, self.title = still.video, still.title

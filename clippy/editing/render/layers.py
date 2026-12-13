@@ -8,7 +8,7 @@ from functools import cached_property
 from pathlib import Path
 
 from ...captions import CaptionStyle, TextEvent, write_ass
-from ...cutting import guard_overlap, offset_overlap, segment_sound_end
+from ...cutting import guard_overlap, picture_shift, segment_sound_end
 from ...facetracks import FaceTrack
 from ...tools import ROOT, probe_media
 from ..assets import AssetIndex, AssetKind
@@ -455,23 +455,28 @@ class SequenceStage:
             clip_v, clip_a = self._clip(ctx, segment, with_video=video is not None)
             offset = (segment.length - d) if slot == "before" else (total - d)
             if video is not None:
+                if slot == "after":
+                    # A J-cut or an L-cut moves the picture cut only: the sound is the plain join's, so no clip loses
+                    # its lip sync. The picture that has to wait is a held frame.
+                    hold, early = (round(x * ctx.base.fps) / ctx.base.fps for x in picture_shift(
+                        total, d, segment.audio_lead, segment.audio_lag, segment.length))
+                    if hold:
+                        video = g.chain(video, Filter.of("tpad", stop_mode="clone", stop_duration=round(hold, 3)))
+                        clip_v = g.chain(clip_v, Filter.of("trim", start=round(hold, 3)),
+                                         Filter.of("setpts", "PTS-STARTPTS"))
+                    if early:
+                        clip_v = g.chain(clip_v, Filter.of("tpad", start_mode="clone", start_duration=round(early, 3)))
+                    if hold or early:
+                        offset = round(offset + hold - early, 3)
                 pair = [clip_v, video] if slot == "before" else [video, clip_v]
                 video = g.chain(pair, Filter.of("xfade", transition=segment.transition.kind, duration=d,
                                                 offset=offset))
-            heard, pad, cut = d, 0.0, 0.0
-            if slot == "after" and (segment.audio_lead or segment.audio_lag):
-                heard, pad, cut = offset_overlap(total, d, segment.audio_lead, segment.audio_lag, leaving,
-                                                 segment.length, segment.sound_end)
-                if pad:
-                    clip_a = g.chain(clip_a, Filter.of("apad", pad_dur=pad))
-                if cut:
-                    clip_a = g.chain(clip_a, Filter.of("atrim", duration=segment.length - cut))
             pair = [clip_a, audio] if slot == "before" else [audio, clip_a]
-            audio = g.chain(pair, Filter.of("acrossfade", d=heard, c1="tri", c2="tri"))
+            audio = g.chain(pair, Filter.of("acrossfade", d=d, c1="tri", c2="tri"))
             if slot == "before":
                 sound_end = sound_end + segment.length - d if sound_end is not None else None
             else:
-                sound_end = total - heard + segment.sound_end if segment.sound_end is not None else None
+                sound_end = total - d + segment.sound_end if segment.sound_end is not None else None
             total = total + segment.length - d
         return Sequenced(video, audio, total)
 

@@ -34,9 +34,11 @@ change, what changed rather than how; dates are ISO 8601.
 - A hidden box can follow a moving thing (`follow` on `hide_region`): a small `Tracker` interface (start from a box on
   one frame, update on the next, give a box and a confidence) with a template-matching baseline that needs no extra
   package; the thing is lost under a confidence of 0.6 and the patch then holds its last place.
-- J-cut and L-cut: a joined clip can start its sound before its picture (`audio_lead`) or keep the outgoing sound going
-  into the picture transition (`audio_lag`), up to 0.5 s, set by the edit planner; the guard that keeps a crossfade from
-  starting before the outgoing sound has ended still holds, and a join without either is built as before.
+- J-cut and L-cut: a joined clip can be heard before it is seen (`audio_lead`) or seen while the outgoing clip is still
+  heard (`audio_lag`), up to 0.5 s, set by the edit planner. Only the picture cut moves, on a held frame, so the sound
+  of both clips stays in sync with their picture; a join without either is built as before.
+- A link whose video is already on the disk no longer needs its page: when the site cannot be read (a sign-in wall, no
+  network), a chat goes on working with the video it fetched before.
 - A model catalogue behind `GET /api/llm/providers`, `GET /api/llm/catalog` and `POST /api/llm/catalog/refresh`: per
   provider (Ollama, OpenRouter) its models with cost, size and usability, its readiness, plan and cooldown, kept for a
   while and shown as stale when a refresh fails.

@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from clippy import cutting
 from clippy.audio import HOP, envelope_db
@@ -153,34 +154,48 @@ def test_a_join_without_a_lead_or_a_lag_builds_the_graph_it_always_did(monkeypat
     assert abs(result.duration - 6.5) < 1e-9
 
 
-def test_a_j_cut_starts_the_next_sound_before_its_picture_and_keeps_the_length(monkeypatch):
+def cuts(graph):
+    return re.findall(r"xfade=transition=fade:duration=([\d.]+):offset=([\d.]+)", graph)
+
+
+def test_a_j_cut_holds_the_outgoing_picture_while_the_next_sound_is_already_heard(monkeypatch):
     plain, _ = joined_graph(monkeypatch)
     graph, result = joined_graph(monkeypatch, lead=0.3)
-    assert fades(graph) == [0.8] and "apad=pad_dur=0.3" in graph
-    assert re.findall(r"xfade=transition=fade:duration=([\d.]+):offset=([\d.]+)", graph) == [("0.5", "4.5")]
-    assert abs(result.duration - 6.5) < 1e-9
-    assert graph.count("apad") == 1 and plain.count("apad") == 0
-
-
-def test_a_lead_never_starts_before_the_outgoing_sound_has_ended(monkeypatch):
-    graph, _ = joined_graph(monkeypatch, last_word_end=4.3, lead=0.4)
-    assert fades(graph) == [0.7] and "apad=pad_dur=0.2" in graph
-    graph, _ = joined_graph(monkeypatch, last_word_end=4.5, lead=0.4)
-    assert fades(graph) == [0.5] and "apad" not in graph
-
-
-def test_an_l_cut_keeps_the_outgoing_sound_longer_with_a_later_shorter_crossfade(monkeypatch):
-    graph, result = joined_graph(monkeypatch, lag=0.3, incoming_end=1.5)
-    assert fades(graph) == [0.2] and "atrim=duration=1.7" in graph
-    assert re.findall(r"xfade=transition=fade:duration=([\d.]+)", graph) == ["0.5"]
+    assert "tpad=stop_mode=clone:stop_duration=0.32" in graph and "trim=start=0.32,setpts=PTS-STARTPTS" in graph
+    assert cuts(plain) == [("0.5", "4.5")] and cuts(graph) == [("0.5", "4.82")]
     assert abs(result.duration - 6.5) < 1e-9
 
 
-def test_a_lag_never_cuts_into_the_incoming_sound_or_below_the_shortest_crossfade(monkeypatch):
-    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=1.9)[0]) == [0.4]
-    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=2.0)[0]) == [0.5]
-    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=None)[0]) == [0.5]
-    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=0.5, seconds=0.2)[0]) == [cutting.MIN_OVERLAP]
+def test_an_l_cut_brings_the_next_picture_in_early_under_the_outgoing_sound(monkeypatch):
+    graph, result = joined_graph(monkeypatch, lag=0.3)
+    assert "tpad=start_mode=clone:start_duration=0.32" in graph and "trim=start" not in graph
+    assert cuts(graph) == [("0.5", "4.18")]
+    assert abs(result.duration - 6.5) < 1e-9
+
+
+def test_a_lead_or_a_lag_leaves_the_sound_of_the_join_as_it_was(monkeypatch):
+    """The sound of both clips stays where a plain join puts it: a moved sound would cost the joined clip its lip sync."""
+    def sound(graph):
+        return [c for c in graph.split(";") if re.search(r"\[\d+:a\]|acrossfade|atrim|apad|adelay", c)]
+
+    plain = sound(joined_graph(monkeypatch)[0])
+    for offsets in ({"lead": 0.5}, {"lag": 0.5}, {"lead": 0.2, "last_word_end": 4.6}, {"lag": 0.2, "incoming_end": None}):
+        graph = joined_graph(monkeypatch, **offsets)[0]
+        base = sound(joined_graph(monkeypatch, **{k: v for k, v in offsets.items() if k not in ("lead", "lag")})[0])
+        assert fades(graph) == fades("".join(base)) and "apad" not in graph and "adelay" not in graph
+        assert [re.sub(r"\[p\d+\]", "", c) for c in sound(graph)] == [re.sub(r"\[p\d+\]", "", c) for c in base]
+    assert fades("".join(plain)) == [0.5]
+
+
+def test_the_picture_never_moves_past_half_of_the_clip_that_gives_the_time_up(monkeypatch):
+    assert cutting.picture_shift(5.0, 0.5, 0.5, 0.0, 1.4) == (pytest.approx(0.2), 0.0)
+    assert cutting.picture_shift(1.6, 0.5, 0.0, 0.5, 2.0) == (0.0, pytest.approx(0.3))
+    assert cutting.picture_shift(5.0, 0.5, 0.0, 0.0, 2.0) == (0.0, 0.0)
+    assert cutting.picture_shift(5.0, 0.5, 0.4, 0.0, 0.8) == (0.0, 0.0)
+
+
+def test_a_join_without_a_picture_is_the_plain_join(monkeypatch):
+    assert joined_graph(monkeypatch, lead=0.4, with_video=False)[0] == joined_graph(monkeypatch, with_video=False)[0]
 
 
 def test_the_offsets_are_bounded_and_one_way():

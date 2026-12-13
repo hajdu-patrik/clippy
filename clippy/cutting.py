@@ -80,21 +80,17 @@ def guard_overlap(total: float, overlap: float, sound_end: float | None) -> floa
     return min(overlap, max(MIN_OVERLAP, total - sound_end))
 
 
-def offset_overlap(total: float, overlap: float, lead: float, lag: float, sound_end: float | None, length: float,
-                   incoming_end: float | None) -> tuple[float, float, float]:
-    """The sound of a join set against its picture, for a stretch `total` seconds long whose picture crossfades over
-    `overlap` seconds into one `length` seconds long: (the sound's crossfade length, silence to add after the incoming
-    sound, seconds to cut from its end). A lead starts the incoming sound earlier (a J-cut), by a longer crossfade, but
-    never before the outgoing sound has ended and never past half of either stretch; a lag keeps the outgoing sound
-    longer (an L-cut), by a shorter and later crossfade, but never cuts into the incoming sound, whose end must be
-    known, and never below MIN_OVERLAP. With neither, the crossfade is the picture's."""
+def picture_shift(total: float, overlap: float, lead: float, lag: float, length: float) -> tuple[float, float]:
+    """How far the picture cut of a join moves against its sound, for a stretch `total` seconds long that crossfades
+    over `overlap` seconds into one `length` seconds long. The sound stays where a plain join puts it, so both clips
+    keep their lip sync: (seconds the outgoing picture is held while the incoming sound is already heard, a J-cut;
+    seconds the incoming picture comes in early under the outgoing sound, an L-cut). Never past half of the stretch
+    whose picture gives the time up."""
     if lead > 0:
-        wide = max(overlap, min(guard_overlap(total, overlap + lead, sound_end), min(length, total) / 2))
-        return wide, wide - overlap, 0.0
-    if lag > 0 and incoming_end is not None:
-        cut = max(0.0, min(lag, length - incoming_end, overlap - MIN_OVERLAP))
-        return overlap - cut, 0.0, cut
-    return overlap, 0.0, 0.0
+        return max(0.0, min(lead, length / 2 - overlap)), 0.0
+    if lag > 0:
+        return 0.0, max(0.0, min(lag, total / 2 - overlap))
+    return 0.0, 0.0
 
 
 def segment_sound_end(path: Path, length: float) -> float | None:

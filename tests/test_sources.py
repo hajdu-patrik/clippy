@@ -320,3 +320,57 @@ def test_a_video_that_needs_a_sign_in_names_the_unreadable_browser(tmp_path, mon
     assert caught.value.key == "error.cookies_unreadable"
     assert caught.value.params == {"host": "www.youtube.com", "browser": "opera"}
     assert "opera" in i18n.t(caught.value.key, **caught.value.params)
+
+
+def _offline_project(tmp_path, monkeypatch, known_stem):
+    from clippy import pipeline
+    from clippy.storage import Storage
+    from clippy.tools import ClippyError
+
+    def walled(*a, **k):
+        raise ClippyError(key="error.download_login", host="video.example")
+
+    monkeypatch.setattr(pipeline, "probe", walled)
+    monkeypatch.setattr(pipeline, "transcribe", lambda video, cache, **kw: {
+        "language": "en", "segments": [{"words": [{"word": video.stem, "start": 0, "end": 1}]}]})
+    monkeypatch.setattr(pipeline, "probe_media", lambda path: {"audio": True})
+    storage = Storage(tmp_path / "data", tmp_path / "lib")
+    proj = pipeline.Project("https://video.example/watch?v=abc", pipeline.Options(isolate="off", align=False), storage)
+    proj.known_stem = known_stem
+    return proj, storage.cache("downloads")
+
+
+def test_a_video_already_here_does_not_need_its_page(tmp_path, monkeypatch):
+    proj, downloads = _offline_project(tmp_path, monkeypatch, "abc")
+    downloads.mkdir(parents=True, exist_ok=True)
+    (downloads / "abc.mp4").write_bytes(b"video")
+    seen = []
+    proj.on_stem = lambda stem, source: seen.append((stem, source))
+    proj.prepare()
+    assert proj.video.name == "abc.mp4" and proj.video_stem == "abc" and proj.words[0]["word"] == "abc"
+    assert seen == [("abc", "https://video.example/watch?v=abc")]
+
+
+def test_a_page_that_cannot_be_read_still_fails_when_the_video_is_not_here(tmp_path, monkeypatch):
+    import pytest
+
+    from clippy.tools import ClippyError
+
+    for known in ("abc", None):
+        proj, downloads = _offline_project(tmp_path, monkeypatch, known)
+        downloads.mkdir(parents=True, exist_ok=True)
+        (downloads / "other.mp4").write_bytes(b"video")
+        with pytest.raises(ClippyError) as failed:
+            proj.prepare()
+        assert failed.value.key == "error.download_login"
+
+
+def test_a_chat_remembers_the_video_a_link_was_fetched_under(tmp_path):
+    from clippy.web.db import DB
+
+    db = DB(tmp_path / "t.db")
+    chat, other = db.create_chat(), db.create_chat()
+    db.register_chat_source(chat["id"], "abc", "https://video.example/watch?v=abc")
+    assert db.chat_source_stem(chat["id"], "https://video.example/watch?v=abc") == "abc"
+    assert db.chat_source_stem(chat["id"], "https://video.example/watch?v=zzz") is None
+    assert db.chat_source_stem(other["id"], "https://video.example/watch?v=abc") is None

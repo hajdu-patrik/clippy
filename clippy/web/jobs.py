@@ -188,6 +188,7 @@ class Runner:
             if proj is None or proj.source != source:
                 proj = self.project_factory(source, opts, self.storage, self.storage.chat_work(chat_id))
                 self.projects[chat_id] = proj
+                proj.known_stem = self.db.chat_source_stem(chat_id, source)
             proj.opts = opts
             return proj
 

@@ -307,6 +307,12 @@ class DB:
                 "INSERT OR IGNORE INTO chat_sources (chat_id, video_stem, source_url, created) VALUES (?,?,?,?)",
                 (chat_id, video_stem, source_url or "", time.time()))
 
+    def chat_source_stem(self, chat_id: int, source_url: str) -> str | None:
+        """The video id a link of this chat was fetched under, if it ever was."""
+        row = self._one("SELECT video_stem FROM chat_sources WHERE chat_id = ? AND source_url = ? AND video_stem != '' "
+                        "ORDER BY created DESC LIMIT 1", (chat_id, source_url))
+        return row["video_stem"] if row else None
+
     def chat_sources(self, chat_id: int) -> list[str]:
         rows = self._all("SELECT video_stem FROM chat_sources WHERE chat_id = ?", (chat_id,))
         stems = {r["video_stem"] for r in rows if r.get("video_stem")}

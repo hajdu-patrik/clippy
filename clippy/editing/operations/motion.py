@@ -142,8 +142,8 @@ class AddBroll(Operation):
 @operation
 class JoinClip(Operation):
     """Plays another clip of this chat (its number) after this one, with a transition; joining again moves it last.
-    audio_lead: the next clip's sound starts that many seconds before its picture (a J-cut); audio_lag: this clip's
-    sound goes on that long into the transition (an L-cut). One of them at most."""
+    audio_lead: the next clip is heard that many seconds before it is seen (a J-cut); audio_lag: the next clip is
+    seen that many seconds while this clip is still heard (an L-cut). One of them at most."""
 
     kind: Literal["join_clip"] = "join_clip"
     clip: int = Field(ge=1)
