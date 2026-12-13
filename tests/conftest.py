@@ -12,6 +12,15 @@ def no_sound_event_model(monkeypatch):
     monkeypatch.setattr(audio_events, "_ready", False)
 
 
+@pytest.fixture(autouse=True)
+def no_catalogue_lookups(monkeypatch):
+    """Building a chain asks the model catalogue about its models (Ollama's list, OpenRouter's); tests that mean it set
+    `llm.CATALOG_VIEW` themselves."""
+    from clippy import llm
+
+    monkeypatch.setattr(llm, "CATALOG_VIEW", llm._no_view)
+
+
 @pytest.fixture
 def tools(monkeypatch):
     """Both command line tools "installed"; each launch is recorded and answered by the next queued FakeProc."""

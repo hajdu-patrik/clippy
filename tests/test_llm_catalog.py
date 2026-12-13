@@ -201,12 +201,12 @@ def test_the_endpoints_answer_without_a_secret_and_refresh_only_from_this_comput
     llm_setup.save_chains(storage, {"bulk": [{"mode": "ollama", "model": ""}]}, keys={"openrouter": key})
     away = TestClient(app, headers=CSRF, client=("192.168.1.20", 50000))
     providers = client.get("/api/llm/providers")
-    assert [p["id"] for p in providers.json()["providers"]] == ["ollama", "openrouter", "claude", "codex", "huggingface"]
+    assert [p["id"] for p in providers.json()["providers"]] == ["ollama", "openrouter", "claude", "codex", "anthropic", "openai_api", "gemini", "huggingface"]
     everything = client.get("/api/llm/catalog")
     assert {m["provider"] for m in everything.json()["models"]} == {"ollama", "openrouter", "claude", "codex"}
     only = client.get("/api/llm/catalog", params={"provider": "ollama"}).json()
     assert {m["provider"] for m in only["models"]} == {"ollama"} and list(only["providers"]) == ["ollama"]
-    assert client.get("/api/llm/catalog", params={"provider": "gemini"}).status_code == 400
+    assert client.get("/api/llm/catalog", params={"provider": "nonesuch"}).status_code == 400
     before = len(web.calls)
     assert client.get("/api/llm/catalog", params={"refresh": "true"}).status_code == 200
     assert client.post("/api/llm/catalog/refresh").status_code == 200 and len(web.calls) == before + 6

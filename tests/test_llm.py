@@ -53,7 +53,7 @@ def test_without_a_saved_choice_the_environment_still_decides(clean, monkeypatch
         llm.create_llm(storage=clean)
     assert err.value.key == "error.llm_base_url"
     with pytest.raises(ClippyError) as unknown:
-        llm.create_llm("gemini", storage=clean)
+        llm.create_llm("nonesuch", storage=clean)
     assert unknown.value.key == "error.llm_backend"
 
 

@@ -67,6 +67,7 @@ class ProviderStatus(BaseModel):
     cooling: bool = False
     remaining_s: float = 0.0
     last_error_key: str = ""
+    notices: list[Problem] = Field(default_factory=list)
     checked_at: float | None = None
     ttl_s: float
 
@@ -77,7 +78,8 @@ def problem_of(exc: ClippyError) -> Problem:
 
 
 def efforts_of(provider: str) -> list[Effort]:
-    return list(llm.BACKENDS[provider].efforts) if provider in llm.BACKENDS else []
+    """The efforts every model of a provider takes; a provider that advertises them model by model has none here."""
+    return list(llm.BACKENDS[provider].efforts) if provider in llm.BACKENDS and provider not in llm.PER_MODEL_EFFORTS else []
 
 
 def model_id(provider: str, name: str) -> str:
@@ -92,6 +94,7 @@ class Found:
     ready: bool = True
     problem: Problem | None = None
     account: Account = field(default_factory=Account)
+    known: dict[str, list[str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -137,7 +140,7 @@ def _ollama(storage: Storage) -> Found:
                          efforts=efforts_of("ollama"), usable=installed,
                          usable_reason="" if installed else "catalog.not_installed")
 
-    return Found(_with_picks("ollama", listed, storage, missing))
+    return Found(_with_picks("ollama", listed, storage, missing), known={m["name"]: [] for m in tags})
 
 
 def _gb(size) -> float | None:
@@ -148,24 +151,59 @@ def _openrouter(storage: Storage) -> Found:
     config = llm.stored(storage)
     keyed = bool(llm.key_of("openrouter", config))
     try:
-        raw = llm_setup.openrouter_free_models()
+        raw = llm_setup.openrouter_free_models(None)
     except LIST_ERRORS as exc:
         raise ClippyError(key="error.llm_failed", detail=type(exc).__name__) from exc
     reason = "" if keyed else "error.llm_openrouter_key"
+    entries = {m["id"]: m for m in raw}
+    known = {name: _advertised_efforts(entry) for name, entry in entries.items()}
 
     def info(name: str, entry: dict | None = None) -> ModelInfo:
-        entry = entry or {}
+        entry = entry or entries.get(name) or {}
         context = entry.get("context_length")
+        efforts = known.get(name, [])
+        default = (entry.get("reasoning") or {}).get("default_effort") if isinstance(entry.get("reasoning"), dict) else None
         return ModelInfo(id=model_id("openrouter", name), provider="openrouter", name=name, source="openrouter",
-                         cost="free", usable=keyed, usable_reason=reason, efforts=efforts_of("openrouter"),
+                         cost="free", usable=keyed, usable_reason=reason, efforts=efforts,
+                         default_effort=default if default in efforts else None,
                          context=context if isinstance(context, int) and context > 0 else None,
                          capabilities=_capabilities(entry.get("supported_parameters")))
 
-    listed = [info(m["id"], m) for m in raw if llm.MODEL_NAME.fullmatch(m["id"])]
+    listed = [info(m["id"], m) for m in raw[:llm_setup.LIST_MAX] if llm.MODEL_NAME.fullmatch(m["id"])]
     models = _with_picks("openrouter", listed, storage, info)
     account = _openrouter_account(storage) if keyed else Account()
     problem = None if keyed else problem_of(ClippyError(key="error.llm_openrouter_key"))
-    return Found(models, configured=keyed, ready=keyed, problem=problem, account=account)
+    return Found(models, configured=keyed, ready=keyed, problem=problem, account=account, known=known)
+
+
+def _advertised_efforts(entry: dict) -> list[Effort]:
+    """The efforts a model lists in its `reasoning.supported_efforts`; a model without that object lists none."""
+    reasoning = entry.get("reasoning")
+    supported = reasoning.get("supported_efforts") if isinstance(reasoning, dict) else None
+    return [e for e in llm.EFFORTS if isinstance(supported, list) and e in supported]
+
+
+def _metered(provider: str) -> Callable[[Storage], Found]:
+    """A provider billed per use: nothing is asked of it unless its key is stored and a chain lists it; then its own
+    model list is read."""
+
+    def discover(storage: Storage) -> Found:
+        config = llm.stored(storage)
+        keyed = bool(llm.key_of(provider, config))
+        if not llm.metered_ready(config, provider):
+            reason = "error.llm_metered_gate" if keyed else "error.llm_metered_key"
+            idle = ClippyError(key=reason, provider=llm.METERED_LABELS[provider])
+            return Found([], configured=keyed, ready=False, problem=problem_of(idle))
+        try:
+            listed = llm.build_llm(provider, "", llm.key_of(provider, config)).list_models()
+        except LIST_ERRORS as exc:
+            raise ClippyError(key="error.llm_failed", detail=type(exc).__name__) from exc
+        chosen = llm.model_of(provider, config)
+        return Found([ModelInfo(id=model_id(provider, m["id"]), provider=provider, name=m["id"], source="cloud_api",
+                                cost="metered", efforts=m["efforts"], context=m["context"],
+                                capabilities=m["capabilities"], default=m["id"] == chosen) for m in listed])
+
+    return discover
 
 
 def _capabilities(supported) -> list[str]:
@@ -232,11 +270,13 @@ def _codex(storage: Storage) -> Found:
     return _cli_found("codex", storage, llm.CodexLLM("").problem(), Account())
 
 
+CHECKED = frozenset({"ollama", "openrouter"})
 PROVIDERS: dict[str, Provider] = {p.id: p for p in (
     Provider("ollama", "local", 30.0, _ollama),
     Provider("openrouter", "key", 3600.0, _openrouter),
     Provider("claude", "cli", 300.0, _claude),
     Provider("codex", "cli", 300.0, _codex),
+    *(Provider(name, "key", 3600.0, _metered(name)) for name in llm.METERED),
     Provider("huggingface", "local", 60.0, _huggingface),
 )}
 
@@ -267,7 +307,8 @@ class Catalog:
             except ClippyError as exc:
                 failed = problem_of(exc)
                 if kept is not None:
-                    found = Found(kept.found.models, kept.found.configured, False, failed, kept.found.account)
+                    found = Found(kept.found.models, kept.found.configured, False, failed, kept.found.account,
+                                  kept.found.known)
                     made = Entry(found, now, stale=True)
                 else:
                     made = Entry(Found([], True, False, failed), now, stale=True)
@@ -277,7 +318,22 @@ class Catalog:
 
     def status(self, storage: Storage, provider: str, refresh: bool = False) -> ProviderStatus:
         quiet = {"cooling": False, "remaining_s": 0.0, "reason": ""}
-        return _status(PROVIDERS[provider], self.entry(storage, provider, refresh), _health().get(provider, quiet))
+        return _status(PROVIDERS[provider], self.entry(storage, provider, refresh), _health().get(provider, quiet),
+                       self.notices(storage, provider))
+
+    def notices(self, storage: Storage, provider: str) -> list[Problem]:
+        """The chain steps of this provider that are left out because its listing no longer has their model."""
+        if provider not in CHECKED:
+            return []
+        config = llm.stored(storage)
+
+        def view(mode: str, model: str, store: Storage | None) -> llm.Verdict | None:
+            return _judge(mode, model, self.entry(store, mode)) if mode in CHECKED and model else None
+
+        left_out = [step for role, steps in llm_setup.default_chains(config).items()
+                    for step in llm.skipped_steps(role, steps, config, storage, guarded=role != "editorial", view=view)]
+        return [problem_of(ClippyError(key="catalog.chain_model_gone", **step))
+                for step in left_out if step["mode"] == provider]
 
     def providers(self, storage: Storage, refresh: bool = False) -> list[ProviderStatus]:
         return [self.status(storage, pid, refresh) for pid in PROVIDERS]
@@ -308,13 +364,33 @@ def _health() -> dict[str, dict]:
     return out
 
 
-def _status(spec: Provider, entry: Entry, health: dict) -> ProviderStatus:
+def _status(spec: Provider, entry: Entry, health: dict, notices: list[Problem]) -> ProviderStatus:
     found = entry.found
     return ProviderStatus(
         id=spec.id, kind=spec.kind, configured=found.configured, ready=found.ready, problem=found.problem,
         account=found.account, cooling=health["cooling"], remaining_s=health["remaining_s"],
-        last_error_key=health["reason"], checked_at=entry.checked_at, ttl_s=spec.ttl)
+        last_error_key=health["reason"], notices=notices, checked_at=entry.checked_at, ttl_s=spec.ttl)
 
 
 SHARED = Catalog()
 llm_setup.SAVED_HOOKS.append(SHARED.invalidate)
+
+
+def _judge(mode: str, model: str, entry: Entry) -> llm.Verdict | None:
+    known = entry.found.known
+    if known is None:
+        return None
+    present = model in known or f"{model}:latest" in known
+    verifiable = mode != "openrouter" or model.endswith(":free")
+    return llm.Verdict(gone=verifiable and not present and not entry.stale,
+                       efforts=tuple(known.get(model) or ()) if present else None)
+
+
+def verdict(mode: str, model: str, storage: Storage | None) -> llm.Verdict | None:
+    """What the catalogue knows of a chain step's model, from the kept listing of Ollama or OpenRouter: the efforts it
+    advertises, and whether a fresh listing lacks it. An OpenRouter model that is not free is not in that listing, so
+    it is never called gone; a listing that could not be read never says a model is gone."""
+    return _judge(mode, model, SHARED.entry(storage, mode)) if mode in CHECKED and model else None
+
+
+llm.CATALOG_VIEW = verdict

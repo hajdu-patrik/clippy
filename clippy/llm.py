@@ -15,7 +15,10 @@ import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 
@@ -28,6 +31,17 @@ DEFAULT_MODEL = "clippy-qwen3:14b-q6k"
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_MODEL = "qwen/qwen3-235b-a22b:free"
 MODES = ("ollama", "openrouter", "claude", "codex", "none")
+METERED = ("anthropic", "openai_api", "gemini")
+ALL_MODES = (*MODES, *METERED)
+METERED_LABELS = {"anthropic": "Anthropic", "openai_api": "OpenAI", "gemini": "Google Gemini"}
+ANTHROPIC_URL = "https://api.anthropic.com/v1"
+ANTHROPIC_VERSION = "2026-10-21"
+ANTHROPIC_MAX_TOKENS = 8192
+OPENAI_URL = "https://api.openai.com/v1"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta"
+LIST_TIMEOUT = 8
+LIST_PAGES = 3
+LIST_CAP = 300
 DEFAULT_MODELS = {"ollama": DEFAULT_MODEL, "openrouter": OPENROUTER_MODEL}
 MODEL_NAME = re.compile(r"[\w./:@+-]{0,100}", re.ASCII)
 UNSAFE_ARGUMENT = re.compile(r'[%^&|<>"]')
@@ -138,6 +152,7 @@ def json_prompt(user: str, schema: dict | None) -> str:
 class LLM(ABC):
     backend = ""
     local = False
+    metered = False
     parallel = 1
     efforts: tuple[str, ...] = ()
 
@@ -289,13 +304,19 @@ class OpenAICompatibleLLM(LLM):
     backend = "openai"
     parallel = 2
     extra_headers: dict[str, str] = {}
+    temperature: float | None = 0.4
+
+    def _extras(self) -> dict:
+        """Request fields a subclass adds on top of the common chat call."""
+        return {}
 
     def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
         headers = {"Content-Type": "application/json", **self.extra_headers}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        payload = {"model": self.model, "temperature": 0.4, "response_format": {"type": "json_object"},
-                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        payload = {"model": self.model, "response_format": {"type": "json_object"},
+                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                   **({} if self.temperature is None else {"temperature": self.temperature}), **self._extras()}
         url = f"{self.base_url}/chat/completions"
         r = self._post(url, payload, headers)
         if r.status_code == 400 and "response_format" in r.text:
@@ -331,10 +352,15 @@ class OpenAICompatibleLLM(LLM):
 
 
 class OpenRouterLLM(OpenAICompatibleLLM):
-    """OpenRouter's OpenAI-compatible API with the user's key; its ":free" models cost nothing."""
+    """OpenRouter's OpenAI-compatible API with the user's key; its ":free" models cost nothing. A step's effort goes
+    out as `reasoning.effort`, which the chain builder allows only for models that advertise it."""
 
     backend = "openrouter"
+    efforts = EFFORTS
     extra_headers = {"X-Title": "Clippy"}
+
+    def _extras(self) -> dict:
+        return {"reasoning": {"effort": self.effort}} if self.effort else {}
 
     def problem(self) -> ClippyError | None:
         return None if self.api_key else ClippyError(key="error.llm_openrouter_key")
@@ -490,6 +516,165 @@ class CodexLLM(CliLLM):
         return text
 
 
+class MeteredLLM(LLM):
+    """A provider that bills per use. It answers only with a key the user stored, and the chain builder lets it in
+    only when a chain of the user's lists it; no key ever appears in an error."""
+
+    metered = True
+    parallel = 2
+
+    @property
+    def label(self) -> str:
+        return METERED_LABELS[self.backend]
+
+    def problem(self) -> ClippyError | None:
+        if not self.api_key:
+            return ClippyError(key="error.llm_metered_key", provider=self.label)
+        if not self.model:
+            return ClippyError(key="error.llm_metered_model", provider=self.label)
+        return None
+
+    def require(self) -> None:
+        problem = self.problem()
+        if problem is not None:
+            raise problem
+
+    def scrub(self, text: str) -> str:
+        return text.replace(self.api_key, "***") if len(self.api_key) >= 8 else text
+
+    def scrubbed(self, exc: ClippyError) -> ClippyError:
+        if not exc.key:
+            return ClippyError(self.scrub(str(exc)))
+        return ClippyError(key=exc.key, **{k: self.scrub(v) if isinstance(v, str) else v for k, v in exc.params.items()})
+
+    def request(self, url: str, headers: dict, payload: dict | None = None, timeout: float = 300) -> dict:
+        """One call to the provider: a POST with `payload`, else a GET; answers a JSON object or raises the error."""
+        try:
+            r = (requests.post(url, json=payload, headers=headers, timeout=timeout) if payload is not None
+                 else requests.get(url, headers=headers, timeout=timeout))
+        except requests.RequestException as exc:
+            raise self.scrubbed(_failed(exc)) from None
+        if r.status_code == 429:
+            raise ClippyError(key="error.llm_quota", retry_after=_parse_retry_after(r.headers.get("Retry-After")))
+        if r.status_code in (401, 403) or (r.status_code == 400 and "API_KEY_INVALID" in r.text):
+            raise ClippyError(key="error.llm_auth", status=r.status_code)
+        if not r.ok:
+            raise ClippyError(key="error.llm_api", status=r.status_code, detail=self.scrub(r.text[:300]))
+        try:
+            body = r.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise ClippyError(key="error.llm_failed", detail=self.scrub(r.text[:300]))
+        return body
+
+    def list_models(self) -> list[dict]:
+        """The provider's own list of its models: dicts with `id`, `context`, `efforts` and `capabilities`."""
+        raise NotImplementedError
+
+
+def _listed(found: list[dict]) -> list[dict]:
+    return sorted((m for m in found if MODEL_NAME.fullmatch(m["id"]) and m["id"]), key=lambda m: m["id"])[:LIST_CAP]
+
+
+class AnthropicLLM(MeteredLLM):
+    """The Anthropic Messages API with the user's API key (billed per token)."""
+
+    backend = "anthropic"
+    efforts = EFFORTS
+
+    def headers(self) -> dict:
+        return {"x-api-key": self.api_key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
+
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+        self.require()
+        payload = {"model": self.model, "max_tokens": ANTHROPIC_MAX_TOKENS, "system": system,
+                   "messages": [{"role": "user", "content": json_prompt(user, schema)}]}
+        if self.effort:
+            payload["output_config"] = {"effort": self.effort}
+        body = self.request(f"{ANTHROPIC_URL}/messages", self.headers(), payload)
+        blocks = body.get("content")
+        text = "".join(b.get("text") or "" for b in blocks if isinstance(b, dict) and b.get("type") == "text") \
+            if isinstance(blocks, list) else ""
+        if not text:
+            raise ClippyError(key="error.llm_failed", detail=self.scrub(json.dumps(body)[:300]))
+        return text
+
+    def list_models(self) -> list[dict]:
+        body = self.request(f"{ANTHROPIC_URL}/models?limit=1000", self.headers(), timeout=LIST_TIMEOUT)
+        out = []
+        for m in body.get("data") or []:
+            if not isinstance(m, dict) or not isinstance(m.get("id"), str) or m.get("lifecycle", "active") != "active":
+                continue
+            effort = (m.get("capabilities") or {}).get("effort")
+            effort = effort if isinstance(effort, dict) and effort.get("supported") else {}
+            context = m.get("max_input_tokens")
+            out.append({"id": m["id"], "context": context if isinstance(context, int) and context > 0 else None,
+                        "efforts": [e for e in EFFORTS if (effort.get(e) or {}).get("supported")], "capabilities": []})
+        return _listed(out)
+
+
+class OpenAIKeyLLM(MeteredLLM, OpenAICompatibleLLM):
+    """OpenAI's Chat Completions API with the user's API key (billed per token), through the common OpenAI-style call."""
+
+    backend = "openai_api"
+    temperature = None
+
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+        self.require()
+        try:
+            return OpenAICompatibleLLM._complete(self, system, json_prompt(user, schema), think, None)
+        except ClippyError as exc:
+            raise self.scrubbed(exc) from None
+
+    def list_models(self) -> list[dict]:
+        body = self.request(f"{OPENAI_URL}/models", {"Authorization": f"Bearer {self.api_key}"}, timeout=LIST_TIMEOUT)
+        return _listed([{"id": m["id"], "context": None, "efforts": [], "capabilities": []}
+                        for m in body.get("data") or [] if isinstance(m, dict) and isinstance(m.get("id"), str)])
+
+
+class GeminiLLM(MeteredLLM):
+    """The Gemini API (generateContent) with the user's API key, sent in a header, never in the address."""
+
+    backend = "gemini"
+
+    def headers(self) -> dict:
+        return {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
+
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+        self.require()
+        payload = {"systemInstruction": {"parts": [{"text": system}]},
+                   "contents": [{"parts": [{"text": json_prompt(user, schema)}]}]}
+        body = self.request(f"{GEMINI_URL}/models/{quote(self.model, safe='')}:generateContent", self.headers(), payload)
+        candidates = body.get("candidates")
+        content = candidates[0].get("content") if isinstance(candidates, list) and candidates \
+            and isinstance(candidates[0], dict) else None
+        parts = content.get("parts") if isinstance(content, dict) else None
+        text = "".join(p.get("text") or "" for p in parts if isinstance(p, dict) and not p.get("thought")) \
+            if isinstance(parts, list) else ""
+        if not text:
+            raise ClippyError(key="error.llm_failed", detail=self.scrub(json.dumps(body)[:300]))
+        return text
+
+    def list_models(self) -> list[dict]:
+        out, token = [], ""
+        for _ in range(LIST_PAGES):
+            url = f"{GEMINI_URL}/models?pageSize=1000" + (f"&pageToken={quote(token, safe='')}" if token else "")
+            body = self.request(url, self.headers(), timeout=LIST_TIMEOUT)
+            for m in body.get("models") or []:
+                name = m.get("name") if isinstance(m, dict) else None
+                if not isinstance(name, str) or "generateContent" not in (m.get("supportedGenerationMethods") or ()):
+                    continue
+                context = m.get("inputTokenLimit")
+                out.append({"id": name.removeprefix("models/"),
+                            "context": context if isinstance(context, int) and context > 0 else None, "efforts": [],
+                            "capabilities": ["reasoning"] if m.get("thinking") is True else []})
+            token = str(body.get("nextPageToken") or "")
+            if not token:
+                break
+        return _listed(out)
+
+
 class NoLLM(LLM):
     backend = "none"
 
@@ -501,13 +686,16 @@ class NoLLM(LLM):
 
 
 BACKENDS: dict[str, type[LLM]] = {
-    c.backend: c for c in (OllamaLLM, OpenAICompatibleLLM, OpenRouterLLM, ClaudeLLM, CodexLLM, NoLLM)}
+    c.backend: c for c in (OllamaLLM, OpenAICompatibleLLM, OpenRouterLLM, ClaudeLLM, CodexLLM, AnthropicLLM,
+                           OpenAIKeyLLM, GeminiLLM, NoLLM)}
 
 COOLDOWN_BY_KEY = {
     "error.llm_cli_limit": 1800.0,
     "error.llm_quota": 300.0,
     "error.llm_auth": 3600.0,
     "error.llm_openrouter_key": 3600.0,
+    "error.llm_metered_key": 3600.0,
+    "error.llm_metered_model": 3600.0,
     "error.claude_login": 3600.0,
     "error.codex_login": 3600.0,
     "error.codex_not_subscription": 3600.0,
@@ -760,6 +948,53 @@ def key_of(name: str, config: dict) -> str:
     return (config.get("keys") or {}).get(name) or env
 
 
+@dataclass(frozen=True)
+class Verdict:
+    """What the model catalogue knows of one chain step's model: whether a fresh listing lacks it, and the efforts it
+    advertises (None when the model is not listed)."""
+
+    gone: bool
+    efforts: tuple[str, ...] | None
+
+
+def _no_view(mode: str, model: str, storage: Storage | None) -> Verdict | None:
+    return None
+
+
+CATALOG_VIEW: Callable[[str, str, Storage | None], Verdict | None] = _no_view
+PER_MODEL_EFFORTS = frozenset({"openrouter"})
+
+
+def advertised_efforts(name: str, model: str, storage: Storage | None) -> tuple[str, ...]:
+    """The efforts the catalogue says a model of a per-model provider accepts, none when it says nothing."""
+    view = CATALOG_VIEW(name, model, storage)
+    return view.efforts or () if view else ()
+
+
+def checked_step_effort(name: str, model: str, effort: str | None, storage: Storage | None) -> str:
+    """`checked_effort`, and for a provider that advertises efforts model by model, the model's own list too."""
+    effort = checked_effort(name, effort)
+    if effort and name in PER_MODEL_EFFORTS:
+        supported = advertised_efforts(name, model or model_of(name, stored(storage)), storage)
+        if effort not in supported:
+            raise ClippyError(key="error.llm_effort", mode=name, effort=effort, supported=", ".join(supported) or "none")
+    return effort
+
+
+def metered_ready(config: dict, name: str) -> bool:
+    """Whether a provider billed per use may be called: its key is stored by the user (the environment never counts)
+    and a chain of the saved choice lists it."""
+    chains = config.get("chains") if isinstance(config.get("chains"), dict) else {}
+    listed = any(isinstance(item, dict) and item.get("mode") == name
+                 for steps in chains.values() if isinstance(steps, list) for item in steps)
+    return bool((config.get("keys") or {}).get(name)) and listed
+
+
+def require_metered(config: dict, name: str) -> None:
+    if name in METERED and not metered_ready(config, name):
+        raise ClippyError(key="error.llm_metered_gate", provider=METERED_LABELS[name])
+
+
 def checked_effort(name: str, effort: str | None) -> str:
     """The effort a chain step asks for ("" for none); one the backend cannot give is refused, not ignored."""
     effort = str(effort or "").strip().lower()
@@ -775,7 +1010,7 @@ def build_llm(name: str, model: str, key: str = "", base_url_override: str = "",
     if not MODEL_NAME.fullmatch(model):
         raise ClippyError(key="error.llm_model_name")
     base_url = base_url_override or {"ollama": setting("BASE_URL", OLLAMA_URL), "openai": setting("BASE_URL"),
-                                     "openrouter": OPENROUTER_URL}.get(name, "")
+                                     "openrouter": OPENROUTER_URL, "openai_api": OPENAI_URL}.get(name, "")
     if name == "openai" and not base_url:
         raise ClippyError(key="error.llm_base_url")
     made = BACKENDS[name](model, base_url, key)
@@ -783,24 +1018,46 @@ def build_llm(name: str, model: str, key: str = "", base_url_override: str = "",
     return made
 
 
+def _steps(entries: list[dict], config: dict):
+    """The usable steps of a saved chain as (mode, resolved model, entry)."""
+    for item in entries:
+        mode = str(item.get("mode") or "").strip().lower() if isinstance(item, dict) else ""
+        if mode and mode in BACKENDS:
+            yield mode, str(item.get("model") or "").strip() or model_of(mode, config), item
+
+
+def skipped_steps(role: str, entries: list[dict], config: dict, storage: Storage | None, guarded: bool = True,
+                  view: Callable[[str, str, Storage | None], Verdict | None] | None = None) -> list[dict]:
+    """The steps of a chain whose chosen model a fresh listing of its provider lacks: they are left out when the chain
+    is built. A step that names no model (the provider's default) is never judged, and a chain that would be left with
+    nothing keeps all its steps (`guarded`), so the call reports the real problem."""
+    view = view or CATALOG_VIEW
+    saved = config.get("models") or {}
+    steps = list(_steps(entries, config))
+    gone = [{"role": role, "mode": mode, "model": model} for mode, model, item in steps
+            if (str(item.get("model") or "").strip() or saved.get(mode))
+            and (found := view(mode, model, storage)) is not None and found.gone]
+    return [] if guarded and len(gone) == len(steps) else gone
+
+
 def _build_chain(entries: list[dict], config: dict, role: str, storage: Storage | None,
                  tail: LLM | None = None) -> LLM | None:
     built: list[LLM] = []
     seen: set[tuple[str, str]] = set()
-    for item in entries:
-        if not isinstance(item, dict):
+    left_out = {(s["mode"], s["model"]) for s in skipped_steps(role, entries, config, storage, guarded=tail is None)}
+    for mode, model, item in _steps(entries, config):
+        if (mode, model) in left_out:
             continue
-        mode = str(item.get("mode") or "").strip().lower()
-        if not mode or mode not in BACKENDS:
+        key = key_of(mode, config) if mode in METERED else str(item.get("key") or "").strip() or key_of(mode, config)
+        base_url = "" if mode in METERED else str(item.get("base_url") or "").strip()
+        if mode in METERED and not metered_ready(config, mode):
             continue
-        model = str(item.get("model") or "").strip() or model_of(mode, config)
-        key = str(item.get("key") or "").strip() or key_of(mode, config)
-        base_url = str(item.get("base_url") or "").strip()
         effort = str(item.get("effort") or "").strip().lower()
         sig = (mode, model)
         if sig in seen:
             continue
-        if effort not in BACKENDS[mode].efforts:
+        if effort not in BACKENDS[mode].efforts or (
+                mode in PER_MODEL_EFFORTS and effort not in advertised_efforts(mode, model, storage)):
             effort = ""
         try:
             cand = build_llm(mode, model, key, base_url_override=base_url, effort=effort)
@@ -835,6 +1092,7 @@ def create_llm(backend: str | None = None, model: str | None = None, storage: St
             if built is not None:
                 return built
     name = mode_of(config, backend)
+    require_metered(config, name)
     return build_llm(name, model or model_of(name, config), key_of(name, config))
 
 
@@ -857,6 +1115,7 @@ def create_smart_llm(fallback: LLM | None = None, storage: Storage | None = None
     key = (setting("SMART_API_KEY") or str(saved.get("key") or "")).strip() or key_of(backend, config)
     base_url = (setting("SMART_BASE_URL") or str(saved.get("base_url") or "")).strip()
     try:
+        require_metered(config, backend)
         built = build_llm(backend, model, key, base_url_override=base_url)
     except ClippyError as exc:
         log(f"[llm] smart backend skipped ({exc}); using primary LLM")

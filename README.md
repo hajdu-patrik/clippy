@@ -281,11 +281,27 @@ only as information: nothing serves them, so Clippy cannot call them. A provider
 refresh fails; saving the AI settings drops it, and a refresh (`?refresh=true`, `POST /api/llm/catalog/refresh`) is
 possible only on the computer that runs Clippy. No key is ever part of an answer.
 
+A chain step that names a model the provider no longer lists (an Ollama model you removed, a free OpenRouter model that
+was withdrawn) is skipped when the chain is built and the next step answers; the provider's entry in
+`GET /api/llm/providers` carries a `notices` list that says which step was left out. Only a fresh listing can do that: a
+list that cannot be read, or an old one, never drops a step, a step without a model is never judged, and a chain whose
+every step is gone is left as it is so the call reports the real problem.
+
 A step of a chain can ask for an `effort` (`low`, `medium` or `high`) where its provider takes one; the catalogue lists
 the efforts of each model, and a step asking for one the provider cannot give is refused when the chain is saved. For
 Claude it is passed to the app's `--effort` option. For Ollama it steers the reasoning: `low` never reasons, `medium`
-reasons where the step asks for it within about 2000 tokens, `high` always reasons. Codex and OpenRouter take none, and
-a step without an effort behaves as it always did.
+reasons where the step asks for it within about 2000 tokens, `high` always reasons. For OpenRouter it is sent as
+`reasoning.effort`, only for a model whose own listing advertises it (`reasoning.supported_efforts`); Anthropic's models
+advertise theirs in their model list and it goes out as `output_config.effort`. Codex, OpenAI and Gemini take none, and a
+step without an effort behaves as it always did.
+
+*Providers that bill every call.* Anthropic (`anthropic`), OpenAI (`openai_api`) and Google Gemini (`gemini`) can be used
+with your own API key, but only on purpose: they are never part of a default chain or a preset, never the single AI of
+`clippy llm`, and Clippy makes no call to them (not even to list their models) until you have stored the key in
+*Settings* and put the provider into a chain yourself. The key is kept in `data/web/llm.json` like the OpenRouter key
+and is only ever shown masked (`GET /api/llm` lists them apart from the modes, under `metered`); a key in the environment never turns one of them on. Their models, listed from the
+provider's own model list, are marked `metered` in the catalogue and each has no default: you choose the model. They
+fail over like any other step, so a rate limit, a refused key or an outage moves the chain on to its next step.
 
 *Jobs through the API.* `POST /api/jobs` starts a generate job in a chat of its own from `{mode, source | sources[],
 prompt, options}` and `GET /api/jobs/<id>` returns its `state` (`queued`, `running`, `retrying`, `needs_source`, `done`,

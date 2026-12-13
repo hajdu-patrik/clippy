@@ -34,6 +34,13 @@ each can answer (installed, signed in, key set). `clippy llm <mode>` switches (`
 the Claude Code and Codex apps installed and signed in (`claude`, `codex login`). `clippy install` asks once when no
 AI was ever chosen. The same choice is in the web app under *Settings*; it applies from the next request.
 
+The command picks one AI. Chains of several steps, a step's `effort`, and the providers that bill every call (Anthropic,
+OpenAI, Google Gemini with your own key; never chosen by `clippy llm`, never in a default chain or preset, and not
+called until the key is stored and a chain lists them) are set in *Settings* or over the web app's
+`GET /api/llm/providers`, `GET /api/llm/catalog` and `PUT /api/llm/chains` (see the README). The catalogue lists each
+provider's models with cost, size, efforts and readiness; a chain step whose model the provider no longer lists is
+skipped and reported in the provider's `notices`.
+
 ## Measuring the picks: `clippy eval`
 
 `clippy eval` runs the clip picker on the cached transcripts of your golden set (`data/eval/golden.json`), prints

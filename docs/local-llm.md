@@ -3,7 +3,11 @@
 Qwen3-14B tuned for a 16 GB laptop GPU (RTX 4090 Laptop) with 32 GB RAM. This is the `ollama` mode, the default.
 The other modes (OpenRouter, your Claude or ChatGPT subscription, none) are chosen in *Settings* or with
 `clippy llm <mode>` (see the README); any OpenAI-compatible API also works through `CLIPPY_LLM_BACKEND=openai`
-(`.env.example`).
+(`.env.example`). Anthropic, OpenAI and Google Gemini with your own API key bill every call, so they are never a default
+or a preset: they are used only after their key is stored in *Settings* and a chain lists them. A chain step that
+names an Ollama model you have removed is skipped and the next step answers; the provider status says so. A step can ask
+for an `effort`: for Ollama `low` never reasons, `medium` reasons within about 2000 tokens when the step asks for it,
+`high` always reasons.
 
 ## Settings
 
