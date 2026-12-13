@@ -416,3 +416,4 @@ def verdict(mode: str, model: str, storage: Storage | None) -> llm.Verdict | Non
 
 
 llm.CATALOG_VIEW = verdict
+llm.SIGHT_VIEW = sees

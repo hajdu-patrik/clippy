@@ -19,6 +19,7 @@ def no_catalogue_lookups(monkeypatch):
     from clippy import llm
 
     monkeypatch.setattr(llm, "CATALOG_VIEW", llm._no_view)
+    monkeypatch.setattr(llm, "SIGHT_VIEW", llm._no_sight)
 
 
 @pytest.fixture(autouse=True)
