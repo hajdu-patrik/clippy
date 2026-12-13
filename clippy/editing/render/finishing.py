@@ -73,9 +73,19 @@ class FinishingRenderer:
                "-movflags", "+faststart", str(out_file)]
         self._run(cmd, work)
         write_cover(out_file, duration, words)
-        return {"duration_out": round(duration, 2), "profile": profile.name, "hook": hook or "",
+        info = {"duration_out": round(duration, 2), "profile": profile.name, "hook": hook or "",
                 "format": timeline.format,
                 "loudness_in": measured.get("input_i") if measured else None}
+        if notices := self._notices(extra["followed"]):
+            info["notices"] = notices
+        return info
+
+    @staticmethod
+    def _notices(followed: dict) -> list[dict]:
+        """What the viewer of the result must be told: a followed thing that was lost and what the patch did then."""
+        return [{"key": "note.follow_lost" if path.regained else "note.follow_gone",
+                 "params": {"layer": layer, "seconds": path.lost_seconds}}
+                for layer, path in followed.items() if path.covers]
 
     @staticmethod
     def _followed(timeline: Timeline, base: BaseRender) -> dict:

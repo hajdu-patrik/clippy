@@ -6,6 +6,11 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- A followed region holds on real video: a box that holds a face is followed by face detection (the nearest face that
+  still looks like it, so a cut to another person is not followed, with template matching bridging a few frames), any
+  other box by a template tracker that adapts to every sure match. A thing that stays lost no longer leaves the patch
+  standing still: after 0.4 s the patch grows over the area being searched until the thing is found again, and the
+  edit job tells in the chat that it was lost.
 - The quality gate sees a clip that jumps topics: a pause of 5 s or more inside the clip, a change to other voices
   only or a chapter start, with enough of the clip on both sides, lowers its semantic score and adds the risk
   `spans_topics`, which fails a standalone clip. Before, a clip of the end of one talk and the start of another was

@@ -209,3 +209,37 @@ def test_a_slow_zoom_on_the_last_line_renders_into_a_picture_outro(setup):
     assert effects["slow_zoom"].start == 0.7 and effects["slow_zoom"].end == 5.0
     out, info = render_timeline(setup, timeline, assets, "slowzoom")
     assert abs(info["duration_out"] - 6.5) < 0.01 and probe_media(out)["video"] == (540, 960)
+
+
+def test_a_followed_thing_that_is_lost_is_covered_and_the_render_says_so(tmp_path, monkeypatch):
+    from clippy.editing.operations.visual import HideRegion
+    from clippy.editing.render import following
+    from clippy.editing.timeline import Box
+    base_video = tmp_path / "base.mkv"
+    ffmpeg("-f", "lavfi", "-i", "color=c=0x303030:s=1080x1920:r=25:d=5", "-f", "lavfi", "-i",
+           "smptebars=s=240x240:r=25:d=5", "-f", "lavfi", "-i", "nullsrc=s=160x400:r=25:d=5,geq=lum=random(1)*255:cb=128:cr=128",
+           "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000:duration=5", "-filter_complex",
+           "[0:v][1:v]overlay=x='100+400*t':y=900:enable='lt(t,1)'[a];[a][2:v]overlay=x=700:y=1100[v]",
+           "-map", "[v]", "-map", "3:a", "-ac", "2", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+           "-c:a", "flac", str(base_video))
+    base = BaseRender(base_video, 5.0, 25.0, "25", WORDS, ((10.0, 15.0),), {"duration_out": 5.0})
+    timeline = timeline_from_clip({"start": 10, "end": 15, "hook": "H"}, {})
+    ctx = EditContext(assets=AssetService(Storage(tmp_path / "d", tmp_path / "l")).index(1),
+                      resolver=TimeResolver(5.0, WORDS), clock=base.clock, source_duration=60.0)
+    box = Box(x=100 / 1080, y=900 / 1920, w=240 / 1080, h=240 / 1920)
+    result = Editor().run(timeline, [HideRegion(effect="pixelate", box=box, follow=True, strength=1.0,
+                                                span={"start": {"type": "at", "at": 0.0}, "end": {"type": "at", "at": 4.0}})], ctx)
+    assert result.ok
+    monkeypatch.setattr(following, "detector", lambda width, height: (lambda frame: []))
+    work = tmp_path / "work"
+    work.mkdir()
+    fonts = prepare_fonts(tmp_path / "fonts")
+    out = tmp_path / "out.mp4"
+    info = FinishingRenderer(Encoder.choose("auto")).render(result.timeline, base, ctx.assets, work,
+                                                            fonts_dir_for(work, fonts), out, PREVIEW)
+    assert [n["key"] for n in info["notices"]] == ["note.follow_gone"]
+    assert info["notices"][0]["params"]["layer"] == "region-1" and info["notices"][0]["params"]["seconds"] > 2.0
+    before = frame_at(base_video, 3.0, tmp_path / "a.png")[1100:1500, 700:860]
+    after = frame_at(out, 3.0, tmp_path / "b.png")
+    after = cv2.resize(after, (1080, 1920))[1100:1500, 700:860]
+    assert before.std() > 20 and after.std() < before.std() / 2

@@ -1,15 +1,17 @@
-"""The path of a box that is not a face: the base render's frames over the region's span go through the tracker, which
-starts from the box the region was given at the span's start."""
+"""The path of a box that follows a moving thing: the base render's frames over the region's span go through a
+tracker, which starts from the box the region was given at the span's start. A box that holds a face is followed by
+detecting faces, anything else by template matching."""
 
 from __future__ import annotations
 
-from typing import Iterator
+from itertools import chain
+from typing import Callable, Iterator
 
+import cv2
 import numpy as np
 
-from ...analysis import Decoder
-from ...facetracks import FaceTrack
-from ...tracking import follow
+from ...analysis import Decoder, FaceDetector
+from ...tracking import Faces, Followed, chosen, follow
 from ..timeline import RegionLayer, Timeline
 from .base import BaseRender
 from .regions import BASE_H, BASE_W
@@ -29,7 +31,14 @@ def frames_of(base: BaseRender, start: float, end: float) -> Iterator[tuple[floa
             k += 1
 
 
-def follow_region(layer: RegionLayer, timeline: Timeline, base: BaseRender) -> FaceTrack | None:
+def detector(width: int, height: int) -> Faces:
+    """The analysis' own face detector (YuNet where its model is there) on frames of this size."""
+    found = FaceDetector(width, height)
+    return lambda frame: [((f[0], f[1], f[2], f[3]), f[4]) for f in found.detect(frame, cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))]
+
+
+def follow_region(layer: RegionLayer, timeline: Timeline, base: BaseRender,
+                  faces: Callable[[int, int], Faces] | None = None) -> Followed | None:
     """The layer's box moved along the frames of its span, as fractions of the base frame."""
     width, height = timeline.size
     top = round((BASE_H - height) * 0.4) if (width, height) != (BASE_W, BASE_H) else 0
@@ -37,4 +46,9 @@ def follow_region(layer: RegionLayer, timeline: Timeline, base: BaseRender) -> F
     box = layer.box
     w, h = FOLLOW_WIDTH, round(FOLLOW_WIDTH * BASE_H / BASE_W)
     rect = (box.x * w, (box.y * height + top) / BASE_H * h, box.w * w, box.h * height / BASE_H * h)
-    return follow(frames_of(base, start, end), rect, rate=base.fps)
+    frames = frames_of(base, start, end)
+    first = next(frames, None)
+    if first is None:
+        return None
+    tracker = chosen(first[1], rect, (faces or detector)(w, h))
+    return follow(chain([first], frames), rect, tracker, rate=base.fps, until=end)

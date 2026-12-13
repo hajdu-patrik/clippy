@@ -239,14 +239,30 @@ shares of the patch's short side (blur 10 to 30 %, blocks 8 to 20 %, by the stre
 calibrated on real footage. A clip whose base was rendered before this change has no tracks until its base is rendered
 again (a box works at once).
 
-A box over something that is not a face (a logo, a number plate) can follow it as it moves: `follow` true, with the box
-where the thing is at the span's start. At render time the base's frames of the span are read at a quarter of the frame's
-size and go through a tracker (`clippy/tracking.py`: a `Tracker` starts from a box on one frame, and for each next frame
-gives a box and a confidence). The baseline is template matching with OpenCV in a window around the last box (the window
-grows while the target is lost, the template follows slow changes only while the match is strong); the thing counts as
-lost under a normalised correlation of 0.6, and the patch then stays where it was last seen to the end of the span.
-OpenCV's own `TrackerMIL` is in the installed build, but it reports no confidence and keeps answering "found" after the
-target has left the frame, so it is not used. No optional tracker package is imported or needed.
+A box can follow what it holds as it moves: `follow` true, with the box where the thing is at the span's start. At render
+time the base's frames of the span are read at a quarter of the frame's size and go through a tracker
+(`clippy/tracking.py`: a `Tracker` starts from a box on one frame, and for each next frame gives a box, a confidence and
+the area it searched). A box that holds a face on the first frame (a detected face overlapping it by 0.3 or more) is
+followed by detecting faces with the analysis' own detector (YuNet where its model is there): on each frame the face
+nearest the last box, within a reach of one face width that grows by 0.15 for every frame lost, and only one that still
+looks like it (a colour histogram of the face against the first frame's, Bhattacharyya similarity of 0.63 or more), so a
+cut to another person is not followed. A frame without a detection is bridged by template matching for up to 10 frames.
+Anything else is followed by template matching with OpenCV in a window around the last box (the window grows while the
+target is lost, and the template is the last sure patch); a match is sure from a normalised correlation of 0.6, a flat
+patch never is. OpenCV's own `TrackerMIL` reports no confidence and keeps answering "found" after the target has left
+the frame, so it is not used. No optional tracker package is needed.
+
+A loss is never silent. The patch holds the last place for 0.4 s; if the thing is still lost it becomes a patch over the
+area being searched (the last box widened by the reach), in steps of 0.5 s that grow until the thing is found again, and
+at most twelve patches are made for one region (what comes after is one patch over everything they covered). The render
+result then carries `notices` (`note.follow_lost` when it was found again, `note.follow_gone` when not before the span
+ended), which the edit job says in the chat like its other notes. Measured on one handheld 9:16 clip of several people
+(a laughing face, 6 s, 150 frames, the face in the picture on 61 of them, a cut to another person in between): the
+template tracker alone was sure on 16 frames (11 %) and the path ended after 4; adapting to every sure patch makes it
+sure on 25 (17 %, none on another person); the face follower on 60 (40 %, 60 of the 61 frames with the face and none on
+the others), then covers the 3.2 s without the face and takes it up again when it comes back. Matching at several scales and a template kept from
+the first frame were tried too and left out: they locked on other things in 57 to 80 of the frames without the target;
+colour matching gained nothing. The thresholds are first guesses from this one clip.
 
 ## Modes of a generate job
 

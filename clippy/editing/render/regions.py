@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ...facetracks import FaceTrack
 from ...tools import ClippyError
+from ...tracking import Cover, Followed
 from ..timeline import RegionLayer
 from .graph import Expr, Filter
 
@@ -102,14 +103,49 @@ def track_placement(layer: RegionLayer, track: FaceTrack, size: tuple[int, int],
     return Placement(pw, ph, lerp_expr(xs), lerp_expr(ys), start, end)
 
 
-def placement(layer: RegionLayer, tracks: dict[int, FaceTrack], key: str, size: tuple[int, int],
-              duration: float, followed: dict[str, FaceTrack] | None = None) -> Placement:
+def cover_placement(cover: Cover, size: tuple[int, int], window: tuple[float, float]) -> Placement | None:
+    """The patch that hides the area being searched while a followed thing is lost, or None when it is off the frame."""
+    w, h = size
+    top = round((BASE_H - h) * 0.4) if (w, h) != (BASE_W, BASE_H) else 0
+    fx, fy, fw, fh = cover.box
+    x0, y0 = max(0.0, fx * BASE_W), max(0.0, fy * BASE_H - top)
+    x1, y1 = min(float(w), (fx + fw) * BASE_W), min(float(h), (fy + fh) * BASE_H - top)
+    start, end = max(window[0], cover.start), min(window[1], cover.end)
+    if x1 - x0 < 1 or y1 - y0 < 1 or end <= start:
+        return None
+    pw, ph = even(x1 - x0, MIN_PATCH, w), even(y1 - y0, MIN_PATCH, h)
+    return Placement(pw, ph, str(min(max(round(x0), 0), w - pw)), str(min(max(round(y0), 0), h - ph)), start, end)
+
+
+def followed_placements(layer: RegionLayer, path: Followed, size: tuple[int, int], window: tuple[float, float]) -> list[Placement]:
+    """A run of the path is a patch that moves with the thing and holds where it was last seen to the run's end; a
+    stretch where the thing was lost is a patch over the area searched, which grows in steps until it is found again."""
+    out = []
+    last = len(path.runs) - 1
+    for n, run in enumerate(path.runs):
+        open_end = n == last and not any(c.start >= run.end - 1e-6 for c in path.covers)
+        span = (window[0] if n == 0 else max(window[0], run.start), window[1] if open_end else min(window[1], run.end))
+        if span[1] > span[0]:
+            out.append(track_placement(layer, run.track, size, span, hold=True))
+    out += [p for c in path.covers if (p := cover_placement(c, size, window)) is not None]
+    return out
+
+
+def placements(layer: RegionLayer, tracks: dict[int, FaceTrack], key: str, size: tuple[int, int], duration: float,
+               followed: dict[str, Followed] | None = None) -> list[Placement]:
+    """Every patch a region needs: one for a fixed box or a face track, several for a followed thing."""
+    if not layer.follow:
+        return [placement(layer, tracks, key, size, duration)]
+    path = (followed or {}).get(layer.id)
+    if path is None or not path.runs:
+        raise ClippyError(key="edit.follow_lost", layer=layer.id)
     window = (layer.span.start, min(layer.span.end, duration)) if layer.span else (0.0, duration)
-    if layer.follow:
-        path = (followed or {}).get(layer.id)
-        if path is None:
-            raise ClippyError(key="edit.follow_lost", layer=layer.id)
-        return track_placement(layer, path, size, window, hold=True)
+    return followed_placements(layer, path, size, window)
+
+
+def placement(layer: RegionLayer, tracks: dict[int, FaceTrack], key: str, size: tuple[int, int],
+              duration: float) -> Placement:
+    window = (layer.span.start, min(layer.span.end, duration)) if layer.span else (0.0, duration)
     if layer.track is None:
         return box_placement(layer, size, window)
     if layer.base != key:

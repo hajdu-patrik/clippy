@@ -9,15 +9,15 @@ from pathlib import Path
 
 from ...captions import CaptionStyle, TextEvent, write_ass
 from ...cutting import guard_overlap, offset_overlap, segment_sound_end
-from ...facetracks import FaceTrack
 from ...tools import ROOT, probe_media
+from ...tracking import Followed
 from ..assets import AssetIndex, AssetKind
 from ..speed import SpeedMap, atempo_chain
 from ..timeline import Bumper, Join, StickerLayer, TextLayer, TimeRange, Timeline, Transition, VideoLayer
 from . import stickers
 from .base import BaseRender
 from .graph import Expr, Filter, FilterGraph, Pad
-from .regions import placement
+from .regions import placements
 
 ROLE_SECONDS = 3.0
 STEREO = Filter.of("aformat", sample_rates=48000, channel_layouts="stereo")
@@ -58,7 +58,7 @@ class CompileContext:
     hook: str | None = None
     source: Path | None = None
     joined: dict[int, Path] = field(default_factory=dict)
-    followed: dict[str, FaceTrack] = field(default_factory=dict)
+    followed: dict[str, Followed] = field(default_factory=dict)
 
     @property
     def duration(self) -> float:
@@ -143,12 +143,13 @@ class RegionStage(VideoStage):
     @staticmethod
     def _hide(ctx: CompileContext, video: Pad, layer, tracks: dict) -> Pad:
         g = ctx.graph
-        place = placement(layer, tracks, ctx.timeline.base_key(), ctx.size, ctx.duration, ctx.followed)
-        keep, copy = g.split(video, 2)
-        patch = g.chain(copy, Filter.of("crop", place.width, place.height, x=Expr(place.x), y=Expr(place.y)),
-                        *place.filters(layer))
-        return g.chain([keep, patch], Filter.of("overlay", x=Expr(place.x), y=Expr(place.y), eof_action="pass",
-                                                enable=place.enable()))
+        for place in placements(layer, tracks, ctx.timeline.base_key(), ctx.size, ctx.duration, ctx.followed):
+            keep, copy = g.split(video, 2)
+            patch = g.chain(copy, Filter.of("crop", place.width, place.height, x=Expr(place.x), y=Expr(place.y)),
+                            *place.filters(layer))
+            video = g.chain([keep, patch], Filter.of("overlay", x=Expr(place.x), y=Expr(place.y), eof_action="pass",
+                                                     enable=place.enable()))
+        return video
 
 
 class ColorStage(VideoStage):
