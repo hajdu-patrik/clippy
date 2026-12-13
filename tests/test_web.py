@@ -591,7 +591,7 @@ def test_the_ai_is_chosen_in_settings_and_its_key_never_leaves_the_computer(env,
     monkeypatch.setattr("clippy.llm.shutil.which", lambda name: None)
     missing = client.post(ask, json={"mode": "claude"}).json()["problem"]
     assert missing["key"] == "error.claude_missing" and "npm install" in missing["message"]
-    assert client.post(ask, json={"mode": "gemini"}).json()["detail"]["key"] == "error.llm_backend"
+    assert client.post(ask, json={"mode": "nonesuch"}).json()["detail"]["key"] == "error.llm_backend"
     assert client.get(ask).status_code == 405
     assert TestClient(here.app, client=("127.0.0.1", 50000)).post(ask, json={"mode": "none"}).status_code == 403
     assert other.post(ask, json={"mode": "none"}).json()["detail"]["key"] == "error.llm_here_only"

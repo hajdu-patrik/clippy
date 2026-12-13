@@ -14,15 +14,16 @@ from collections.abc import Callable
 import requests
 
 from . import i18n
-from .llm import (CHAIN_ROLES, DEFAULT_MODELS, HEALTH, MODEL_NAME, MODES, OLLAMA_URL, OPENROUTER_URL, CliLLM,
-                  build_llm, checked_effort, key_of, mode_of, model_of, setting, stored, unload_all)
+from .llm import (ALL_MODES, CHAIN_ROLES, DEFAULT_MODELS, HEALTH, METERED, METERED_LABELS, MODEL_NAME, MODES,
+                  OLLAMA_URL, OPENROUTER_URL, CliLLM, build_llm, checked_effort, key_of, mode_of, model_of,
+                  require_metered, setting, stored, unload_all)
 from .shell import command_doc, flags_of
 from .storage import Storage
 from .tools import ClippyError, write_json
 
 KEY_FORMAT = re.compile(r"[\x21-\x7e]{8,300}")
-NAMED = ("ollama", "openrouter", "claude", "codex")
-KEYED = ("openrouter",)
+NAMED = ("ollama", "openrouter", "claude", "codex", *METERED)
+KEYED = ("openrouter", *METERED)
 PROBE_TIMEOUT = 120
 PROBE_SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"],
                 "additionalProperties": False}
@@ -111,7 +112,9 @@ def public(storage: Storage) -> dict:
     return {"mode": mode, "chosen": config.get("mode") in MODES,
             "modes": [{"id": m, "model": model_of(m, config) if m in NAMED else "",
                        "default": DEFAULT_MODELS.get(m, ""), "key": mask(key_of(m, config)) if m in KEYED else ""}
-                      for m in ids]}
+                      for m in ids],
+            "metered": [{"id": m, "label": METERED_LABELS[m], "model": model_of(m, config),
+                         "key": mask(key_of(m, config))} for m in METERED]}
 
 
 def save(storage: Storage, mode: str, model: str = "", key: str = "") -> dict:
@@ -184,7 +187,7 @@ def default_chains(config: dict) -> dict[str, list[dict]]:
         if isinstance(raw, list) and raw:
             out[role] = [{"mode": str(x.get("mode") or ""), "model": str(x.get("model") or ""),
                           **({"effort": str(x["effort"])} if x.get("effort") else {})}
-                         for x in raw if isinstance(x, dict) and x.get("mode") in MODES]
+                         for x in raw if isinstance(x, dict) and x.get("mode") in ALL_MODES]
         else:
             out[role] = [{"mode": mode if mode in MODES else "ollama", "model": ""}]
     return out
@@ -223,15 +226,18 @@ def save_chains(storage: Storage, chains: dict[str, list[dict]], keys: dict[str,
         for item in entries[:5]:
             mode = str((item or {}).get("mode") or "").strip().lower()
             model = str((item or {}).get("model") or "").strip()
-            if mode not in MODES:
-                raise ClippyError(key="error.llm_backend", name=mode, choices=", ".join(MODES))
+            if mode not in ALL_MODES:
+                raise ClippyError(key="error.llm_backend", name=mode, choices=", ".join(ALL_MODES))
             if not MODEL_NAME.fullmatch(model):
                 raise ClippyError(key="error.llm_model_name")
+            if mode in METERED and not saved_keys.get(mode):
+                raise ClippyError(key="error.llm_metered_key", provider=METERED_LABELS[mode])
             effort = checked_effort(mode, (item or {}).get("effort"))
             role_list.append({"mode": mode, "model": model, **({"effort": effort} if effort else {})})
         cleaned[role] = role_list
     merged_chains = {**default_chains(config), **cleaned}
-    primary_mode = merged_chains["bulk"][0]["mode"] if merged_chains.get("bulk") else mode_of(config)
+    first = merged_chains["bulk"][0]["mode"] if merged_chains.get("bulk") else mode_of(config)
+    primary_mode = first if first in MODES else config.get("mode") if config.get("mode") in MODES else "ollama"
     updated = {**config, "mode": primary_mode, "models": saved_models, "keys": saved_keys, "chains": merged_chains}
     write_json(storage.llm_file, updated)
     saved_choice()
@@ -273,9 +279,10 @@ def candidate(storage: Storage, mode: str, model: str = "", key: str = "", effor
     """The backend for a mode as typed in Settings (nothing saved yet): blanks fall back to what is saved."""
     config = stored(storage)
     name = mode_of(config, mode)
-    key = key.strip()
+    key = "" if name in METERED else key.strip()
     if key and not KEY_FORMAT.fullmatch(key):
         raise ClippyError(key="error.llm_key_format")
+    require_metered(config, name)
     made = build_llm(name, model.strip() or model_of(name, config), key or key_of(name, config), effort=effort)
     if isinstance(made, CliLLM):
         made.timeout = PROBE_TIMEOUT

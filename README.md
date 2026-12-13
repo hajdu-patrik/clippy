@@ -287,6 +287,14 @@ Claude it is passed to the app's `--effort` option. For Ollama it steers the rea
 reasons where the step asks for it within about 2000 tokens, `high` always reasons. Codex and OpenRouter take none, and
 a step without an effort behaves as it always did.
 
+*Providers that bill every call.* Anthropic (`anthropic`), OpenAI (`openai_api`) and Google Gemini (`gemini`) can be used
+with your own API key, but only on purpose: they are never part of a default chain or a preset, never the single AI of
+`clippy llm`, and Clippy makes no call to them (not even to list their models) until you have stored the key in
+*Settings* and put the provider into a chain yourself. The key is kept in `data/web/llm.json` like the OpenRouter key
+and is only ever shown masked (`GET /api/llm` lists them apart from the modes, under `metered`); a key in the environment never turns one of them on. Their models, listed from the
+provider's own model list, are marked `metered` in the catalogue and each has no default: you choose the model. They
+fail over like any other step, so a rate limit, a refused key or an outage moves the chain on to its next step.
+
 ## Configuration
 
 `.env` (copied from [.env.example](.env.example)) and environment variables. The AI chosen in Settings or with

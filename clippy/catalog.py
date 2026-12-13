@@ -168,6 +168,29 @@ def _openrouter(storage: Storage) -> Found:
     return Found(models, configured=keyed, ready=keyed, problem=problem, account=account)
 
 
+def _metered(provider: str) -> Callable[[Storage], Found]:
+    """A provider billed per use: nothing is asked of it unless its key is stored and a chain lists it; then its own
+    model list is read."""
+
+    def discover(storage: Storage) -> Found:
+        config = llm.stored(storage)
+        keyed = bool(llm.key_of(provider, config))
+        if not llm.metered_ready(config, provider):
+            reason = "error.llm_metered_gate" if keyed else "error.llm_metered_key"
+            idle = ClippyError(key=reason, provider=llm.METERED_LABELS[provider])
+            return Found([], configured=keyed, ready=False, problem=problem_of(idle))
+        try:
+            listed = llm.build_llm(provider, "", llm.key_of(provider, config)).list_models()
+        except LIST_ERRORS as exc:
+            raise ClippyError(key="error.llm_failed", detail=type(exc).__name__) from exc
+        chosen = llm.model_of(provider, config)
+        return Found([ModelInfo(id=model_id(provider, m["id"]), provider=provider, name=m["id"], source="cloud_api",
+                                cost="metered", efforts=m["efforts"], context=m["context"],
+                                capabilities=m["capabilities"], default=m["id"] == chosen) for m in listed])
+
+    return discover
+
+
 def _capabilities(supported) -> list[str]:
     names = {str(x) for x in supported} if isinstance(supported, list) else set()
     found = [("reasoning", "reasoning" in names), ("tools", "tools" in names),
@@ -237,6 +260,7 @@ PROVIDERS: dict[str, Provider] = {p.id: p for p in (
     Provider("openrouter", "key", 3600.0, _openrouter),
     Provider("claude", "cli", 300.0, _claude),
     Provider("codex", "cli", 300.0, _codex),
+    *(Provider(name, "key", 3600.0, _metered(name)) for name in llm.METERED),
     Provider("huggingface", "local", 60.0, _huggingface),
 )}
 

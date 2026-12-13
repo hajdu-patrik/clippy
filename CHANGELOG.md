@@ -17,6 +17,9 @@ change, what changed rather than how; dates are ISO 8601.
   is read from `claude auth status` when it reports one, Codex's tier is never verified.
 - A step of an AI chain can set an effort (`low`, `medium`, `high`): Claude gets it as `--effort`, Ollama as how much
   it reasons; a provider without a confirmed effort setting (Codex, OpenRouter) refuses one when the chain is saved.
+- Anthropic, OpenAI and Google Gemini with your own API key, as an explicit opt-in: no default chain or preset holds
+  them and nothing is called, not even their model list, until the key is stored and a chain lists the provider; the
+  catalogue then lists their own models as `metered`, and no key appears in a response, a log line or an error.
 - The catalogue also lists the models found in the local Hugging Face cache, as information only (`GET /api/llm/local/hf`).
 - The tools that record the demo are in the repository (`dev/demo`): a recorder that captures the real app frame by
   frame in 4K at 60 a second, the scenes, the cut, the soundtrack and the export of the page's videos and pictures;
