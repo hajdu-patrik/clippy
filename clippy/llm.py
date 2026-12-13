@@ -42,6 +42,8 @@ THINK_ALIASES = {"1": "all", "0": "off", "on": "all", "none": "off"}
 DEFAULT_THINK = "rerank"
 THINK_BUDGET = 0
 ANSWER_TOKENS = 2048
+EFFORTS = ("low", "medium", "high")
+MEDIUM_THINK_BUDGET = 2048
 NOTES_RULE = ("\n\nYOUR NOTES SO FAR (your reasoning was cut short here; do not reason further, answer now from "
               "them):\n")
 
@@ -137,9 +139,11 @@ class LLM(ABC):
     backend = ""
     local = False
     parallel = 1
+    efforts: tuple[str, ...] = ()
 
     def __init__(self, model: str, base_url: str = "", api_key: str = ""):
         self.model, self.base_url, self.api_key = model, base_url.rstrip("/"), api_key
+        self.effort = ""
 
     def describe(self) -> str:
         return f"{self.backend}:{self.model}"
@@ -165,6 +169,7 @@ class LLM(ABC):
 class OllamaLLM(LLM):
     backend = "ollama"
     local = True
+    efforts = EFFORTS
     SAMPLING = {
         True: {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0},
         False: {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0.0},
@@ -174,19 +179,31 @@ class OllamaLLM(LLM):
     def parallel(self) -> int:
         return parallel_requests()
 
-    def options(self, think: bool) -> dict:
+    def reasoning(self, think: bool) -> tuple[bool, int]:
+        """Whether to reason and the reasoning budget for a request: what the step asks (`think`) and the
+        configured budget, as this chain step's effort bends them: low never reasons, medium reasons when asked
+        within at most MEDIUM_THINK_BUDGET tokens, high always reasons; no effort leaves both as they are."""
         budget = think_budget()
+        if self.effort == "low":
+            return False, budget
+        if self.effort == "medium":
+            return think, min(budget, MEDIUM_THINK_BUDGET) if budget else MEDIUM_THINK_BUDGET
+        return (True if self.effort == "high" else think), budget
+
+    def options(self, think: bool, budget: int | None = None) -> dict:
+        budget = think_budget() if budget is None else budget
         thinking = budget + ANSWER_TOKENS if budget else 8192
         return {**self.SAMPLING[think], "presence_penalty": 1.5, "repeat_penalty": 1.0,
                 "num_ctx": int(setting("CTX", "16384")), "num_predict": thinking if think else ANSWER_TOKENS}
 
     def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+        think, budget = self.reasoning(think)
         payload = {
             "model": self.model, "stream": False, "think": think, "format": schema or "json",
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "keep_alive": setting("KEEP_ALIVE", "30m"), "options": self.options(think),
+            "keep_alive": setting("KEEP_ALIVE", "30m"), "options": self.options(think, budget),
         }
-        budget = think_budget() if think else 0
+        budget = budget if think else 0
         streamed = self._think_within(payload, budget) if budget else None
         if streamed is None:
             return self._send(payload)
@@ -391,6 +408,7 @@ class ClaudeLLM(CliLLM):
 
     backend = "claude"
     tool = "claude"
+    efforts = EFFORTS
 
     def auth_status(self, exe: str) -> dict:
         """What `claude auth status` reports; a reply that is no JSON object counts as signed in when it succeeded."""
@@ -414,6 +432,8 @@ class ClaudeLLM(CliLLM):
                     "--system-prompt-file", str(prompt)]
             if self.model:
                 argv += ["--model", self.model]
+            if self.effort:
+                argv += ["--effort", self.effort]
             code, out, err = self.run(argv, json_prompt(user, schema), cwd=scratch)
         try:
             reply = json.loads(out)
@@ -740,7 +760,16 @@ def key_of(name: str, config: dict) -> str:
     return (config.get("keys") or {}).get(name) or env
 
 
-def build_llm(name: str, model: str, key: str = "", base_url_override: str = "") -> LLM:
+def checked_effort(name: str, effort: str | None) -> str:
+    """The effort a chain step asks for ("" for none); one the backend cannot give is refused, not ignored."""
+    effort = str(effort or "").strip().lower()
+    if effort and effort not in BACKENDS[name].efforts:
+        raise ClippyError(key="error.llm_effort", mode=name, effort=effort,
+                          supported=", ".join(BACKENDS[name].efforts) or "none")
+    return effort
+
+
+def build_llm(name: str, model: str, key: str = "", base_url_override: str = "", effort: str = "") -> LLM:
     if name not in BACKENDS:
         raise ClippyError(key="error.llm_backend", name=name, choices=", ".join(MODES))
     if not MODEL_NAME.fullmatch(model):
@@ -749,7 +778,9 @@ def build_llm(name: str, model: str, key: str = "", base_url_override: str = "")
                                      "openrouter": OPENROUTER_URL}.get(name, "")
     if name == "openai" and not base_url:
         raise ClippyError(key="error.llm_base_url")
-    return BACKENDS[name](model, base_url, key)
+    made = BACKENDS[name](model, base_url, key)
+    made.effort = checked_effort(name, effort)
+    return made
 
 
 def _build_chain(entries: list[dict], config: dict, role: str, storage: Storage | None,
@@ -765,11 +796,14 @@ def _build_chain(entries: list[dict], config: dict, role: str, storage: Storage 
         model = str(item.get("model") or "").strip() or model_of(mode, config)
         key = str(item.get("key") or "").strip() or key_of(mode, config)
         base_url = str(item.get("base_url") or "").strip()
+        effort = str(item.get("effort") or "").strip().lower()
         sig = (mode, model)
         if sig in seen:
             continue
+        if effort not in BACKENDS[mode].efforts:
+            effort = ""
         try:
-            cand = build_llm(mode, model, key, base_url_override=base_url)
+            cand = build_llm(mode, model, key, base_url_override=base_url, effort=effort)
         except ClippyError:
             continue
         seen.add(sig)

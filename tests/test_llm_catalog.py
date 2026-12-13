@@ -99,7 +99,7 @@ def test_the_ollama_models_come_with_size_and_the_default_is_listed_even_when_no
     assert set(by_name) == {"qwen3:8b", llm.DEFAULT_MODEL}
     assert by_name["qwen3:8b"] | {} == {
         "id": "ollama:qwen3:8b", "provider": "ollama", "name": "qwen3:8b", "source": "ollama", "cost": "local",
-        "usable": True, "usable_reason": "", "tier_verified": True, "efforts": [], "default_effort": None,
+        "usable": True, "usable_reason": "", "tier_verified": True, "efforts": ["low", "medium", "high"], "default_effort": None,
         "size_gb": 5.2, "context": None, "capabilities": [], "default": False}
     absent = by_name[llm.DEFAULT_MODEL]
     assert absent["usable"] is False and absent["usable_reason"] == "catalog.not_installed" and absent["default"]
@@ -312,7 +312,7 @@ def test_claude_aliases_are_subscription_models_and_the_plan_is_read_from_its_ow
     assert list(models) == ["", "sonnet", "opus", "haiku"]
     assert models["sonnet"] == {
         "id": "claude:sonnet", "provider": "claude", "name": "sonnet", "source": "cli_alias", "cost": "subscription",
-        "usable": True, "usable_reason": "", "tier_verified": True, "efforts": [], "default_effort": None,
+        "usable": True, "usable_reason": "", "tier_verified": True, "efforts": ["low", "medium", "high"], "default_effort": None,
         "size_gb": None, "context": None, "capabilities": [], "default": False}
     assert models[""]["id"] == "claude:default" and models[""]["default"] is True
     status = cat.status(storage, "claude")

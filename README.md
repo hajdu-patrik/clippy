@@ -281,6 +281,12 @@ only as information: nothing serves them, so Clippy cannot call them. A provider
 refresh fails; saving the AI settings drops it, and a refresh (`?refresh=true`, `POST /api/llm/catalog/refresh`) is
 possible only on the computer that runs Clippy. No key is ever part of an answer.
 
+A step of a chain can ask for an `effort` (`low`, `medium` or `high`) where its provider takes one; the catalogue lists
+the efforts of each model, and a step asking for one the provider cannot give is refused when the chain is saved. For
+Claude it is passed to the app's `--effort` option. For Ollama it steers the reasoning: `low` never reasons, `medium`
+reasons where the step asks for it within about 2000 tokens, `high` always reasons. Codex and OpenRouter take none, and
+a step without an effort behaves as it always did.
+
 ## Configuration
 
 `.env` (copied from [.env.example](.env.example)) and environment variables. The AI chosen in Settings or with

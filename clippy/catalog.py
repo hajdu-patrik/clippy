@@ -76,6 +76,10 @@ def problem_of(exc: ClippyError) -> Problem:
                    message=str(exc))
 
 
+def efforts_of(provider: str) -> list[Effort]:
+    return list(llm.BACKENDS[provider].efforts) if provider in llm.BACKENDS else []
+
+
 def model_id(provider: str, name: str) -> str:
     """The same name `describe()` gives the backend, which the failover health is keyed by."""
     return f"{provider}:{name or 'default'}"
@@ -124,13 +128,14 @@ def _ollama(storage: Storage) -> Found:
                           model=llm.DEFAULT_MODEL) from exc
     names = {m["name"] for m in tags}
     listed = [ModelInfo(id=model_id("ollama", m["name"]), provider="ollama", name=m["name"], source="ollama",
-                        cost="local", size_gb=_gb(m.get("size")))
+                        cost="local", efforts=efforts_of("ollama"), size_gb=_gb(m.get("size")))
               for m in tags if llm.MODEL_NAME.fullmatch(m["name"])]
 
     def missing(name: str) -> ModelInfo:
         installed = name in names or f"{name}:latest" in names
         return ModelInfo(id=model_id("ollama", name), provider="ollama", name=name, source="ollama", cost="local",
-                         usable=installed, usable_reason="" if installed else "catalog.not_installed")
+                         efforts=efforts_of("ollama"), usable=installed,
+                         usable_reason="" if installed else "catalog.not_installed")
 
     return Found(_with_picks("ollama", listed, storage, missing))
 
@@ -152,7 +157,7 @@ def _openrouter(storage: Storage) -> Found:
         entry = entry or {}
         context = entry.get("context_length")
         return ModelInfo(id=model_id("openrouter", name), provider="openrouter", name=name, source="openrouter",
-                         cost="free", usable=keyed, usable_reason=reason,
+                         cost="free", usable=keyed, usable_reason=reason, efforts=efforts_of("openrouter"),
                          context=context if isinstance(context, int) and context > 0 else None,
                          capabilities=_capabilities(entry.get("supported_parameters")))
 
@@ -196,7 +201,8 @@ PLAN = re.compile(r"[a-z0-9][a-z0-9 _-]{0,29}")
 def _cli_models(provider: str, storage: Storage, usable: bool, reason: str, tier_verified: bool) -> list[ModelInfo]:
     def info(name: str) -> ModelInfo:
         return ModelInfo(id=model_id(provider, name), provider=provider, name=name, source="cli_alias",
-                         cost="subscription", usable=usable, usable_reason=reason, tier_verified=tier_verified)
+                         cost="subscription", usable=usable, usable_reason=reason, tier_verified=tier_verified,
+                         efforts=efforts_of(provider))
 
     return _with_picks(provider, [info(n) for n in ("", *llm_setup.CLI_MODELS.get(provider, ()))], storage, info)
 

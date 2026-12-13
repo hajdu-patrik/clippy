@@ -15,7 +15,7 @@ import requests
 
 from . import i18n
 from .llm import (CHAIN_ROLES, DEFAULT_MODELS, HEALTH, MODEL_NAME, MODES, OLLAMA_URL, OPENROUTER_URL, CliLLM,
-                  build_llm, key_of, mode_of, model_of, setting, stored, unload_all)
+                  build_llm, checked_effort, key_of, mode_of, model_of, setting, stored, unload_all)
 from .shell import command_doc, flags_of
 from .storage import Storage
 from .tools import ClippyError, write_json
@@ -182,7 +182,8 @@ def default_chains(config: dict) -> dict[str, list[dict]]:
     for role in CHAIN_ROLES:
         raw = saved.get(role)
         if isinstance(raw, list) and raw:
-            out[role] = [{"mode": str(x.get("mode") or ""), "model": str(x.get("model") or "")}
+            out[role] = [{"mode": str(x.get("mode") or ""), "model": str(x.get("model") or ""),
+                          **({"effort": str(x["effort"])} if x.get("effort") else {})}
                          for x in raw if isinstance(x, dict) and x.get("mode") in MODES]
         else:
             out[role] = [{"mode": mode if mode in MODES else "ollama", "model": ""}]
@@ -226,7 +227,8 @@ def save_chains(storage: Storage, chains: dict[str, list[dict]], keys: dict[str,
                 raise ClippyError(key="error.llm_backend", name=mode, choices=", ".join(MODES))
             if not MODEL_NAME.fullmatch(model):
                 raise ClippyError(key="error.llm_model_name")
-            role_list.append({"mode": mode, "model": model})
+            effort = checked_effort(mode, (item or {}).get("effort"))
+            role_list.append({"mode": mode, "model": model, **({"effort": effort} if effort else {})})
         cleaned[role] = role_list
     merged_chains = {**default_chains(config), **cleaned}
     primary_mode = merged_chains["bulk"][0]["mode"] if merged_chains.get("bulk") else mode_of(config)
@@ -254,7 +256,7 @@ def probe_chain(storage: Storage, role: str) -> dict:
     results = []
     for entry in default_chains(config)[role]:
         mode, model = entry["mode"], entry["model"]
-        cand = candidate(storage, mode, model)
+        cand = candidate(storage, mode, model, effort=entry.get("effort", ""))
         err = cand.problem()
         if err is not None:
             results.append({"mode": mode, "model": cand.model, "ok": False, "error": str(err), "key": err.key})
@@ -267,14 +269,14 @@ def probe_chain(storage: Storage, role: str) -> dict:
     return {"role": role, "steps": results, "ok": any(r["ok"] for r in results)}
 
 
-def candidate(storage: Storage, mode: str, model: str = "", key: str = ""):
+def candidate(storage: Storage, mode: str, model: str = "", key: str = "", effort: str = ""):
     """The backend for a mode as typed in Settings (nothing saved yet): blanks fall back to what is saved."""
     config = stored(storage)
     name = mode_of(config, mode)
     key = key.strip()
     if key and not KEY_FORMAT.fullmatch(key):
         raise ClippyError(key="error.llm_key_format")
-    made = build_llm(name, model.strip() or model_of(name, config), key or key_of(name, config))
+    made = build_llm(name, model.strip() or model_of(name, config), key or key_of(name, config), effort=effort)
     if isinstance(made, CliLLM):
         made.timeout = PROBE_TIMEOUT
     return made

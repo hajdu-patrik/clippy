@@ -242,6 +242,7 @@ class LLMChoice(BaseModel):
 class ChainStep(BaseModel):
     mode: str = Field(max_length=20)
     model: str = Field(default="", max_length=100)
+    effort: str = Field(default="", max_length=10)
 
 
 class LLMChainsBody(BaseModel):
