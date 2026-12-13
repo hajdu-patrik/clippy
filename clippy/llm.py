@@ -57,6 +57,7 @@ DEFAULT_THINK = "rerank"
 THINK_BUDGET = 0
 ANSWER_TOKENS = 2048
 EFFORTS = ("low", "medium", "high")
+VISION = "vision"
 MEDIUM_THINK_BUDGET = 2048
 NOTES_RULE = ("\n\nYOUR NOTES SO FAR (your reasoning was cut short here; do not reason further, answer now from "
               "them):\n")
@@ -608,9 +609,11 @@ class AnthropicLLM(MeteredLLM):
                 continue
             effort = (m.get("capabilities") or {}).get("effort")
             effort = effort if isinstance(effort, dict) and effort.get("supported") else {}
+            sees = ((m.get("capabilities") or {}).get("image_input") or {}).get("supported") is True
             context = m.get("max_input_tokens")
             out.append({"id": m["id"], "context": context if isinstance(context, int) and context > 0 else None,
-                        "efforts": [e for e in EFFORTS if (effort.get(e) or {}).get("supported")], "capabilities": []})
+                        "efforts": [e for e in EFFORTS if (effort.get(e) or {}).get("supported")],
+                        "capabilities": [VISION] if sees else []})
         return _listed(out)
 
 

@@ -53,6 +53,7 @@ CLI_MODELS = {"claude": ("sonnet", "opus", "haiku")}
 LIST_TIMEOUT = 4
 LIST_MAX = 40
 _listed: dict[str, tuple[float, list[str]]] = {}
+_shown: dict[tuple[str, str, str], list[str]] = {}
 LIST_TTL = 3600.0
 
 
@@ -60,6 +61,26 @@ def ollama_tags() -> list[dict]:
     """What the Ollama server lists as installed: its model entries, each with a string `name`."""
     body = requests.get(f"{setting('BASE_URL', OLLAMA_URL)}/api/tags", timeout=LIST_TIMEOUT).json()
     return [m for m in body.get("models") or [] if isinstance(m, dict) and isinstance(m.get("name"), str)]
+
+
+def ollama_capabilities(name: str, digest: str) -> list[str]:
+    """The capabilities Ollama's `/api/show` lists for an installed model (a vision model lists "vision"); asked once
+    per model version, as the digest names it. A model it cannot be asked about has none."""
+    base = setting("BASE_URL", OLLAMA_URL)
+    key = (base, name, digest)
+    if digest and key in _shown:
+        return _shown[key]
+    try:
+        reply = requests.post(f"{base}/api/show", json={"model": name}, timeout=LIST_TIMEOUT)
+        listed = reply.json().get("capabilities") if reply.ok else None
+    except (requests.RequestException, ValueError, AttributeError):
+        return []
+    if not reply.ok:
+        return []
+    found = [c for c in listed if isinstance(c, str)] if isinstance(listed, list) else []
+    if digest:
+        _shown[key] = found
+    return found
 
 
 def openrouter_free_models(limit: int | None = LIST_MAX) -> list[dict]:

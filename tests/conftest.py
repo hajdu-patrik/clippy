@@ -21,6 +21,14 @@ def no_catalogue_lookups(monkeypatch):
     monkeypatch.setattr(llm, "CATALOG_VIEW", llm._no_view)
 
 
+@pytest.fixture(autouse=True)
+def no_capability_lookups(monkeypatch):
+    """Listing Ollama's models asks the server what each can do; tests that mean it patch `ollama_capabilities`."""
+    from clippy import llm_setup
+
+    monkeypatch.setattr(llm_setup, "ollama_capabilities", lambda name, digest: [])
+
+
 @pytest.fixture
 def tools(monkeypatch):
     """Both command line tools "installed"; each launch is recorded and answered by the next queued FakeProc."""
