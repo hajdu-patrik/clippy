@@ -475,6 +475,9 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- A `custom_edit` job read through `GET /api/jobs/<id>` (and so `clippy clip --mode custom_edit`) is no longer `done`
+  before its edit is on the clip: it stays `running` until the edit has ended and is `failed` when the edit could not be
+  made. Before, the answer came with the clip as it was before the edit.
 - The chat answers through the chain saved for the chat role in the AI settings; before, that chain was saved but never
   read and the chat used the bulk chain.
 - "Make the captions bigger" in a chat edit now makes them bigger: the editor changes the caption size relative to the

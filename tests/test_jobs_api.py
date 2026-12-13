@@ -169,6 +169,31 @@ def test_the_endpoint_starts_a_job_in_a_chat_of_its_own_and_reads_it_back(web):
     assert done["results"][0]["mp4"].startswith(f"/media/{job['chat_id']}/") and done["results"][0]["title"]
 
 
+def test_a_job_with_an_edit_is_done_only_when_its_clip_carries_the_edit(web):
+    local, runner, _ = web
+    job = local.post("/api/jobs", json={"mode": "custom_edit", "source": A, "prompt": "add a title at the top"}).json()
+    runner.run_one(runner.pending[0])  # the clip is made and its edit is queued
+    made = local.get(f"/api/jobs/{job['id']}").json()
+    assert (made["state"], made["done"], "message" in made) == ("running", False, False)
+    assert [j.kind for j in runner.pending] == ["edit"]
+    run_pending(runner)
+    done = local.get(f"/api/jobs/{job['id']}").json()
+    assert (done["state"], done["done"]) == ("done", True) and done["message"]
+
+
+def test_a_job_whose_edit_fails_is_failed_and_says_why(web):
+    local, runner, _ = web
+
+    def broken(project, chat, row, request, attached=()):
+        raise ClippyError("the edit could not be made")
+
+    job = local.post("/api/jobs", json={"mode": "custom_edit", "source": A, "prompt": "add a title at the top"}).json()
+    runner.edit_service(None).edit = broken
+    run_pending(runner)
+    ended = local.get(f"/api/jobs/{job['id']}").json()
+    assert (ended["state"], ended["done"]) == ("failed", True) and "could not be made" in ended["message"]
+
+
 def test_the_endpoint_reports_a_job_that_needs_another_source(web):
     local, runner, _ = web
     Gated.bad[A] = REASONS

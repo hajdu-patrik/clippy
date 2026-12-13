@@ -8,6 +8,7 @@ import os
 import threading
 import time
 import traceback
+from dataclasses import replace
 from typing import Callable
 
 from .. import recovery
@@ -110,6 +111,7 @@ class Runner:
         job = Job(next(self._ids), chat_id, kind, payload)
         progress = Progress(self.db, self.hub, chat_id, job.label_t, HANDLERS[kind].stages, expected_clips(payload),
                             job={"kind": kind, "payload": payload})
+        job = replace(job, card=progress.message["id"])
         with self._wake:
             self.pending.append(job)
             self.progress[job.id] = progress

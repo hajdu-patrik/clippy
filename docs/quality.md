@@ -360,7 +360,9 @@ good enough the job ends as `needs_source` with the gate's `reasons` (`fused_bel
 `open_end`, `needs_context`, `spans_topics`) instead of a plain failure, and is not retried; when the caller gave several `sources` the
 next one is tried at once (no retry is used up) and `tried` lists every source put aside with its reasons. The answer of
 `GET` holds `state`, `reasons`, `tried`, `percent`, `stage` and, once clips exist, `results` (number, version, title, hook,
-score, start, end and the clip's `mp4` and `jpg` addresses).
+score, start, end and the clip's `mp4` and `jpg` addresses). A job that asks for an edit of its own clips (`custom_edit`)
+is `running` until that edit has ended: it is `done` when its clips carry the edit, and `failed` with the edit's message
+when the edit could not be made.
 
 ## Measuring the picks: `clippy eval`
 

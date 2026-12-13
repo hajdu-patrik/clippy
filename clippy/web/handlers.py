@@ -7,7 +7,7 @@ import time
 import traceback
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -59,6 +59,7 @@ class Job:
     chat_id: int
     kind: str
     payload: dict
+    card: int = field(default=0, compare=False)  # the id of its progress card, once it is queued
 
     @property
     def label_t(self) -> dict:
@@ -318,7 +319,7 @@ class GenerateJob(JobHandler):
         if follow and not p.get("edit_queued"):
             numbers = [c["number"] for c in ctx.current_clips() if c["number"] >= first]
             if numbers:
-                ctx.runner.submit(chat["id"], "edit", {"type": "edit", "clips": numbers, **follow})
+                p["edit_card"] = ctx.runner.submit(chat["id"], "edit", {"type": "edit", "clips": numbers, **follow}).card
             p["edit_queued"] = True
             ctx.remember()
             if numbers:

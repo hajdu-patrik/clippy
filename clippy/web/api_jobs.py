@@ -64,6 +64,14 @@ def view(db, presenter, card: dict) -> dict:
            "done": bool(data.get("done")), "percent": data.get("percent"), "stage": data.get("stage")}
     if data.get("done"):
         out["message"] = card["content"]
+    follow = db.get_message(payload["edit_card"]) if out["state"] == JobState.DONE.value and payload.get("edit_card") else None
+    if follow is not None:  # the edit a job asked for is part of it: the job is done when its clips carry the edit
+        after = follow.get("data") or {}
+        if not after.get("done"):
+            out.update(state=JobState.RUNNING.value, done=False, percent=after.get("percent"), stage=after.get("stage"))
+            del out["message"]
+        else:
+            out.update(state=state_of(after), message=follow["content"])
     rows = db.current_clips(card["chat_id"]) if job.get("kind") == "generate" else []
     out["results"] = [{"number": r["number"], "version": r["version"], "mp4": shown["mp4"], "jpg": shown["jpg"],
                        **{k: r["clip"].get(k) for k in RESULT_KEYS}}
