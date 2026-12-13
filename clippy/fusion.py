@@ -17,6 +17,7 @@ from .acoustics import REACTION_KINDS, Acoustics, AcousticLabel
 from .audio import HOP
 from .blocks import ContextBlock, build_blocks
 from .editing.timeline import Frozen
+from .highlights import sentences as split_sentences
 from .playbook import adjusted_score
 from .signals import Signals, loudness_db
 from .tools import ClippyError, log
@@ -26,6 +27,12 @@ THRESHOLD = 0.5
 SEMANTIC_FLOOR = 0.35
 RISK_STEP = 0.05
 COVER_SHARE = 0.5
+TOPIC_PAUSE = 5.0
+VOICE_PAUSE = 3.0
+SIDE_MIN = 3.0
+BREAK_MERGE = 5.0
+SPAN_COST = 0.4
+SPAN_CAP = 2
 QUICK = (15.0, 25.0)
 STORY = (40.0, 55.0)
 NEUTRAL = 0.5
@@ -91,6 +98,30 @@ def _covered(blocks: Sequence[ContextBlock], start: float, end: float) -> list[t
         if inside > 0 and inside >= COVER_SHARE * min(b.duration, end - start):
             found.append((b, inside))
     return found
+
+
+def _gaps(words: Sequence[dict], blocks: Sequence[ContextBlock], chapters: Sequence[dict]) -> list[tuple[float, float]]:
+    """(end of what comes before, start of what comes after) of every place a clip could jump topics: a long pause
+    (between the words, or between the blocks when there are no words), a change to other voices only, a chapter start."""
+    items = [(x["end"], y["start"]) for x, y in zip(words, words[1:])] if words else [
+        (a.end, b.start) for a, b in zip(blocks, blocks[1:])]
+    found = [(a, b) for a, b in items if b - a >= TOPIC_PAUSE]
+    for a, b in zip(blocks, blocks[1:]):
+        if a.speakers and b.speakers and not set(a.speakers) & set(b.speakers) and b.start - a.end >= VOICE_PAUSE:
+            found.append((a.end, b.start))
+    found += [(float(c["start_time"]),) * 2 for c in chapters if isinstance(c, dict)
+              and isinstance(c.get("start_time"), (int, float)) and c["start_time"] > 0]
+    return sorted(found)
+
+
+def _breaks(gaps: Sequence[tuple[float, float]], start: float, end: float) -> list[float]:
+    """The times inside the clip where it jumps topics: a gap with at least SIDE_MIN seconds of the clip on both sides;
+    gaps closer than BREAK_MERGE seconds are one."""
+    kept: list[tuple[float, float]] = []
+    for before, after in gaps:
+        if before - start >= SIDE_MIN and end - after >= SIDE_MIN and (not kept or before >= kept[-1][1] + BREAK_MERGE):
+            kept.append((before, after))
+    return [(a + b) / 2 for a, b in kept]
 
 
 def _arc_term(block: ContextBlock, start: float, end: float) -> tuple[float, str | None]:
@@ -163,13 +194,20 @@ def _slot(intensity: float, lands: bool, standalone: float) -> str:
 
 
 def fuse(clips: Sequence, blocks: Sequence[ContextBlock], acoustics: Acoustics | None = None,
-         role: str = "standalone", threshold: float = THRESHOLD) -> list[FusedCandidate]:
-    """One candidate per clip, in the clips' order (the id is the clip's position)."""
+         role: str = "standalone", threshold: float = THRESHOLD, words: Sequence[dict] = (),
+         chapters: Sequence[dict] = ()) -> list[FusedCandidate]:
+    """One candidate per clip, in the clips' order (the id is the clip's position). A clip that jumps topics inside
+    (a long pause, other voices, a chapter start) loses semantic score per jump and carries the risk `spans_topics`."""
     labels: dict[int, AcousticLabel] = {}
+    gaps = _gaps(words, blocks, chapters)
     out = []
     for n, clip in enumerate(clips):
         covered = _covered(blocks, clip.start, clip.end)
         semantic, reasons, risks = _semantic(covered, clip.start, clip.end)
+        jumps = _breaks(gaps, clip.start, clip.end)
+        if jumps:
+            semantic = round(max(0.0, semantic - SPAN_COST * min(len(jumps), SPAN_CAP)), 3)
+            risks.append("spans_topics")
         found: list[tuple[AcousticLabel, float]] = []
         if acoustics is not None:
             for block, w in covered:
@@ -186,7 +224,8 @@ def fuse(clips: Sequence, blocks: Sequence[ContextBlock], acoustics: Acoustics |
         failed = [name for name, bad in (("fused_below_threshold", fused < threshold),
                                          ("semantic_below_floor", semantic < SEMANTIC_FLOOR),
                                          ("open_end", "open_end" in risks),
-                                         ("needs_context", role == "standalone" and "needs_context" in all_risks))
+                                         ("needs_context", role == "standalone" and "needs_context" in all_risks),
+                                         ("spans_topics", role == "standalone" and "spans_topics" in all_risks))
                   if bad]
         out.append(FusedCandidate(
             id=n, block_ids=tuple(b.id for b, _ in covered), start=clip.start, end=clip.end, role=role,
@@ -222,21 +261,24 @@ def dramatic_order(candidates: Sequence[FusedCandidate]) -> list[FusedCandidate]
 
 
 def candidates(clips: list, words: Sequence[dict], voice: Path | None, reactions: Signals | None,
-               role: str = "standalone") -> list[FusedCandidate]:
+               role: str = "standalone", turns: Sequence[str] = (), chapters: Sequence[dict] = ()) -> list[FusedCandidate]:
     """The clips as fused candidates, judged by what is said and, when the voice can be read, how it sounds; none when
-    there is no transcript."""
+    there is no transcript. `turns` are the speakers of the transcript's sentences and `chapters` the video's own."""
     if not words or not clips:
         return []
     env = loudness_db(voice, HOP) if voice is not None else np.zeros(0)
     sound = Acoustics(env, HOP, 0.0, reactions, words) if len(env) else None
-    return fuse(clips, build_blocks(words), sound, role)
+    sents = split_sentences(list(words))
+    spoken = [{**s, "speaker": t} for s, t in zip(sents, turns)] if len(turns) == len(sents) else sents
+    return fuse(clips, build_blocks(words, spoken), sound, role, words=words, chapters=chapters)
 
 
-def screen(clips: list, words: Sequence[dict], voice: Path | None, reactions: Signals | None) -> list:
+def screen(clips: list, words: Sequence[dict], voice: Path | None, reactions: Signals | None,
+           turns: Sequence[str] = (), chapters: Sequence[dict] = ()) -> list:
     """The clips that pass the quality gate, in their order; raises when none does."""
     if not words or not clips:
         return clips
-    found = candidates(clips, words, voice, reactions)
+    found = candidates(clips, words, voice, reactions, turns=turns, chapters=chapters)
     report = gate(found)
     if not report.passed:
         reasons = tuple(sorted({r for f in found for r in f.gate.failed}))

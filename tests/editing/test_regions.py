@@ -22,6 +22,7 @@ from clippy.editing.timeref import Clock, TimeResolver
 from clippy.facetracks import FaceTrack, in_frame, output_tracks
 from clippy.render import Encoder
 from clippy.tools import ClippyError, ffmpeg_path
+from clippy.tracking import Cover, Followed, Run
 
 WORDS = [{"start": 0.2, "end": 0.6, "word": "Ez"}, {"start": 0.7, "end": 1.2, "word": "egy"},
          {"start": 1.3, "end": 2.0, "word": "próba."}]
@@ -286,29 +287,77 @@ def moving_base(tmp_path, tracks=()):
     return BaseRender(video, 2.0, 10.0, "10", WORDS, ((10.0, 12.0),), {}, tuple(tracks))
 
 
+def no_faces(width, height):
+    return lambda frame: []
+
+
 def test_a_box_that_follows_a_moving_thing_is_decoded_and_tracked_from_the_base(tmp_path):
     from clippy.editing.render.following import follow_region
     box = Box(x=100 / 540, y=300 / 960, w=120 / 540, h=120 / 960)
     result = hide(timeline(), box=box, follow=True, span=at(0.0, 1.8))
     layer = result.timeline.layer("region-1")
     assert result.ok and layer.follow and layer.track is None
-    path = follow_region(layer, result.timeline, moving_base(tmp_path))
-    assert path is not None and path.times[0] == 0.0 and len(path.times) >= 15
+    followed = follow_region(layer, result.timeline, moving_base(tmp_path), no_faces)
+    assert followed is not None and followed.sure > 0.9 and not followed.covers
+    path = followed.runs[0].track
+    assert path.times[0] == 0.0 and len(path.times) >= 15
     assert path.boxes[0] == pytest.approx((100 / 540, 300 / 960, 120 / 540, 120 / 960), abs=0.01)
     assert path.boxes[-1][0] - path.boxes[0][0] == pytest.approx(150 * path.times[-1] / 540, abs=0.04)
 
 
-def test_the_followed_patch_holds_where_it_was_last_seen_to_the_end_of_the_span(tmp_path):
+def test_a_box_that_holds_a_face_is_followed_by_detection(tmp_path):
+    from clippy.editing.render.following import follow_region
+    from clippy.tracking import FaceFollower
+    seen = []
+
+    def faces(width, height):
+        def detect(frame):
+            seen.append(frame.shape)
+            return [((100 / 540 * width, 300 / 960 * height, 120 / 540 * width, 120 / 960 * height), 0.9)]
+        return detect
+
+    box = Box(x=100 / 540, y=300 / 960, w=120 / 540, h=120 / 960)
+    result = hide(timeline(), box=box, follow=True, span=at(0.0, 1.8))
+    followed = follow_region(result.timeline.layer("region-1"), result.timeline, moving_base(tmp_path), faces)
+    assert followed is not None and len(seen) > 15 and seen[0] == (480, 270, 3)
+    assert isinstance(FaceFollower(faces(270, 480)), FaceFollower)
+
+
+def at_rest(tmp_path, followed):
     tl = hide(timeline(), box=Box(x=0.1, y=0.3, w=0.2, h=0.1), follow=True, span=at(0.0, 3.0)).timeline
-    path = FaceTrack(0, (0.0, 0.1, 0.2), ((0.1, 0.3, 0.2, 0.1), (0.2, 0.3, 0.2, 0.1), (0.3, 0.3, 0.2, 0.1)))
     ctx = CompileContext(FilterGraph(), tl, base(), AssetIndex([]), tmp_path, "fonts", WORDS, None,
-                         followed={"region-1": path})
+                         followed={"region-1": followed})
     RegionStage().apply(ctx, ctx.graph.input("x.mkv").video)
-    split, crop, over = ctx.graph.chains
+    return tl, ctx.graph.chains
+
+
+def test_the_followed_patch_holds_where_it_was_last_seen_to_the_end_of_the_span(tmp_path):
+    path = FaceTrack(0, (0.0, 0.1, 0.2), ((0.1, 0.3, 0.2, 0.1), (0.2, 0.3, 0.2, 0.1), (0.3, 0.3, 0.2, 0.1)))
+    tl, (split, crop, over) = at_rest(tmp_path, Followed((Run(path, 0.0, 0.3),)))
     assert "enable='between(t,0.000,3.000)'" in over and "if(lt(t,0.100)" in crop
     with pytest.raises(ClippyError) as caught:
         RegionStage().apply(CompileContext(FilterGraph(), tl, base(), AssetIndex([]), tmp_path), FilterGraph().input("x").video)
     assert caught.value.key == "edit.follow_lost"
+
+
+def test_a_lost_thing_gets_a_patch_over_the_area_searched_that_grows_until_it_is_found_again(tmp_path):
+    first = FaceTrack(0, (0.0, 0.1), ((0.1, 0.3, 0.2, 0.1), (0.15, 0.3, 0.2, 0.1)))
+    again = FaceTrack(0, (2.0, 2.1), ((0.5, 0.5, 0.2, 0.1), (0.5, 0.5, 0.2, 0.1)))
+    covers = (Cover(0.5, 1.0, (0.0, 0.2, 0.5, 0.3)), Cover(1.0, 2.0, (0.0, 0.0, 1.0, 0.6)))
+    _, chains = at_rest(tmp_path, Followed((Run(first, 0.0, 0.5), Run(again, 2.0, 3.0)), covers, 0.5, True))
+    overlays = [c for c in chains if "overlay" in c]
+    assert [c.split("enable='")[1].split("'")[0] for c in overlays] == [
+        "between(t,0.000,0.500)", "between(t,2.000,3.000)", "between(t,0.500,1.000)", "between(t,1.000,2.000)"]
+    crops = [c for c in chains if "crop=" in c]
+    assert "crop=540:576" in crops[2] and "crop=1080:1152" in crops[3]
+
+
+def test_a_thing_never_found_again_is_covered_to_the_end_of_its_span_and_a_cover_off_the_frame_is_dropped(tmp_path):
+    first = FaceTrack(0, (0.0,), ((0.1, 0.3, 0.2, 0.1),))
+    covers = (Cover(0.5, 3.0, (0.0, 0.0, 1.0, 1.0)), Cover(0.2, 0.4, (1.2, 1.2, 0.1, 0.1)))
+    _, chains = at_rest(tmp_path, Followed((Run(first, 0.0, 0.5),), covers, 0.2, False))
+    ends = [c.split("enable='")[1].split("'")[0] for c in chains if "overlay" in c]
+    assert ends == ["between(t,0.000,0.500)", "between(t,0.500,3.000)"]
 
 
 def test_only_a_box_in_a_format_that_has_a_frame_can_follow():

@@ -463,6 +463,8 @@ class EditJob(JobHandler):
                            v.txt, v.timeline)
         ctx.say(outcome.reply, kind="changes", data={"number": row["number"], "version": stored["version"],
                                                      "changes": [c.model_dump() for c in outcome.changes]})
+        for notice in v.info.get("notices") or ():
+            ctx.note(notice["key"], **notice["params"])
         return 1
 
 

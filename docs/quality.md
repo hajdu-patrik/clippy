@@ -201,10 +201,17 @@ arc, and a reply that does not fit the schema is thrown away whole), `clippy/aco
 block (loudness, reactions, dramatic and dead pauses, where the last word's sound settles), and `clippy/fusion.py` fuses
 the semantic score, the acoustic score and the model's own score (weights 0.40, 0.25, 0.35, a 0.05 step for every risk the
 check finds). A clip passes with a fused score of 0.50 or more, a semantic score of 0.35 or more, a finished ending and
-(as a standalone clip) no lean on an earlier block; when none passes, the job stops with a message instead of making weak
+(as a standalone clip) no lean on an earlier block and no jump of topic; when none passes, the job stops with a message instead of making weak
 clips. `fusion.dramatic_order` lays montage elements out as an opener, a build, a peak and a closer. The weights and
 thresholds are first guesses, not measured. On the command line it is `--quality-gate`; in a job it is the option
 `quality_gate`.
+
+A clip that joins two talks is not one block's clip, however well its larger block scores. The judgement therefore
+also looks for jumps inside the clip: a pause of 5 s or more between two words, a change to other voices only (where
+speaker turns exist, with a pause of 3 s or more) or a chapter start of the video, with at least 3 s of the clip on both
+sides (jumps within 5 s of each other are one). Each jump (two at most count) takes 0.40 from the semantic score and adds
+the risk `spans_topics`, which fails a standalone clip (`reasons` of a stopped job) and is only a risk for a montage
+element. The 5 s, the 3 s and the 0.40 are first guesses, tried on one interview transcript only.
 
 ## Active speaker (off by default)
 
@@ -233,14 +240,46 @@ shares of the patch's short side (blur 10 to 30 %, blocks 8 to 20 %, by the stre
 calibrated on real footage. A clip whose base was rendered before this change has no tracks until its base is rendered
 again (a box works at once).
 
-A box over something that is not a face (a logo, a number plate) can follow it as it moves: `follow` true, with the box
-where the thing is at the span's start. At render time the base's frames of the span are read at a quarter of the frame's
-size and go through a tracker (`clippy/tracking.py`: a `Tracker` starts from a box on one frame, and for each next frame
-gives a box and a confidence). The baseline is template matching with OpenCV in a window around the last box (the window
-grows while the target is lost, the template follows slow changes only while the match is strong); the thing counts as
-lost under a normalised correlation of 0.6, and the patch then stays where it was last seen to the end of the span.
-OpenCV's own `TrackerMIL` is in the installed build, but it reports no confidence and keeps answering "found" after the
-target has left the frame, so it is not used. No optional tracker package is imported or needed.
+A box can follow what it holds as it moves: `follow` true, with the box where the thing is at the span's start. At render
+time the base's frames of the span are read at a quarter of the frame's size and go through a tracker
+(`clippy/tracking.py`: a `Tracker` starts from a box on one frame, and for each next frame gives a box, a confidence and
+the area it searched). A box that holds a face on the first frame (a detected face overlapping it by 0.3 or more) is
+followed by detecting faces with the analysis' own detector (YuNet where its model is there): on each frame the face
+nearest the last box, within a reach of one face width that grows by 0.15 for every frame lost, and only one that still
+looks like it (a colour histogram of the face against the first frame's, Bhattacharyya similarity of 0.63 or more), so a
+cut to another person is not followed. A frame without a detection is bridged by template matching for up to 10 frames.
+Anything else is followed by template matching with OpenCV in a window around the last box (the window grows while the
+target is lost, and the template is the last sure patch); a match is sure from a normalised correlation of 0.6, a flat
+patch never is. OpenCV's own `TrackerMIL` reports no confidence and keeps answering "found" after the target has left
+the frame, so it is not used. No optional tracker package is needed.
+
+A loss is never silent. The patch holds the last place for 0.4 s; if the thing is still lost it becomes a patch over the
+area being searched (the last box widened by the reach), in steps of 0.5 s that grow until the thing is found again, and
+at most twelve patches are made for one region (what comes after is one patch over everything they covered). The render
+result then carries `notices` (`note.follow_lost` when it was found again, `note.follow_gone` when not before the span
+ended), which the edit job says in the chat like its other notes. Measured on one handheld 9:16 clip of several people
+(a laughing face, 6 s, 150 frames, the face in the picture on 61 of them, a cut to another person in between): the
+template tracker alone was sure on 16 frames (11 %) and the path ended after 4; adapting to every sure patch makes it
+sure on 25 (17 %, none on another person); the face follower on 60 (40 %, 60 of the 61 frames with the face and none on
+the others), then covers the 3.2 s without the face and takes it up again when it comes back. Matching at several scales and a template kept from
+the first frame were tried too and left out: they locked on other things in 57 to 80 of the frames without the target;
+colour matching gained nothing. The thresholds are first guesses from this one clip.
+
+Two optional trackers are chosen only by the `tracker` option (`--tracker mediapipe` or `sam2` with `--tracker-model`, the
+path of the model file; default `auto`, which is everything above) and need their package, installed by the extra of the
+same name (`pip install "clippy-clipper[mediapipe]"` or `[sam2]`, which bring torch for SAM 2); a missing package or model
+file is an error that says so, and neither is imported before it is asked for (`clippy/optional_trackers.py`). The MediaPipe
+package has no tracker in its Python interface, so `mediapipe` replaces only the face detector of the face follower
+(BlazeFace, the short-range `.tflite` model from Google's MediaPipe model storage): a box that holds a face is followed as
+above, any other box still by template matching. `sam2` prompts SAM 2's image predictor on every frame with a box around the
+last place (the start box's size, 15 % wider, 15 % wider again for every frame lost), takes the centre of the mask inside it as
+the new place and counts it sure only when the mask fills at least 2 % of the prompt and the box still looks like the first
+frame's (the same colour check); it runs on the CPU with the checkpoint of the smallest model (`sam2.1_hiera_tiny.pt`, the
+config is taken from the file name) and needs about 0.9 s a frame there, so a 6 s span takes some minutes. Measured on the
+same 6 s clip as above, through the region follower: MediaPipe sure on 58 of 150 frames (39 %, 58 of them on the face, none on
+others, 4.6 ms a frame), against 60 for YuNet; SAM 2 tiny sure on 40 of 150 (27 %) in 141 s, and three of its five runs
+(from 24.6 s to 26.6 s) lie where the face was not in the picture, so it followed something else there and the colour check
+did not stop it. Neither beats the automatic choice on this clip. The thresholds of `sam2` are first guesses from this one clip.
 
 ## Planning an edit with the picture (off by default)
 
@@ -318,7 +357,7 @@ A job is in one of these states, kept and published with its progress card (`sta
 (an attempt failed and another starts), `needs_source`, `done`, `failed` and `cancelled` (the chat was deleted). Only
 the moves of the table in `clippy/web/jobstate.py` are made; any other is refused. When the quality gate finds no clip
 good enough the job ends as `needs_source` with the gate's `reasons` (`fused_below_threshold`, `semantic_below_floor`,
-`open_end`, `needs_context`) instead of a plain failure, and is not retried; when the caller gave several `sources` the
+`open_end`, `needs_context`, `spans_topics`) instead of a plain failure, and is not retried; when the caller gave several `sources` the
 next one is tried at once (no retry is used up) and `tried` lists every source put aside with its reasons. The answer of
 `GET` holds `state`, `reasons`, `tried`, `percent`, `stage` and, once clips exist, `results` (number, version, title, hook,
 score, start, end and the clip's `mp4` and `jpg` addresses).

@@ -46,6 +46,8 @@ Changelog = "https://github.com/hajdu-patrik/clippy/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 gpu = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
+mediapipe = ["mediapipe>=1.4"]
+sam2 = ["sam2>=1.1"]
 ml = ["torch==2.8.0", "torchaudio==2.8.0", "demucs==4.1.0"]
 dev = ["pytest>=8", "pyflakes>=3", "pip-audit>=2.7", "vulture>=2.11"]
 

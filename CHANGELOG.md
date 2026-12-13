@@ -6,6 +6,22 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- `clippy clip` can ask for a mode of the running app (`--mode custom_edit` with `--prompt` and `--span`, or
+  `funny_montage`), checked by the same code as the job endpoint, and takes a still image as the source with its length
+  in `--still-seconds`.
+- Two optional trackers for a followed region, chosen only by `--tracker mediapipe` or `--tracker sam2` with `--tracker-model`
+  (the `tracker` and `tracker_model` options; extras `mediapipe` and `sam2`): MediaPipe's face detector in place of YuNet,
+  and SAM 2 on the CPU. Neither package is imported until asked for, and a missing package or model file is said in
+  plain words; without the option nothing changes.
+- A followed region holds on real video: a box that holds a face is followed by face detection (the nearest face that
+  still looks like it, so a cut to another person is not followed, with template matching bridging a few frames), any
+  other box by a template tracker that adapts to every sure match. A thing that stays lost no longer leaves the patch
+  standing still: after 0.4 s the patch grows over the area being searched until the thing is found again, and the
+  edit job tells in the chat that it was lost.
+- The quality gate sees a clip that jumps topics: a pause of 5 s or more inside the clip, a change to other voices
+  only or a chapter start, with enough of the clip on both sides, lowers its semantic score and adds the risk
+  `spans_topics`, which fails a standalone clip. Before, a clip of the end of one talk and the start of another was
+  judged by its larger block alone and scored as perfect.
 - A quality gate for the picked clips, off by default (`Options.quality_gate`): the transcript is grouped into closed
   context blocks, each block is labelled by its sound (energy, reactions, dramatic and dead pauses), and every clip gets
   a fused score from what is said, how it sounds and the model's own score; clips below the bar are dropped and the job
