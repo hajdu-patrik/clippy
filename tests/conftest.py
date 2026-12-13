@@ -19,6 +19,15 @@ def no_catalogue_lookups(monkeypatch):
     from clippy import llm
 
     monkeypatch.setattr(llm, "CATALOG_VIEW", llm._no_view)
+    monkeypatch.setattr(llm, "SIGHT_VIEW", llm._no_sight)
+
+
+@pytest.fixture(autouse=True)
+def no_capability_lookups(monkeypatch):
+    """Listing Ollama's models asks the server what each can do; tests that mean it patch `ollama_capabilities`."""
+    from clippy import llm_setup
+
+    monkeypatch.setattr(llm_setup, "ollama_capabilities", lambda name, digest: [])
 
 
 @pytest.fixture

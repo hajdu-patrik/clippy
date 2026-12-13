@@ -9,6 +9,15 @@ names an Ollama model you have removed is skipped and the next step answers; the
 for an `effort`: for Ollama `low` never reasons, `medium` reasons within about 2000 tokens when the step asks for it,
 `high` always reasons.
 
+## Pictures
+
+The edit planner can look at the clip it is editing, as an option that is off by default (`edit_vision`, see
+quality.md). It needs a step of the chain whose model reads pictures: for Ollama a model whose `ollama show` lists
+`vision` under its capabilities (the catalogue marks it `vision`). The text model above does not, so the option does
+nothing until such a model is installed and put into a chain; a step that cannot see answers the same question
+without the pictures. A vision model is another model in VRAM: with `OLLAMA_MAX_LOADED_MODELS=1` it replaces the
+text model while it answers.
+
 ## Settings
 
 | Setting | Value | Why |

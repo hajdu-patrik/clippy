@@ -39,6 +39,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "quality_gate": ("bool",),
     "active_speaker": ("bool",),
     "dramatic_order": ("bool",),
+    "edit_vision": ("bool",),
     "still_seconds": ("float", 1, 60),
 }
 RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "caption_size", "caption_position", "layout", "tighten", "punch", "audio", "duck"}
@@ -102,7 +103,8 @@ options (all optional, for generate / more):
   default false, only when asked), active_speaker (true/false: the camera follows who is actually speaking, judged
   from picture and sound; default false, only when asked), dramatic_order (true/false: a montage is laid out as a
   story: a strong opener, a rising middle, a closer; default false, only when asked), still_seconds (how long an
-  image source is shown, 1-60 seconds; default 5)
+  image source is shown, 1-60 seconds; default 5), edit_vision (true/false: the editor is shown a few frames of
+  the clip when it plans an edit, if the AI chosen for it reads pictures; default false, only when asked; also for "edit")
 
 Rules:
 - Captions, opening texts, titles and descriptions stay in the VIDEO's own spoken language. Set "captions" (or
@@ -368,6 +370,8 @@ class ActionValidator:
         action = {"type": "edit", "clips": numbers, "request": presets.edit_request(self.message)}
         if self.attachments:
             action["attachments"] = list(self.attachments)
+        if "edit_vision" in opts:
+            action["options"] = {"edit_vision": opts["edit_vision"]}
         return action
 
     def _delete(self, raw: dict, opts: dict) -> dict | None:

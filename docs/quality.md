@@ -242,6 +242,30 @@ lost under a normalised correlation of 0.6, and the patch then stays where it wa
 OpenCV's own `TrackerMIL` is in the installed build, but it reports no confidence and keeps answering "found" after the
 target has left the frame, so it is not used. No optional tracker package is imported or needed.
 
+## Planning an edit with the picture (off by default)
+
+The edit planner (the LLM that turns "blur the face on the left" into operations) normally works from the layers, the
+transcript and the face tracks, not from the picture. With the option `edit_vision` it is also shown a few frames of the
+clip, when the AI chosen for it can read pictures. The option is a chat setting (`Options.edit_vision`; the chat
+assistant sets it when the user asks, for new clips and for an edit) and an edit job's payload may carry
+`"options": {"edit_vision": true}` for that edit alone; there is no command line flag.
+
+The frames come from the clip's base video the editor already has: at most 6, about one a second, in the middle of equal
+parts of the clip, as JPEG with a long side of at most 512 pixels (a smaller picture is not enlarged). The question tells
+the model that the pictures are frames of the clip in order, at which seconds, and that the layers of the state (texts,
+captions, stickers, effects) are not drawn on them. The answer is validated as for any edit, and the one correction
+round shows the same pictures. The frames are taken only when the option is on and some step of the chain sees; a
+frame that cannot be taken leaves the pictures out and the edit goes on.
+
+Which model sees is read from the provider's own listing, never guessed: Ollama's `capabilities` for the model
+(`vision`), OpenRouter's `architecture.input_modalities` (`image`), Anthropic's `capabilities.image_input` (used with
+your own key, in a chain that lists it). The catalogue shows it as the capability `vision`. OpenAI's and Gemini's model
+lists carry no such field, any other OpenAI-compatible API has no list at all, and the Claude and Codex tools are not
+sent pictures, so none of them is ever shown one. A step that cannot see is asked the plain question, so a chain keeps
+answering and a failing step still hands over to the next. The sizes live in one place (`MAX_IMAGES`,
+`MAX_IMAGE_BYTES` in `clippy/llm.py`: six pictures, 1 MB each, JPEG only). The cut-off values (one frame a second, six
+frames, 512 pixels) are first choices, not measured on real clips.
+
 ## Modes of a generate job
 
 A generate job takes an optional `mode` (`clippy/modes.py`); without one it is `podcast_clip`, the picker as it always
@@ -270,7 +294,7 @@ it must be public like every source, every redirect is checked the same way, at 
 an image within the limits is thrown away. A job has one source, so an image is not mixed with video sources in one job;
 the sources of a job are the next ones to try when the quality gate stops the first.
 
-The chat assistant knows `mode`, `quality_gate`, `active_speaker` and `dramatic_order` and `still_seconds` and sets them only when the
+The chat assistant knows `mode`, `quality_gate`, `active_speaker`, `dramatic_order`, `edit_vision` and `still_seconds` and sets them only when the
 user asks; a value it cannot read (`"quality_gate": "maybe"`) is dropped with a note, an unknown mode is refused. A J-cut
 or an L-cut asked for in the chat goes to the edit planner like any other edit, which sets `audio_lead` or `audio_lag` on
 the join.

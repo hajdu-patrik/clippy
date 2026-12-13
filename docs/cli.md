@@ -38,7 +38,7 @@ The command picks one AI. Chains of several steps, a step's `effort`, and the pr
 OpenAI, Google Gemini with your own key; never chosen by `clippy llm`, never in a default chain or preset, and not
 called until the key is stored and a chain lists them) are set in *Settings* or over the web app's
 `GET /api/llm/providers`, `GET /api/llm/catalog` and `PUT /api/llm/chains` (see the README). The catalogue lists each
-provider's models with cost, size, efforts and readiness; a chain step whose model the provider no longer lists is
+provider's models with cost, size, efforts, capabilities (`vision` for a model that reads pictures) and readiness; a chain step whose model the provider no longer lists is
 skipped and reported in the provider's `notices`.
 
 ## Measuring the picks: `clippy eval`

@@ -56,6 +56,17 @@ change, what changed rather than how; dates are ISO 8601.
 - A chain step whose model a fresh listing of its provider no longer has (a removed Ollama model, a withdrawn free
   OpenRouter model) is skipped when the chain is built and the next step is used; the provider's status carries a notice
   for the settings page. A listing that cannot be read never drops a step.
+- The catalogue knows which models take pictures: the capability `vision`, read only from the provider's own listing
+  (Ollama's `capabilities` from `/api/show`, OpenRouter's `architecture.input_modalities`, Anthropic's
+  `capabilities.image_input`). The OpenAI and Gemini lists and the Claude and Codex tools say nothing about it, so those
+  never claim it.
+- A request to the AI can carry pictures: `chat_json` takes an optional list of JPEG images (at most 6, 1 MB each) and a
+  note about them, through the guard and the failover chain. Ollama, OpenRouter and Anthropic steps whose model sees get
+  them in the shape their API documents; any other step, and any model without the capability, is asked the plain
+  question, so a chain still answers and failover works as before. A request without pictures is unchanged.
+- The edit planner can look at the clip: with the option `edit_vision`, off by default (a chat setting, or `options` in an
+  edit job's payload), a step that sees is shown up to 6 evenly spread frames of the clip, long side at most 512
+  pixels, with their times in the question. The answer is validated as before.
 - The catalogue also lists the models found in the local Hugging Face cache, as information only (`GET /api/llm/local/hf`).
 - The tools that record the demo are in the repository (`dev/demo`): a recorder that captures the real app frame by
   frame in 4K at 60 a second, the scenes, the cut, the soundtrack and the export of the page's videos and pictures;

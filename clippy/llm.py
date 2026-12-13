@@ -4,6 +4,7 @@ data/web/llm.json and is read at every call, so a change takes effect at once.""
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -57,6 +58,10 @@ DEFAULT_THINK = "rerank"
 THINK_BUDGET = 0
 ANSWER_TOKENS = 2048
 EFFORTS = ("low", "medium", "high")
+VISION = "vision"
+MAX_IMAGES = 6
+MAX_IMAGE_BYTES = 1_000_000
+JPEG_START = b"\xff\xd8\xff"
 MEDIUM_THINK_BUDGET = 2048
 NOTES_RULE = ("\n\nYOUR NOTES SO FAR (your reasoning was cut short here; do not reason further, answer now from "
               "them):\n")
@@ -141,6 +146,22 @@ def strict_schema(schema) -> bool:
     return all(strict_schema(value) for value in schema.values())
 
 
+def usable_images(images) -> list[bytes]:
+    """The pictures a request may carry, the one place their caps live: JPEG bytes only, each at most MAX_IMAGE_BYTES,
+    the first MAX_IMAGES of them."""
+    kept = [bytes(i) for i in images or () if isinstance(i, bytes | bytearray) and bytes(i[:3]) == JPEG_START
+            and len(i) <= MAX_IMAGE_BYTES]
+    return kept[:MAX_IMAGES]
+
+
+def encoded(images: list[bytes]) -> list[str]:
+    return [base64.b64encode(i).decode("ascii") for i in images]
+
+
+def _image_urls(images: list[bytes]) -> list[dict]:
+    return [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}} for b64 in encoded(images)]
+
+
 def json_prompt(user: str, schema: dict | None) -> str:
     """The question for a model that cannot be forced to answer in JSON: it is told the shape in words."""
     ask = "Reply with one JSON object only, without markdown fences or any other text."
@@ -153,18 +174,32 @@ class LLM(ABC):
     backend = ""
     local = False
     metered = False
+    pictures = False
     parallel = 1
     efforts: tuple[str, ...] = ()
 
     def __init__(self, model: str, base_url: str = "", api_key: str = ""):
         self.model, self.base_url, self.api_key = model, base_url.rstrip("/"), api_key
         self.effort = ""
+        self.sight: Callable[[], bool] = _blind
 
     def describe(self) -> str:
         return f"{self.backend}:{self.model}"
 
-    def chat_json(self, system: str, user: str, think: bool = False, schema: dict | None = None) -> dict:
-        return parse_json_reply(self._complete(system, user, think, schema))
+    def sees(self) -> bool:
+        """Whether this step can be shown pictures: its backend sends them in the shape its API documents, and the
+        provider's own listing says the model reads them."""
+        return self.pictures and bool(self.sight())
+
+    def chat_json(self, system: str, user: str, think: bool = False, schema: dict | None = None,
+                  images: list[bytes] | None = None, images_note: str = "") -> dict:
+        """`images` (JPEG bytes) go along only when this step sees; `images_note` tells the model about them and is
+        added to the question only then. A step that cannot see answers the plain question."""
+        kept = usable_images(images) if images and self.sees() else []
+        if not kept:
+            return parse_json_reply(self._complete(system, user, think, schema))
+        return parse_json_reply(self._complete(system, f"{user}\n\n{images_note}" if images_note else user, think,
+                                               schema, images=kept))
 
     def unload(self) -> None:
         return None
@@ -184,6 +219,7 @@ class LLM(ABC):
 class OllamaLLM(LLM):
     backend = "ollama"
     local = True
+    pictures = True
     efforts = EFFORTS
     SAMPLING = {
         True: {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0},
@@ -211,11 +247,12 @@ class OllamaLLM(LLM):
         return {**self.SAMPLING[think], "presence_penalty": 1.5, "repeat_penalty": 1.0,
                 "num_ctx": int(setting("CTX", "16384")), "num_predict": thinking if think else ANSWER_TOKENS}
 
-    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None, images: list[bytes] = ()) -> str:
         think, budget = self.reasoning(think)
+        shown = {"images": encoded(images)} if images else {}
         payload = {
             "model": self.model, "stream": False, "think": think, "format": schema or "json",
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user, **shown}],
             "keep_alive": setting("KEEP_ALIVE", "30m"), "options": self.options(think, budget),
         }
         budget = budget if think else 0
@@ -228,7 +265,7 @@ class OllamaLLM(LLM):
         log(f"[llm] reasoning stopped after about {budget} tokens: answering from it")
         return self._send({**payload, "think": False, "options": self.options(False),
                            "messages": [payload["messages"][0],
-                                        {"role": "user", "content": user + NOTES_RULE + text}]})
+                                        {"role": "user", "content": user + NOTES_RULE + text, **shown}]})
 
     def _think_within(self, payload: dict, budget: int) -> tuple[str, bool] | None:
         """Streams a reasoning answer: (the answer, True) when the model finished thinking within about `budget`
@@ -310,12 +347,13 @@ class OpenAICompatibleLLM(LLM):
         """Request fields a subclass adds on top of the common chat call."""
         return {}
 
-    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None, images: list[bytes] = ()) -> str:
         headers = {"Content-Type": "application/json", **self.extra_headers}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+        content = [{"type": "text", "text": user}, *_image_urls(images)] if images else user
         payload = {"model": self.model, "response_format": {"type": "json_object"},
-                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
                    **({} if self.temperature is None else {"temperature": self.temperature}), **self._extras()}
         url = f"{self.base_url}/chat/completions"
         r = self._post(url, payload, headers)
@@ -356,6 +394,7 @@ class OpenRouterLLM(OpenAICompatibleLLM):
     out as `reasoning.effort`, which the chain builder allows only for models that advertise it."""
 
     backend = "openrouter"
+    pictures = True
     efforts = EFFORTS
     extra_headers = {"X-Title": "Clippy"}
 
@@ -365,10 +404,10 @@ class OpenRouterLLM(OpenAICompatibleLLM):
     def problem(self) -> ClippyError | None:
         return None if self.api_key else ClippyError(key="error.llm_openrouter_key")
 
-    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None, images: list[bytes] = ()) -> str:
         if not self.api_key:
             raise ClippyError(key="error.llm_openrouter_key")
-        return super()._complete(system, json_prompt(user, schema), think, None)
+        return super()._complete(system, json_prompt(user, schema), think, None, images)
 
 
 class CliLLM(LLM):
@@ -581,15 +620,19 @@ class AnthropicLLM(MeteredLLM):
     """The Anthropic Messages API with the user's API key (billed per token)."""
 
     backend = "anthropic"
+    pictures = True
     efforts = EFFORTS
 
     def headers(self) -> dict:
         return {"x-api-key": self.api_key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
 
-    def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
+    def _complete(self, system: str, user: str, think: bool, schema: dict | None, images: list[bytes] = ()) -> str:
         self.require()
+        question = json_prompt(user, schema)
+        content = [*({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}}
+                     for b64 in encoded(images)), {"type": "text", "text": question}] if images else question
         payload = {"model": self.model, "max_tokens": ANTHROPIC_MAX_TOKENS, "system": system,
-                   "messages": [{"role": "user", "content": json_prompt(user, schema)}]}
+                   "messages": [{"role": "user", "content": content}]}
         if self.effort:
             payload["output_config"] = {"effort": self.effort}
         body = self.request(f"{ANTHROPIC_URL}/messages", self.headers(), payload)
@@ -608,9 +651,11 @@ class AnthropicLLM(MeteredLLM):
                 continue
             effort = (m.get("capabilities") or {}).get("effort")
             effort = effort if isinstance(effort, dict) and effort.get("supported") else {}
+            sees = ((m.get("capabilities") or {}).get("image_input") or {}).get("supported") is True
             context = m.get("max_input_tokens")
             out.append({"id": m["id"], "context": context if isinstance(context, int) and context > 0 else None,
-                        "efforts": [e for e in EFFORTS if (effort.get(e) or {}).get("supported")], "capabilities": []})
+                        "efforts": [e for e in EFFORTS if (effort.get(e) or {}).get("supported")],
+                        "capabilities": [VISION] if sees else []})
         return _listed(out)
 
 
@@ -870,16 +915,24 @@ class FallbackLLM(LLM):
                 cand.warm()
                 return
 
-    def _call_candidate(self, cand: LLM, system: str, user: str, think: bool, schema: dict | None) -> dict:
+    def sees(self) -> bool:
+        return any(c.sees() for c in self.candidates)
+
+    def _call_candidate(self, cand: LLM, system: str, user: str, think: bool, schema: dict | None,
+                        pictures: dict | None = None) -> dict:
+        """The pictures go only to a step that sees; the others get the plain question."""
+        extra = pictures if pictures and cand.sees() else {}
         if cand.local:
             with GPU.hold():
-                return cand.chat_json(system, user, think=think, schema=schema)
-        return cand.chat_json(system, user, think=think, schema=schema)
+                return cand.chat_json(system, user, think=think, schema=schema, **extra)
+        return cand.chat_json(system, user, think=think, schema=schema, **extra)
 
     def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
         return json.dumps(self.chat_json(system, user, think=think, schema=schema), ensure_ascii=False)
 
-    def chat_json(self, system: str, user: str, think: bool = False, schema: dict | None = None) -> dict:
+    def chat_json(self, system: str, user: str, think: bool = False, schema: dict | None = None,
+                  images: list[bytes] | None = None, images_note: str = "") -> dict:
+        pictures = {"images": images, "images_note": images_note} if images else None
         ready = [c for c in self.candidates if not self.health.is_cooling(c.describe())]
         if not ready:
             ready = sorted(self.candidates, key=lambda c: self.health.cooldown_remaining(c.describe()))
@@ -890,7 +943,7 @@ class FallbackLLM(LLM):
             name = cand.describe()
             started = time.monotonic()
             try:
-                out = self._attempt(cand, system, user, think, schema)
+                out = self._attempt(cand, system, user, think, schema, pictures)
             except ClippyError as exc:
                 if exc.key == "error.chat_deleted":
                     raise
@@ -913,21 +966,23 @@ class FallbackLLM(LLM):
             return out
         raise last_exc or ClippyError(key="error.llm_failed", detail="All providers in fallback chain failed")
 
-    def _attempt(self, cand: LLM, system: str, user: str, think: bool, schema: dict | None) -> dict:
+    def _attempt(self, cand: LLM, system: str, user: str, think: bool, schema: dict | None,
+                 pictures: dict | None = None) -> dict:
         try:
-            return self._call_candidate(cand, system, user, think, schema)
+            return self._call_candidate(cand, system, user, think, schema, pictures)
         except ClippyError as exc:
             if exc.key == "error.chat_deleted":
                 raise
             retry_after = float(exc.params.get("retry_after") or 0.0) if isinstance(exc.params, dict) else 0.0
             if exc.key == "error.llm_quota" and 0.0 < retry_after <= 10.0:
                 time.sleep(retry_after)
-                return self._call_candidate(cand, system, user, think, schema)
+                return self._call_candidate(cand, system, user, think, schema, pictures)
             if exc.key in RETRYABLE_KEYS:
                 if exc.key == "error.llm_json":
-                    return self._call_candidate(cand, system, user + "\n\nReturn strictly valid JSON only.", think, schema)
+                    return self._call_candidate(cand, system, user + "\n\nReturn strictly valid JSON only.", think,
+                                                schema, pictures)
                 time.sleep(1.0)
-                return self._call_candidate(cand, system, user, think, schema)
+                return self._call_candidate(cand, system, user, think, schema, pictures)
             raise
 
 
@@ -961,7 +1016,16 @@ def _no_view(mode: str, model: str, storage: Storage | None) -> Verdict | None:
     return None
 
 
+def _no_sight(mode: str, model: str, storage: Storage | None) -> bool:
+    return False
+
+
+def _blind() -> bool:
+    return False
+
+
 CATALOG_VIEW: Callable[[str, str, Storage | None], Verdict | None] = _no_view
+SIGHT_VIEW: Callable[[str, str, Storage | None], bool] = _no_sight
 PER_MODEL_EFFORTS = frozenset({"openrouter"})
 
 
@@ -1004,7 +1068,8 @@ def checked_effort(name: str, effort: str | None) -> str:
     return effort
 
 
-def build_llm(name: str, model: str, key: str = "", base_url_override: str = "", effort: str = "") -> LLM:
+def build_llm(name: str, model: str, key: str = "", base_url_override: str = "", effort: str = "",
+              storage: Storage | None = None) -> LLM:
     if name not in BACKENDS:
         raise ClippyError(key="error.llm_backend", name=name, choices=", ".join(MODES))
     if not MODEL_NAME.fullmatch(model):
@@ -1015,6 +1080,7 @@ def build_llm(name: str, model: str, key: str = "", base_url_override: str = "",
         raise ClippyError(key="error.llm_base_url")
     made = BACKENDS[name](model, base_url, key)
     made.effort = checked_effort(name, effort)
+    made.sight = lambda: SIGHT_VIEW(name, model, storage)
     return made
 
 
@@ -1060,7 +1126,7 @@ def _build_chain(entries: list[dict], config: dict, role: str, storage: Storage 
                 mode in PER_MODEL_EFFORTS and effort not in advertised_efforts(mode, model, storage)):
             effort = ""
         try:
-            cand = build_llm(mode, model, key, base_url_override=base_url, effort=effort)
+            cand = build_llm(mode, model, key, base_url_override=base_url, effort=effort, storage=storage)
         except ClippyError:
             continue
         seen.add(sig)
@@ -1093,7 +1159,7 @@ def create_llm(backend: str | None = None, model: str | None = None, storage: St
                 return built
     name = mode_of(config, backend)
     require_metered(config, name)
-    return build_llm(name, model or model_of(name, config), key_of(name, config))
+    return build_llm(name, model or model_of(name, config), key_of(name, config), storage=storage)
 
 
 def create_smart_llm(fallback: LLM | None = None, storage: Storage | None = None) -> LLM:
@@ -1116,7 +1182,7 @@ def create_smart_llm(fallback: LLM | None = None, storage: Storage | None = None
     base_url = (setting("SMART_BASE_URL") or str(saved.get("base_url") or "")).strip()
     try:
         require_metered(config, backend)
-        built = build_llm(backend, model, key, base_url_override=base_url)
+        built = build_llm(backend, model, key, base_url_override=base_url, storage=storage)
     except ClippyError as exc:
         log(f"[llm] smart backend skipped ({exc}); using primary LLM")
         return primary

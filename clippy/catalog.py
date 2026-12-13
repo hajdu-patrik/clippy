@@ -95,6 +95,7 @@ class Found:
     problem: Problem | None = None
     account: Account = field(default_factory=Account)
     known: dict[str, list[str]] | None = None
+    sight: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -130,9 +131,13 @@ def _ollama(storage: Storage) -> Found:
         raise ClippyError(key="error.ollama_unreachable", url=llm.setting("BASE_URL", llm.OLLAMA_URL),
                           model=llm.DEFAULT_MODEL) from exc
     names = {m["name"] for m in tags}
-    listed = [ModelInfo(id=model_id("ollama", m["name"]), provider="ollama", name=m["name"], source="ollama",
-                        cost="local", efforts=efforts_of("ollama"), size_gb=_gb(m.get("size")))
-              for m in tags if llm.MODEL_NAME.fullmatch(m["name"])]
+    shown = {m["name"]: llm_setup.ollama_capabilities(m["name"], str(m.get("digest") or ""))
+             for m in tags if llm.MODEL_NAME.fullmatch(m["name"])}
+    sight = frozenset(name for name, caps in shown.items() if llm.VISION in caps)
+    listed = [ModelInfo(id=model_id("ollama", name), provider="ollama", name=name, source="ollama",
+                        cost="local", efforts=efforts_of("ollama"), size_gb=_gb(m.get("size")),
+                        capabilities=[llm.VISION] if name in sight else [])
+              for m in tags if llm.MODEL_NAME.fullmatch(name := m["name"])]
 
     def missing(name: str) -> ModelInfo:
         installed = name in names or f"{name}:latest" in names
@@ -140,7 +145,7 @@ def _ollama(storage: Storage) -> Found:
                          efforts=efforts_of("ollama"), usable=installed,
                          usable_reason="" if installed else "catalog.not_installed")
 
-    return Found(_with_picks("ollama", listed, storage, missing), known={m["name"]: [] for m in tags})
+    return Found(_with_picks("ollama", listed, storage, missing), known={m["name"]: [] for m in tags}, sight=sight)
 
 
 def _gb(size) -> float | None:
@@ -167,13 +172,14 @@ def _openrouter(storage: Storage) -> Found:
                          cost="free", usable=keyed, usable_reason=reason, efforts=efforts,
                          default_effort=default if default in efforts else None,
                          context=context if isinstance(context, int) and context > 0 else None,
-                         capabilities=_capabilities(entry.get("supported_parameters")))
+                         capabilities=_capabilities(entry.get("supported_parameters"), entry.get("architecture")))
 
     listed = [info(m["id"], m) for m in raw[:llm_setup.LIST_MAX] if llm.MODEL_NAME.fullmatch(m["id"])]
     models = _with_picks("openrouter", listed, storage, info)
     account = _openrouter_account(storage) if keyed else Account()
     problem = None if keyed else problem_of(ClippyError(key="error.llm_openrouter_key"))
-    return Found(models, configured=keyed, ready=keyed, problem=problem, account=account, known=known)
+    sight = frozenset(name for name, entry in entries.items() if _takes_images(entry.get("architecture")))
+    return Found(models, configured=keyed, ready=keyed, problem=problem, account=account, known=known, sight=sight)
 
 
 def _advertised_efforts(entry: dict) -> list[Effort]:
@@ -201,15 +207,23 @@ def _metered(provider: str) -> Callable[[Storage], Found]:
         chosen = llm.model_of(provider, config)
         return Found([ModelInfo(id=model_id(provider, m["id"]), provider=provider, name=m["id"], source="cloud_api",
                                 cost="metered", efforts=m["efforts"], context=m["context"],
-                                capabilities=m["capabilities"], default=m["id"] == chosen) for m in listed])
+                                capabilities=m["capabilities"], default=m["id"] == chosen) for m in listed],
+                     sight=frozenset(m["id"] for m in listed if llm.VISION in m["capabilities"]))
 
     return discover
 
 
-def _capabilities(supported) -> list[str]:
+def _takes_images(architecture) -> bool:
+    """OpenRouter lists what a model reads in `architecture.input_modalities`."""
+    modalities = architecture.get("input_modalities") if isinstance(architecture, dict) else None
+    return isinstance(modalities, list) and "image" in modalities
+
+
+def _capabilities(supported, architecture=None) -> list[str]:
     names = {str(x) for x in supported} if isinstance(supported, list) else set()
     found = [("reasoning", "reasoning" in names), ("tools", "tools" in names),
-             ("json", bool(names & {"response_format", "structured_outputs"}))]
+             ("json", bool(names & {"response_format", "structured_outputs"})),
+             (llm.VISION, _takes_images(architecture))]
     return [name for name, has in found if has]
 
 
@@ -386,6 +400,14 @@ def _judge(mode: str, model: str, entry: Entry) -> llm.Verdict | None:
                        efforts=tuple(known.get(model) or ()) if present else None)
 
 
+def sees(mode: str, model: str, storage: Storage | None) -> bool:
+    """Whether the provider's own listing says this model reads pictures: Ollama's capabilities, OpenRouter's input
+    modalities, a metered provider's model list. A listing that is missing, or silent on it, says no."""
+    if mode not in CHECKED and mode not in llm.METERED or not model:
+        return False
+    return model in (found := SHARED.entry(storage, mode).found).sight or f"{model}:latest" in found.sight
+
+
 def verdict(mode: str, model: str, storage: Storage | None) -> llm.Verdict | None:
     """What the catalogue knows of a chain step's model, from the kept listing of Ollama or OpenRouter: the efforts it
     advertises, and whether a fresh listing lacks it. An OpenRouter model that is not free is not in that listing, so
@@ -394,3 +416,4 @@ def verdict(mode: str, model: str, storage: Storage | None) -> llm.Verdict | Non
 
 
 llm.CATALOG_VIEW = verdict
+llm.SIGHT_VIEW = sees

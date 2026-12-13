@@ -82,6 +82,7 @@ class Options:
     whole: bool = False
     quality_gate: bool = False
     active_speaker: bool = False
+    edit_vision: bool = False
     still_seconds: float = stills.DEFAULT_SECONDS
     encoder: str = "auto"
     cookies_from_browser: str | None = field(default_factory=lambda: os.environ.get("CLIPPY_COOKIES_FROM_BROWSER") or None)
