@@ -77,24 +77,28 @@ class ApplyLut(Operation):
 class HideRegion(Operation):
     """Hides a part of the picture over a span: effect blur or pixelate. The part is a fixed box (x, y, w, h as
     fractions of the frame from its top-left corner) or a face track from the state, which the box follows; give
-    exactly one of them. No span = the whole clip."""
+    exactly one of them. A box that covers something other than a face (a logo, a number plate) can follow it as it
+    moves: follow true, with the box where the thing is at the span's start. No span = the whole clip."""
 
     kind: Literal["hide_region"] = "hide_region"
     effect: Literal[REGION_EFFECTS] = "blur"
     box: Box | None = None
     track: int | None = Field(None, ge=0)
+    follow: bool = False
     span: Span | None = None
     strength: float = Field(0.6, ge=0.05, le=1)
 
     def apply(self, timeline: Timeline, ctx: EditContext) -> Applied:
         if (self.box is None) == (self.track is None):
             raise ClippyError(key="edit.one_region")
+        if self.follow and (self.box is None or timeline.format == "16:9"):
+            raise ClippyError(key="edit.follow_box")
         out = ctx.span(self.span)
         if self.track is not None:
             self._check_track(timeline, ctx, out)
         layer = RegionLayer(id=ctx.new_id(timeline, "region"), effect=self.effect, box=self.box, track=self.track,
-                            base=timeline.base_key() if self.track is not None else None, strength=self.strength,
-                            span=out)
+                            base=timeline.base_key() if self.track is not None else None, follow=self.follow,
+                            strength=self.strength, span=out)
         return timeline.with_layer(layer), [Change.added(f"region_{self.effect}")]
 
     def _check_track(self, timeline: Timeline, ctx: EditContext, out) -> None:

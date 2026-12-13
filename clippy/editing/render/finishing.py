@@ -14,6 +14,7 @@ from ..assets import AssetIndex
 from ..timeline import Timeline
 from ..timeref import corrected
 from .base import BaseRender
+from .following import follow_region
 from .graph import Filter, FilterGraph, Pad
 from .layers import (AudioStage, ColorStage, CompileContext, EffectStage, FormatStage, OverlayStage, RegionStage,
                      SequenceStage, SpeedStage, TextStage)
@@ -59,7 +60,7 @@ class FinishingRenderer:
         hook_layer = timeline.text_with_role("hook")
         if translate is not None:
             words, hook = translate(words, hook_layer.text if hook_layer else "")
-        extra = {"source": source, "joined": dict(joined or {})}
+        extra = {"source": source, "joined": dict(joined or {}), "followed": self._followed(timeline, base)}
         measured = self._measure(timeline, base, assets, work, extra) if profile.two_pass_loudness else None
         ctx = CompileContext(FilterGraph(), timeline, base, assets, work, fonts_dir, words, hook or None, **extra)
         video, audio, duration = self._compile(ctx, profile, measured, with_video=True)
@@ -75,6 +76,12 @@ class FinishingRenderer:
         return {"duration_out": round(duration, 2), "profile": profile.name, "hook": hook or "",
                 "format": timeline.format,
                 "loudness_in": measured.get("input_i") if measured else None}
+
+    @staticmethod
+    def _followed(timeline: Timeline, base: BaseRender) -> dict:
+        """The paths of the boxes the tracker has to follow; nothing is decoded when no region asks for it."""
+        layers = [layer for layer in timeline.layers_of("region") if layer.follow]
+        return {layer.id: path for layer in layers if (path := follow_region(layer, timeline, base)) is not None}
 
     def _compile(self, ctx: CompileContext, profile: RenderProfile, measured: dict | None,
                  with_video: bool) -> tuple[Pad | None, Pad, float]:

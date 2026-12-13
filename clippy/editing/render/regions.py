@@ -77,13 +77,15 @@ def box_placement(layer: RegionLayer, size: tuple[int, int], window: tuple[float
     return Placement(pw, ph, str(x), str(y), *window)
 
 
-def track_placement(layer: RegionLayer, track: FaceTrack, size: tuple[int, int],
-                    window: tuple[float, float]) -> Placement:
+def track_placement(layer: RegionLayer, track: FaceTrack, size: tuple[int, int], window: tuple[float, float],
+                    hold: bool = False) -> Placement:
+    """`hold`: the path is one the tracker made from the span's start, so the patch stays where it was last seen to the
+    span's end instead of ending with the path."""
     w, h = size
     if w > h:
         raise ClippyError(key="edit.track_format")
     top = round((BASE_H - h) * 0.4) if (w, h) != (BASE_W, BASE_H) else 0
-    start, end = max(window[0], track.start - GRACE), min(window[1], track.end + GRACE)
+    start, end = window if hold else (max(window[0], track.start - GRACE), min(window[1], track.end + GRACE))
     if end <= start:
         raise ClippyError(key="edit.track_absent", track=track.id, start=round(track.start, 1), end=round(track.end, 1))
     smooth = track.smoothed()
@@ -101,8 +103,13 @@ def track_placement(layer: RegionLayer, track: FaceTrack, size: tuple[int, int],
 
 
 def placement(layer: RegionLayer, tracks: dict[int, FaceTrack], key: str, size: tuple[int, int],
-              duration: float) -> Placement:
+              duration: float, followed: dict[str, FaceTrack] | None = None) -> Placement:
     window = (layer.span.start, min(layer.span.end, duration)) if layer.span else (0.0, duration)
+    if layer.follow:
+        path = (followed or {}).get(layer.id)
+        if path is None:
+            raise ClippyError(key="edit.follow_lost", layer=layer.id)
+        return track_placement(layer, path, size, window, hold=True)
     if layer.track is None:
         return box_placement(layer, size, window)
     if layer.base != key:

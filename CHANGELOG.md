@@ -28,6 +28,9 @@ change, what changed rather than how; dates are ISO 8601.
   face track over a span, with ffmpeg filters (crop, blur or pixelate, overlay) and the camera's own smoothing for a
   moving face. The base render now keeps the face tracks as the viewer sees them; a timeline without the operation
   builds the same filter graph as before.
+- A hidden box can follow a moving thing (`follow` on `hide_region`): a small `Tracker` interface (start from a box on
+  one frame, update on the next, give a box and a confidence) with a template-matching baseline that needs no extra
+  package; the thing is lost under a confidence of 0.6 and the patch then holds its last place.
 - J-cut and L-cut: a joined clip can start its sound before its picture (`audio_lead`) or keep the outgoing sound going
   into the picture transition (`audio_lag`), up to 0.5 s, set by the edit planner; the guard that keeps a crossfade from
   starting before the outgoing sound has ended still holds, and a join without either is built as before.

@@ -275,3 +275,45 @@ def test_a_sentence_becomes_a_validated_region_through_the_planner(words):
     plan = EditPlanner(llm).plan(request, context([LEFT]))
     assert plan.result.ok and plan.result.timeline.layer("region-1").track == 1
     assert "track 1: left" in llm.prompts[0][1] and "hide_region with effect blur or pixelate" in llm.prompts[0][0]
+
+
+def moving_base(tmp_path, tracks=()):
+    video = tmp_path / "moving.mkv"
+    subprocess.run([ffmpeg_path(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x303030:s=540x960:r=10:d=2",
+                    "-f", "lavfi", "-i", "smptebars=s=120x120:r=10:d=2", "-filter_complex",
+                    "[0:v][1:v]overlay=x='100+150*t':y=300", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt",
+                    "yuv420p", str(video)], check=True)
+    return BaseRender(video, 2.0, 10.0, "10", WORDS, ((10.0, 12.0),), {}, tuple(tracks))
+
+
+def test_a_box_that_follows_a_moving_thing_is_decoded_and_tracked_from_the_base(tmp_path):
+    from clippy.editing.render.following import follow_region
+    box = Box(x=100 / 540, y=300 / 960, w=120 / 540, h=120 / 960)
+    result = hide(timeline(), box=box, follow=True, span=at(0.0, 1.8))
+    layer = result.timeline.layer("region-1")
+    assert result.ok and layer.follow and layer.track is None
+    path = follow_region(layer, result.timeline, moving_base(tmp_path))
+    assert path is not None and path.times[0] == 0.0 and len(path.times) >= 15
+    assert path.boxes[0] == pytest.approx((100 / 540, 300 / 960, 120 / 540, 120 / 960), abs=0.01)
+    assert path.boxes[-1][0] - path.boxes[0][0] == pytest.approx(150 * path.times[-1] / 540, abs=0.04)
+
+
+def test_the_followed_patch_holds_where_it_was_last_seen_to_the_end_of_the_span(tmp_path):
+    tl = hide(timeline(), box=Box(x=0.1, y=0.3, w=0.2, h=0.1), follow=True, span=at(0.0, 3.0)).timeline
+    path = FaceTrack(0, (0.0, 0.1, 0.2), ((0.1, 0.3, 0.2, 0.1), (0.2, 0.3, 0.2, 0.1), (0.3, 0.3, 0.2, 0.1)))
+    ctx = CompileContext(FilterGraph(), tl, base(), AssetIndex([]), tmp_path, "fonts", WORDS, None,
+                         followed={"region-1": path})
+    RegionStage().apply(ctx, ctx.graph.input("x.mkv").video)
+    split, crop, over = ctx.graph.chains
+    assert "enable='between(t,0.000,3.000)'" in over and "if(lt(t,0.100)" in crop
+    with pytest.raises(ClippyError) as caught:
+        RegionStage().apply(CompileContext(FilterGraph(), tl, base(), AssetIndex([]), tmp_path), FilterGraph().input("x").video)
+    assert caught.value.key == "edit.follow_lost"
+
+
+def test_only_a_box_in_a_format_that_has_a_frame_can_follow():
+    tl = timeline()
+    assert hide(tl, [LEFT], track=1, follow=True).issues[0].key == "edit.follow_box"
+    assert hide(tl.evolve(format="16:9"), box=Box(x=0, y=0, w=0.2, h=0.2), follow=True).issues[0].key == "edit.follow_box"
+    with pytest.raises(ValueError):
+        RegionLayer(id="region-1", effect="blur", track=1, base="k", follow=True)

@@ -223,6 +223,7 @@ class RegionLayer(BaseLayer):
     box: Box | None = None
     track: int | None = Field(None, ge=0)
     base: str | None = Field(None, max_length=32)
+    follow: bool = False
     strength: float = Field(0.6, ge=0.05, le=1)
 
     @model_validator(mode="after")
@@ -231,6 +232,8 @@ class RegionLayer(BaseLayer):
             raise ValueError("give either a box or a face track")
         if self.track is not None and self.base is None:
             raise ValueError("a face track belongs to the picture it was found in")
+        if self.follow and self.box is None:
+            raise ValueError("only a box is followed by the tracker")
         return self
 
 

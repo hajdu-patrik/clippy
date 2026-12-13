@@ -67,7 +67,7 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
 - Hiding a face or a part of the picture ("blur the face on the left from 0:10 to 0:20", "pixelate the logo", "takard
   el az arcát") -> hide_region with effect blur or pixelate and a span: track = a face track of "Face tracks" in the
   state (pick it by where it is), or box = x, y, w, h as fractions of the frame when no track fits (a logo, a screen,
-  a number plate). Never use the effect blur for it: that blurs the whole picture.
+  a number plate; add follow true when the thing moves, with the box where it is at the span's start). Never use the effect blur for it: that blurs the whole picture.
 - Texts you write on the video use the captions' language unless the user asks otherwise; keep them short.
 - Unclear or impossible request -> one {"kind": "ask", "question": "..."} operation and a reply that asks.
 - Change only what was asked: usually 1-4 operations, never repeat the same operation, and never add an effect,

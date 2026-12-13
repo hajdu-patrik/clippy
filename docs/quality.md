@@ -232,6 +232,15 @@ shares of the patch's short side (blur 10 to 30 %, blocks 8 to 20 %, by the stre
 calibrated on real footage. A clip whose base was rendered before this change has no tracks until its base is rendered
 again (a box works at once).
 
+A box over something that is not a face (a logo, a number plate) can follow it as it moves: `follow` true, with the box
+where the thing is at the span's start. At render time the base's frames of the span are read at a quarter of the frame's
+size and go through a tracker (`clippy/tracking.py`: a `Tracker` starts from a box on one frame, and for each next frame
+gives a box and a confidence). The baseline is template matching with OpenCV in a window around the last box (the window
+grows while the target is lost, the template follows slow changes only while the match is strong); the thing counts as
+lost under a normalised correlation of 0.6, and the patch then stays where it was last seen to the end of the span.
+OpenCV's own `TrackerMIL` is in the installed build, but it reports no confidence and keeps answering "found" after the
+target has left the frame, so it is not used. No optional tracker package is imported or needed.
+
 ## Modes of a generate job
 
 A generate job takes an optional `mode` (`clippy/modes.py`); without one it is `podcast_clip`, the picker as it always
