@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
-from ...captions import caption_size
+from ...captions import caption_size, normalize_hex, normalize_highlight
 from ...tools import ClippyError
 from ..changes import Change
-from ..timeline import HEX_COLOR, HIGHLIGHTS, TEXT_ANIMATIONS, CaptionLayer, TextLayer, TextStyle, Timeline, WordFix
+from ..timeline import HEX_COLOR, TEXT_ANIMATIONS, CaptionLayer, TextLayer, TextStyle, Timeline, WordFix
 from ..timeref import Span, fold
 from . import Applied, EditContext, Operation, operation
 from .placement import CAPTION_HEIGHTS, Position, place
@@ -19,18 +19,29 @@ HOOK_STYLE = TextStyle(size=82)
 
 
 class TextLook(Operation):
-    """Optional style fields shared by the text operations; unset fields keep the current look. animation: how the
-    text appears (none, fade, pop, slide, typewriter)."""
+    """Optional style fields shared by the text operations; unset fields keep the current look. color and box_color
+    accept #RRGGBB hex or colour names (red, orange, yellow, white, black, piros, narancs...). animation: none, fade,
+    pop, slide, typewriter."""
 
     kind: str
+    font: str | None = Field(None, max_length=40)
     size: int | None = Field(None, ge=16, le=220)
     color: str | None = Field(None, pattern=HEX_COLOR)
     box: bool | None = None
+    box_color: str | None = Field(None, pattern=HEX_COLOR)
     uppercase: bool | None = None
     animation: Literal[TEXT_ANIMATIONS] | None = None
 
+    @field_validator("color", "box_color", mode="before")
+    @classmethod
+    def _clean_color(cls, value):
+        if value is None:
+            return None
+        norm = normalize_hex(str(value))
+        return norm if norm is not None else value
+
     def styled(self, style: TextStyle) -> TextStyle:
-        changes = {k: getattr(self, k) for k in ("size", "color", "box", "uppercase", "animation")
+        changes = {k: getattr(self, k) for k in ("font", "size", "color", "box", "box_color", "uppercase", "animation")
                    if getattr(self, k) is not None}
         return style.evolve(**changes)
 
@@ -119,17 +130,43 @@ class SetCta(RoleText):
 @operation
 class StyleCaptions(Operation):
     """size is the exact size, only for a number the user names; for bigger or smaller use scale, a multiplier of the
-    current size (1.25 = bigger, 0.8 = smaller), never both."""
+    current size (1.25 = bigger, 0.8 = smaller), never both. highlight is the active word colour (preset name or
+    #RRGGBB), color is the base text colour (#RRGGBB or name), position is vertical height 0.1..0.95 from top."""
 
     kind: Literal["style_captions"] = "style_captions"
     visible: bool | None = None
     font: str | None = Field(None, max_length=40)
     size: int | None = Field(None, ge=24, le=160)
     scale: float | None = Field(None, ge=0.5, le=2.0)
-    highlight: Literal[HIGHLIGHTS] | None = None
+    highlight: str | None = None
+    color: str | None = Field(None, pattern=HEX_COLOR)
+    outline_color: str | None = Field(None, pattern=HEX_COLOR)
+    outline_width: int | None = Field(None, ge=0, le=20)
+    box: bool | None = None
+    box_color: str | None = Field(None, pattern=HEX_COLOR)
+    speaker_colors: bool | None = None
     uppercase: bool | None = None
     height: Literal["high", "middle", "low"] | None = None
+    position: float | None = Field(None, ge=0.1, le=0.95)
     language: Literal["hu", "en", "spoken"] | None = None
+
+    @field_validator("highlight", mode="before")
+    @classmethod
+    def _clean_highlight(cls, value):
+        if value is None:
+            return None
+        norm = normalize_highlight(str(value))
+        if norm is None:
+            raise ValueError(f"invalid highlight colour: {value!r}")
+        return norm
+
+    @field_validator("color", "outline_color", "box_color", mode="before")
+    @classmethod
+    def _clean_cap_color(cls, value):
+        if value is None:
+            return None
+        norm = normalize_hex(str(value))
+        return norm if norm is not None else value
 
     @model_validator(mode="after")
     def _one_size(self):
@@ -139,13 +176,15 @@ class StyleCaptions(Operation):
 
     def apply(self, timeline: Timeline, ctx: EditContext) -> Applied:
         old = next(iter(timeline.layers_of("captions")), None)
-        update = {k: getattr(self, k) for k in ("visible", "font", "size", "highlight", "uppercase")
+        update = {k: getattr(self, k)
+                  for k in ("visible", "font", "size", "highlight", "color", "outline_color", "outline_width",
+                            "box", "box_color", "speaker_colors", "uppercase", "position")
                   if getattr(self, k) is not None}
         if self.scale is not None:
             update["size"] = caption_size((old or CaptionLayer(id="captions")).size * self.scale)
         if self.language is not None:
             update["language"] = None if self.language == "spoken" else self.language
-        if self.height is not None:
+        if self.height is not None and self.position is None:
             update["position"] = CAPTION_HEIGHTS[self.height]
         if old is None:
             layer = CaptionLayer(id="captions", **update)

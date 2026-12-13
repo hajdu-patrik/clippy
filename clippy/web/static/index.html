@@ -789,6 +789,99 @@
       </div>
     </form>
   </dialog>
+  <dialog class="settings-dialog" id="statsDialog" aria-labelledby="statsTitle">
+    <form method="dialog" id="statsForm">
+      <h2 id="statsTitle" data-i18n="stats.titlePlain">Post performance</h2>
+      <p class="hint" data-i18n="stats.hint">Enter or update the post's views, likes, shares, saves and new followers so Clippy learns what works best.</p>
+      <div class="post-options">
+        <div><label for="statsViews" data-i18n="stats.views">Views</label><input class="field" id="statsViews" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+        <div><label for="statsLikes" data-i18n="stats.likes">Likes</label><input class="field" id="statsLikes" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+        <div><label for="statsComments" data-i18n="stats.comments">Comments</label><input class="field" id="statsComments" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+        <div><label for="statsShares" data-i18n="stats.shares">Shares</label><input class="field" id="statsShares" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+        <div><label for="statsSaved" data-i18n="stats.saved">Saves</label><input class="field" id="statsSaved" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+        <div><label for="statsSubs" data-i18n="stats.followers">New followers</label><input class="field" id="statsSubs" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+      </div>
+      <div class="dialog-btns">
+        <button type="button" class="btn ghost" id="statsCancel" data-i18n="settings.cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="statsSend" data-i18n="stats.save">Save metrics</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="settings-dialog studio-dialog sheet" id="styleDialog" aria-labelledby="styleTitle">
+    <form method="dialog" id="styleForm">
+      <h2 id="styleTitle" data-i18n="style.titlePlain">Appearance</h2>
+      <p class="hint" id="styleNote" data-i18n="style.hintClean">Adjust caption position, colours and font live. Only appearance changes; clip content stays identical.</p>
+      <div class="studio-layout">
+        <div class="studio-preview-col">
+          <div class="studio-stage" id="styleStage">
+            <video class="studio-video" id="styleVideo" controls playsinline preload="metadata"></video>
+            <div class="studio-safe" id="styleSafeZone" hidden aria-hidden="true">
+              <div class="studio-safe-rail"><i></i><i></i><i></i></div>
+              <div class="studio-safe-bottom"><i></i><i></i></div>
+            </div>
+            <div class="studio-text-overlays" id="styleLiveTexts" aria-hidden="true"></div>
+            <p class="studio-cap" id="styleLiveCap" aria-hidden="true"></p>
+          </div>
+          <label class="check inline studio-safe-toggle"><input type="checkbox" id="styleSafeToggle"><span data-i18n="style.safeZones">Show platform safe zones</span></label>
+        </div>
+        <div class="studio-controls-col">
+          <div class="studio-checks">
+            <label class="check inline"><input type="checkbox" id="styleVisible" checked><span data-i18n="style.showCaptions">Show captions</span></label>
+            <label class="check inline"><input type="checkbox" id="styleUppercase" checked><span data-i18n="style.uppercase">Uppercase</span></label>
+            <label class="check inline"><input type="checkbox" id="styleSpeakerColors" checked><span data-i18n="style.speakerColors">Speaker colours</span></label>
+          </div>
+          <div class="studio-field">
+            <label for="styleFont" data-i18n="style.font">Font</label>
+            <select id="styleFont"></select>
+          </div>
+          <div class="studio-field">
+            <label for="styleSize" data-i18n="style.size">Font size</label>
+            <div class="range"><input id="styleSize" type="range" min="56" max="100" value="84"><output for="styleSize">84 px</output></div>
+          </div>
+          <div class="studio-field">
+            <label for="stylePos" data-i18n="style.position">Vertical position</label>
+            <div class="range"><input id="stylePos" type="range" min="10" max="92" value="71"><output for="stylePos">71%</output></div>
+            <div class="pos-presets" id="stylePosPresets"></div>
+          </div>
+          <div class="studio-field">
+            <label for="styleHlPicker" data-i18n="style.highlightColor">Highlight colour</label>
+            <div class="color-row">
+              <div class="swatch-grid" id="styleHlSwatches"></div>
+              <input class="color-input" id="styleHlPicker" type="color" value="#FFF000" aria-label="Custom highlight colour">
+            </div>
+          </div>
+          <div class="studio-field">
+            <label for="styleTextPicker" data-i18n="style.textColor">Text colour</label>
+            <div class="color-row">
+              <div class="swatch-grid" id="styleTextSwatches"></div>
+              <input class="color-input" id="styleTextPicker" type="color" value="#FFFFFF" aria-label="Custom text colour">
+            </div>
+          </div>
+          <div class="studio-field">
+            <label class="check inline"><input type="checkbox" id="styleBox"><span data-i18n="style.box">Background box behind captions</span></label>
+            <div class="studio-inline-colors" id="styleOutlineWrap">
+              <label for="styleOutlinePicker" data-i18n="style.outlineColor">Outline colour</label>
+              <input class="color-input" id="styleOutlinePicker" type="color" value="#000000">
+              <div class="range"><input id="styleOutline" type="range" min="0" max="16" value="7"><output for="styleOutline">7 px</output></div>
+            </div>
+            <div class="studio-inline-colors" id="styleBoxWrap" hidden>
+              <label for="styleBoxPicker" data-i18n="style.boxColor">Box colour</label>
+              <input class="color-input" id="styleBoxPicker" type="color" value="#000000">
+            </div>
+          </div>
+          <div class="studio-field" id="styleTextsBox" hidden>
+            <label data-i18n="style.textLayers">Overlay texts</label>
+            <div class="studio-texts-list" id="styleTextsList"></div>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-btns">
+        <button type="button" class="btn ghost" id="styleSaveKit" data-i18n="style.saveKit">Save to Brand kit</button>
+        <button type="button" class="btn ghost" id="styleCancel" data-i18n="settings.cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="styleApply" data-i18n="style.apply">Apply look</button>
+      </div>
+    </form>
+  </dialog>
   <div class="drop-overlay" id="dropOverlay" hidden><div><svg aria-hidden="true"><use href="#i-clip"/></svg>
     <span data-i18n="attach.drop">Drop files to attach</span></div></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

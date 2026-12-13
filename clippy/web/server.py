@@ -173,6 +173,49 @@ class PostLink(BaseModel):
     url: str = Field(min_length=8, max_length=500)
 
 
+class PostStatsPatch(BaseModel):
+    views: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    likes: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    comments: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    shares: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    saved: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    subscribers: int | None = Field(default=None, ge=0, le=2_000_000_000)
+    watched: float | None = Field(default=None, ge=0, le=1.5)
+    hold: float | None = Field(default=None, ge=0, le=1.5)
+
+
+class CaptionAppearance(BaseModel):
+    visible: bool | None = None
+    font: str | None = Field(default=None, max_length=40)
+    size: int | None = Field(default=None, ge=24, le=160)
+    highlight: str | None = Field(default=None, max_length=20)
+    color: str | None = Field(default=None, max_length=20)
+    outline_color: str | None = Field(default=None, max_length=20)
+    outline_width: int | None = Field(default=None, ge=0, le=20)
+    box: bool | None = None
+    box_color: str | None = Field(default=None, max_length=20)
+    speaker_colors: bool | None = None
+    uppercase: bool | None = None
+    position: float | None = Field(default=None, ge=0.1, le=0.95)
+
+
+class TextAppearance(BaseModel):
+    layer: str = Field(min_length=1, max_length=40)
+    font: str | None = Field(default=None, max_length=40)
+    size: int | None = Field(default=None, ge=16, le=220)
+    color: str | None = Field(default=None, max_length=20)
+    box: bool | None = None
+    box_color: str | None = Field(default=None, max_length=20)
+    uppercase: bool | None = None
+    animation: Literal["none", "fade", "pop", "slide", "typewriter"] | None = None
+    position: Literal["top", "center", "bottom", "top-left", "top-right", "bottom-left", "bottom-right"] | None = None
+
+
+class ClipAppearanceBody(BaseModel):
+    captions: CaptionAppearance | None = None
+    texts: list[TextAppearance] = Field(default_factory=list, max_length=10)
+
+
 class CampaignPost(BaseModel):
     clipper: str = Field(default="", max_length=60)
     url: str = Field(min_length=8, max_length=500)
@@ -539,6 +582,16 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     def clip_timeline(chat_id: int, number: int):
         return chats.timeline(chat_id, number)
 
+    @app.get("/api/chats/{chat_id}/clips/{number}/appearance")
+    def get_clip_appearance(chat_id: int, number: int):
+        return chats.appearance(chat_id, number)
+
+    @app.post("/api/chats/{chat_id}/clips/{number}/appearance")
+    def apply_clip_appearance(chat_id: int, number: int, body: ClipAppearanceBody):
+        cap = body.captions.model_dump(exclude_none=True) if body.captions is not None else None
+        texts = [t.model_dump(exclude_none=True) for t in body.texts]
+        return chats.apply_appearance(chat_id, number, cap, texts)
+
     @app.post("/api/chats/{chat_id}/clips/{number}/undo")
     def undo_clip(chat_id: int, number: int):
         return chats.undo(chat_id, number)
@@ -560,6 +613,10 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     @app.delete("/api/chats/{chat_id}/clips/{number}/posts/{post_id}")
     def unlink_clip_post(chat_id: int, number: int, post_id: int):
         return {"ok": chats.unlink_post(chat_id, number, post_id)}
+
+    @app.patch("/api/chats/{chat_id}/clips/{number}/posts/{post_id}/stats")
+    def update_clip_post_stats(chat_id: int, number: int, post_id: int, body: PostStatsPatch):
+        return chats.update_post_stats(chat_id, number, post_id, body.model_dump(exclude_none=True))
 
     @app.get("/api/schedule")
     def get_schedule():
@@ -795,6 +852,13 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         if target is None:
             raise HTTPException(404, "No such file")
         return FileResponse(target)
+
+    @app.get("/media/{chat_id}/base/{number}")
+    async def base_preview_media(chat_id: int, number: int):
+        target = await run_in_threadpool(chats.base_preview_file, chat_id, number)
+        if target is None:
+            raise HTTPException(404, "No such preview")
+        return FileResponse(target, media_type="video/mp4")
 
     @app.get("/media/{chat_id}/{name}")
     def clip_media(chat_id: int, name: str):

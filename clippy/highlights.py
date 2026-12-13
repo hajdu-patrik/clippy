@@ -8,7 +8,7 @@ import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import claims, content, i18n, packaging, playbook, tournament, vision
+from . import claims, content, i18n, packaging, playbook, tournament, validation, vision
 from .asking import ask_cached
 from .boundaries import Boundaries, ceiling, end_time, start_time
 from .llm import LLM, thinks
@@ -57,9 +57,9 @@ SPEAKERS_RULE = """
 Each line starts with its speaker (A, B…), told apart by their voices: a strong moment is often an exchange
 between two of them (a question and its answer, a joke and the laugh, a disagreement)."""
 PEAK_REASON = "reaction peak"
-LESSONS_RULE = ("\n\nHow this creator's posted clips did so far, against their usual views and their usual share "
-                "of viewers still watching after the first 3 seconds (a soft preference: a clearly better moment "
-                "still wins):\n")
+LESSONS_RULE = ("\n\nHow this creator's posted clips did so far across views, likes, shares, saves, new followers "
+                "and 3-second retention (a soft preference: prefer patterns that worked and avoid patterns that "
+                "underperformed, while a clearly better moment still wins):\n")
 PEAK_LEAD = 0.6
 REFINE_BEFORE = 30.0
 REFINE_AFTER = 15.0
@@ -1169,6 +1169,7 @@ def find_highlights(transcript: dict, llm: LLM, max_clips: int = 5, min_len: flo
             for c in chosen:
                 if not c.reason.startswith(PEAK_REASON) and _heard(c, old) != _heard(c, words):
                     _snap(c, words, min_len, max_len, bounds)
+    chosen = validation.validate_clips(smart, chosen, words, bounds, min_len, max_len, language, chosen, screen, spare)
     if on_polish is not None and chosen:
         words = on_polish(smart, chosen, words)
     untitled = [c for c in chosen if not c.description]

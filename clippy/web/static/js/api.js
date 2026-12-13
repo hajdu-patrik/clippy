@@ -89,6 +89,11 @@ export const api = {
     request(`/api/chats/${id}/clips/${number}/posts`, { method: "POST", body: JSON.stringify({ url }) }),
   unlinkPost: (id, number, postId) =>
     request(`/api/chats/${id}/clips/${number}/posts/${postId}`, { method: "DELETE" }),
+  updatePostStats: (id, number, postId, body) =>
+    request(`/api/chats/${id}/clips/${number}/posts/${postId}/stats`, { method: "PATCH", body: JSON.stringify(body) }),
+  clipAppearance: (id, number) => request(`/api/chats/${id}/clips/${number}/appearance`),
+  applyAppearance: (id, number, body) =>
+    request(`/api/chats/${id}/clips/${number}/appearance`, { method: "POST", body: JSON.stringify(body) }),
   cancelScheduled: (id) => request(`/api/scheduled/${id}`, { method: "DELETE" }),
   reschedule: (id, at) => request(`/api/scheduled/${id}`, { method: "PATCH", body: JSON.stringify({ at }) }),
   schedule: () => request("/api/schedule"),

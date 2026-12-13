@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import claims, highlights, i18n, packaging, topics, tournament
+from . import claims, highlights, i18n, packaging, topics, tournament, validation
 from .boundaries import COMPLETE_PAUSE, NONE, Boundaries
 from .highlights import Clip, find_highlights
 from .llm import think_mode
@@ -25,12 +25,13 @@ RECALL_AT = (1, 3, 5)
 OVERLAP = 0.5
 WORD_SLACK = 0.1
 DEFAULTS = {"clips": 5, "min_len": 20.0, "max_len": 90.0}
-STEPS = ("topics", "windows", "compare", "rerank", "starts", "ends", "texts", "packaging", "claims", "polish",
-         "proofread", "other")
+STEPS = ("topics", "windows", "compare", "rerank", "starts", "ends", "validate", "texts", "packaging", "claims",
+         "polish", "proofread", "other")
 STEP_SCHEMAS = {"CLIPS_SCHEMA": "windows", "RERANK_SCHEMA": "rerank", "EDGES_SCHEMA": "starts",
                 "ENDINGS_SCHEMA": "ends", "TEXTS_SCHEMA": "texts", "POLISH_SCHEMA": "polish",
                 "PROOFREAD_SCHEMA": "proofread"}
 MODULE_SCHEMAS = ((topics, "TOPICS_SCHEMA", "topics"), (tournament, "GROUP_SCHEMA", "compare"),
+                  (validation, "VALIDATE_SCHEMA", "validate"),
                   (packaging, "PACKAGING_SCHEMA", "packaging"), (packaging, "REWRITE_SCHEMA", "claims"),
                   (claims, "CLAIMS_SCHEMA", "claims"))
 SIGNAL_KINDS = ("vc", "v", "c", "")

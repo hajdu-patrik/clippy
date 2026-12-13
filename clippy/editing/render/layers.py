@@ -272,8 +272,10 @@ class TextStage(VideoStage):
         words: list[dict] = []
         if captions is not None and captions.visible:
             style = CaptionStyle(font=captions.font, size=captions.size, highlight=captions.highlight,
-                                 uppercase=captions.uppercase, margin_v=round((1 - captions.position) * h),
-                                 max_chars=28 if w > h else 18)
+                                 text_color=captions.color, outline_color=captions.outline_color,
+                                 outline_width=captions.outline_width, box=captions.box, box_color=captions.box_color,
+                                 speaker_colors=captions.speaker_colors, uppercase=captions.uppercase,
+                                 margin_v=round((1 - captions.position) * h), max_chars=28 if w > h else 18)
             words = ctx.words
         texts = tuple(self._event(ctx, layer) for layer in ctx.timeline.layers_of("text"))
         if not words and not texts:

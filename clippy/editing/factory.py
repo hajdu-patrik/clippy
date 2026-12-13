@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from ..captions import caption_position, caption_size
+from ..captions import caption_position, caption_size, normalize_highlight
 from .operations.placement import place
 from .operations.text import HOOK_STYLE, TEXT_WIDTH
-from .timeline import HIGHLIGHTS, LAYOUTS, AudioMaster, Camera, CaptionLayer, Cut, TextLayer, TimeRange, Timeline
+from .timeline import LAYOUTS, AudioMaster, Camera, CaptionLayer, Cut, TextLayer, TimeRange, Timeline
 
 
 def timeline_from_clip(clip: dict, options: dict, version: int = 1) -> Timeline:
@@ -14,7 +14,7 @@ def timeline_from_clip(clip: dict, options: dict, version: int = 1) -> Timeline:
     chosen = {"size": caption_size(o.get("caption_size")), "position": caption_position(o.get("caption_position"))}
     layers = [CaptionLayer(
         id="captions", font=str(o.get("font") or "Arial Black")[:40],
-        highlight=o.get("highlight") if o.get("highlight") in HIGHLIGHTS else "yellow",
+        highlight=normalize_highlight(o.get("highlight")) or "yellow",
         uppercase=bool(o.get("uppercase", True)), language=o.get("captions") if o.get("captions") in ("hu", "en") else None,
         **{k: v for k, v in chosen.items() if v is not None},
     )]

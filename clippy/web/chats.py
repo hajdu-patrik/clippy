@@ -3,23 +3,30 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+import time
 from typing import Callable
 
+from ..captions import CAPTION_POSITIONS, CAPTION_SIZES, highlight_hex
 from ..concurrency import SOURCE
-from .. import i18n, streamers
+from .. import feedback, i18n, streamers
 from ..download import require_public_url
 from ..editing.assets import Asset, AssetKind, AssetService
+from ..editing.render.base import BaseStore
 from ..editing.repository import TimelineRepository
+from ..editing.timeline import CaptionLayer
+from ..editing.timeref import corrected
 from ..llm import LLM
 from ..publish.registry import LABELS, POSTING
 from ..publish.stats import post_of_link
 from ..storage import Storage
-from ..tools import ClippyError
+from ..tools import ClippyError, atomic_path, ffmpeg_path
 from . import agent
 from . import results, schedule
 from .clips import ClipLibrary, ClipPresenter
 from .hub import Hub
 from .jobs import Runner
+from .kit import StyleKit
 from .texts import NEW_TITLE, PLACEHOLDER_TITLE
 from .daily import DEFAULT_AT, daily_settings
 from .watch import generate_payload, watch_settings
@@ -142,6 +149,103 @@ class ChatService:
         if row is None:
             raise NotFound(number)
         return TimelineRepository(self.db).of(row, chat.get("options") or {}).model_dump(mode="json")
+
+    def appearance(self, chat_id: int, number: int) -> dict:
+        """Current visual styling (captions + text layers), timed words, and clean preview URL for a finished clip."""
+        chat = self.get(chat_id)
+        row = self.db.current_clip(chat_id, number)
+        if row is None:
+            raise NotFound(number)
+        tl = TimelineRepository(self.db).of(row, chat.get("options") or {})
+        cap = next(iter(tl.layers_of("captions")), None) or CaptionLayer(id="captions", visible=False)
+        base = BaseStore(self.storage.chat_base(chat_id)).get(tl.base_key())
+        words = corrected(base.words, cap.fixes) if base is not None else []
+        preview_url = (f"/media/{int(chat_id)}/base/{int(number)}?k={tl.base_key()}"
+                       if base is not None and base.video.is_file() else None)
+        kit = StyleKit(self.storage).present()
+        texts = [{
+            "id": l.id, "role": l.role, "text": l.text,
+            "font": l.style.font, "size": l.style.size, "color": l.style.color,
+            "box": l.style.box, "box_color": l.style.box_color,
+            "uppercase": l.style.uppercase, "animation": l.style.animation,
+            "x": l.transform.x, "y": l.transform.y,
+        } for l in tl.layers_of("text")]
+        return {
+            "number": row["number"], "version": row["version"],
+            "frame": list(tl.size), "format": tl.format,
+            "duration": float((row.get("info") or {}).get("duration_out") or (base.duration if base else 0.0)),
+            "mp4": self.presenter.media.url_for(chat_id, row.get("mp4")),
+            "jpg": self.presenter.media.url_for(chat_id, row.get("jpg")),
+            "preview_url": preview_url,
+            "words": [{"word": w["word"], "start": round(float(w["start"]), 3), "end": round(float(w["end"]), 3),
+                       **({"speaker": w["speaker"]} if w.get("speaker") else {})} for w in words],
+            "captions": {
+                "visible": cap.visible, "font": cap.font, "size": cap.size,
+                "highlight": cap.highlight, "highlight_hex": highlight_hex(cap.highlight),
+                "color": cap.color, "outline_color": cap.outline_color, "outline_width": cap.outline_width,
+                "box": cap.box, "box_color": cap.box_color, "speaker_colors": cap.speaker_colors,
+                "uppercase": cap.uppercase, "position": cap.position,
+            },
+            "texts": texts,
+            "fonts": kit["fonts"], "highlights": kit["highlights"], "colors": kit["colors"],
+            "limits": {"caption_size": list(CAPTION_SIZES), "caption_position": list(CAPTION_POSITIONS)},
+        }
+
+    def apply_appearance(self, chat_id: int, number: int, captions: dict | None, texts: list[dict] | None) -> dict:
+        self.get(chat_id)
+        if self.db.current_clip(chat_id, number) is None:
+            raise NotFound(number)
+        job = self.runner.submit(chat_id, "style", {"clips": [number], "captions": captions or {},
+                                                    "texts": texts or []})
+        return {"job": job.id}
+
+    def base_preview_file(self, chat_id: int, number: int) -> Path | None:
+        """Fast stream-copied MP4 preview of the clip's caption-free base video, served via MediaStore."""
+        chat = self.get(chat_id)
+        row = self.db.current_clip(chat_id, number)
+        if row is None:
+            return None
+        tl = TimelineRepository(self.db).of(row, chat.get("options") or {})
+        key = tl.base_key()
+        existing = self.presenter.media.resolve_base(chat_id, key)
+        if existing is not None:
+            return existing
+        base = BaseStore(self.storage.chat_base(chat_id)).get(key)
+        if base is None or not base.video.is_file():
+            return None
+        target = self.storage.chat_base(chat_id) / f"{key}.preview.mp4"
+        try:
+            with atomic_path(target) as tmp:
+                subprocess.run(
+                    [ffmpeg_path(), "-hide_banner", "-y", "-loglevel", "error", "-i", str(base.video),
+                     "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(tmp)],
+                    check=True, capture_output=True, timeout=30)
+        except Exception:
+            return None
+        return self.presenter.media.resolve_base(chat_id, key)
+
+    def update_post_stats(self, chat_id: int, number: int, post_id: int, patch: dict) -> dict:
+        """Saves creator-entered metrics (views, likes, comments, shares, saves, new followers) on a clip's post."""
+        self.get(chat_id)
+        post = self.db.get_post(chat_id, number, post_id)
+        if post is None:
+            raise NotFound(post_id)
+        stats = dict(post.get("stats") or {})
+        for k in ("views", "likes", "comments", "shares", "saved", "subscribers"):
+            if patch.get(k) is not None:
+                stats[k] = max(0, int(patch[k]))
+        for k in ("watched", "hold"):
+            if patch.get(k) is not None:
+                stats[k] = round(max(0.0, min(1.5, float(patch[k]))), 3)
+        self.db.set_post_stats(post_id, stats, time.time())
+        try:
+            feedback.save_playbook(self.storage, results.lessons(results.insights(self.db)))
+        except OSError:
+            pass
+        self._show_clip(chat_id, number)
+        self.hub.publish(None, {"type": "results"})
+        row = self.db.current_clip(chat_id, number)
+        return self.presenter.present(row, current=True) if row else {"ok": True}
 
     def undo(self, chat_id: int, number: int) -> dict:
         self.get(chat_id)

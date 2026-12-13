@@ -63,16 +63,25 @@ function profileRow(p) {
 }
 
 function platformRow(p) {
-  const nums = [["pfClips", p.posts], ["pfViews", p.views], ["pfLikes", p.likes], ["pfComments", p.comments]]
-    .map(([key, n]) => `<span>${esc(t(`results.${key}`, { n: fmtNum(n) }))}</span>`).join("");
+  const cols = [["pfClips", p.posts], ["pfViews", p.views], ["pfLikes", p.likes], ["pfComments", p.comments]];
+  if (p.shares) cols.push(["pfShares", p.shares]);
+  if (p.saved) cols.push(["pfSaved", p.saved]);
+  if (p.subscribers) cols.push(["pfFollowers", p.subscribers]);
+  const nums = cols.map(([key, n]) => `<span>${esc(t(`results.${key}`, { n: fmtNum(n) }))}</span>`).join("");
   return `<li class="platform-row">${platformIcon(p.platform)}<b>${esc(LABELS[p.platform] || p.platform)}</b><span class="platform-nums">${nums}</span></li>`;
 }
 
 const fmtNum = (n) => intl("NumberFormat").format(Number(n || 0));
 
 function findingRow(f) {
-  const detail = [t("results.count", { n: f.count }),
-    f.watched != null ? t("results.watchedShort", { p: Math.round(100 * f.watched) }) : ""].filter(Boolean).join(" · ");
+  const detail = [
+    t("results.count", { n: f.count }),
+    f.watched != null ? t("results.watchedShort", { p: Math.round(100 * f.watched) }) : "",
+    f.engagement != null ? t("results.engagement", { p: (100 * f.engagement).toFixed(1) }) : "",
+    f.share_rate ? t("results.shareRate", { p: (100 * f.share_rate).toFixed(2) }) : "",
+    f.save_rate ? t("results.saveRate", { p: (100 * f.save_rate).toFixed(2) }) : "",
+    f.follow_rate ? t("results.followRate", { p: (100 * f.follow_rate).toFixed(2) }) : "",
+  ].filter(Boolean).join(" · ");
   return `<li class="finding ${f.factor >= 1 ? "up" : "down"}">
     <span>${esc(t(`results.dim.${f.dimension}`, { value: valueText(f) }))}<small>${esc(detail)}</small></span>
     <b>${esc(t("results.factor", { x: fmtNum(f.factor) }))}</b></li>`;
@@ -92,6 +101,9 @@ function playbookRow(item, up) {
     item.artist || "",
     item.seconds ? `${Math.round(item.seconds)} s` : "",
     item.engagement != null ? t("results.engagement", { p: (100 * item.engagement).toFixed(1) }) : "",
+    item.shares ? t("results.pfShares", { n: fmtNum(item.shares) }) : "",
+    item.saved ? t("results.pfSaved", { n: fmtNum(item.saved) }) : "",
+    item.subscribers ? t("results.pfFollowers", { n: fmtNum(item.subscribers) }) : "",
     item.watched != null ? t("results.watchedShort", { p: Math.round(100 * item.watched) }) : "",
   ].filter(Boolean).join(" · ");
   return `<li class="finding ${up ? "up" : "down"}">
@@ -103,12 +115,16 @@ function renderOverviewBlocks() {
   const kpis = $("#resultsKpis");
   if (kpis && overview) {
     const totals = overview.totals || {};
-    kpis.innerHTML = totals.clips ? [
+    const cards = totals.clips ? [
       ["results.kpiClips", totals.clips],
       ["results.kpiViews", totals.views],
       ["results.kpiLikes", totals.likes],
       ["results.kpiComments", totals.comments],
-    ].map(([key, val]) => `<div class="kpi"><span>${esc(t(key))}</span><b>${esc(fmtNum(val))}</b></div>`).join("") : "";
+      ...(totals.shares ? [["results.kpiShares", totals.shares]] : []),
+      ...(totals.saved ? [["results.kpiSaved", totals.saved]] : []),
+      ...(totals.subscribers ? [["results.kpiFollowers", totals.subscribers]] : []),
+    ] : [];
+    kpis.innerHTML = cards.map(([key, val]) => `<div class="kpi"><span>${esc(t(key))}</span><b>${esc(fmtNum(val))}</b></div>`).join("");
   }
   const plats = overview?.platforms || [];
   $("#resultsPlatformsBox").hidden = !plats.length;

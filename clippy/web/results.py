@@ -176,31 +176,70 @@ def holds(ripe: list[dict]) -> tuple[int, list[dict]]:
     return len(held), out[:TOP]
 
 
+def _has_rich_engagement(stats: dict) -> bool:
+    return bool(int(stats.get("shares") or 0) or int(stats.get("saved") or 0) or int(stats.get("subscribers") or 0)
+                or int(stats.get("likes") or 0) >= 5 or int(stats.get("comments") or 0) >= 3)
+
+
+def _views_of(stats: dict, measure_name: str) -> int:
+    return int(stats.get(measure_name) if stats.get(measure_name) is not None else stats.get("views") or 0)
+
+
+def _post_effect(stats: dict, measure_name: str, med_views: float, med_eng: float, rich_platform: bool) -> float:
+    """Composite log2 performance effect blending views with likes, comments, shares, saves and new followers."""
+    v_ratio = math.log2((_views_of(stats, measure_name) + 1) / (med_views + 1))
+    if not rich_platform:
+        return v_ratio
+    e_ratio = max(-2.5, min(2.5, math.log2((_engagement_score(stats) + 0.002) / (med_eng + 0.002))))
+    return 0.55 * v_ratio + 0.45 * e_ratio
+
+
 def insights(db, now: float | None = None) -> dict:
     """{"measured", "compared", "findings": [{dimension, value, factor, watched, count}], "held", "holds": [{dimension,
     value, hold, usual, count}]}: groups of at least two clips that did clearly better or worse than the creator's
-    usual in views, and openings that clearly keep more or fewer viewers past 3 s, strongest first."""
+    usual across views, likes, shares, saves and new followers, and openings that keep viewers past 3 s."""
     now = now or time.time()
     posts = [p for p in db.measured_posts() if p.get("stats")]
     ripe = [p for p in posts if now - p["created"] >= MIN_AGE]
     measure = measures(ripe)
-    medians = {platform: statistics.median([p["stats"].get(name, 0) for p in ripe if p["platform"] == platform])
+    medians = {platform: statistics.median([_views_of(p["stats"], name) for p in ripe if p["platform"] == platform])
                for platform, name in measure.items()}
-    groups: dict[tuple[str, str], list[tuple[float, float | None]]] = defaultdict(list)
+    rich_platforms = {pl: any(_has_rich_engagement(p["stats"]) for p in ripe if p["platform"] == pl) for pl in measure}
+    med_eng = {pl: max(0.002, statistics.median([_engagement_score(p["stats"]) for p in ripe if p["platform"] == pl]))
+               for pl in measure}
+    groups: dict[tuple[str, str], list[tuple[float, float, dict, str]]] = defaultdict(list)
     for p in ripe:
-        effect = math.log2((p["stats"].get(measure[p["platform"]], 0) + 1) / (medians[p["platform"]] + 1))
+        pl = p["platform"]
+        st = p["stats"]
+        effect = _post_effect(st, measure[pl], medians[pl], med_eng[pl], rich_platforms[pl])
+        w = _decay_weight(p["created"], now)
         for dimension, value in features(p).items():
-            groups[(dimension, value)].append((effect, p["stats"].get("watched")))
+            groups[(dimension, value)].append((effect, w, st, measure[pl]))
     findings = []
     if len(ripe) >= MIN_POSTS:
         for (dimension, value), items in groups.items():
-            mean = statistics.fmean(e for e, _ in items)
+            wsum = sum(w for _, w, _, _ in items) or 1.0
+            mean = sum(e * w for e, w, _, _ in items) / wsum
             if len(items) < MIN_GROUP or abs(mean) < MIN_EFFECT or len(items) == len(ripe):
                 continue
-            watched = [w for _, w in items if w is not None]
-            findings.append({"dimension": dimension, "value": value, "factor": round(2 ** mean, 2),
-                             "watched": round(statistics.fmean(watched), 2) if watched else None,
-                             "count": len(items)})
+            watched = [st["watched"] for _, _, st, _ in items if st.get("watched") is not None]
+            entry = {"dimension": dimension, "value": value, "factor": round(2 ** mean, 2),
+                     "watched": round(statistics.fmean(watched), 2) if watched else None,
+                     "count": len(items)}
+            if any(_has_rich_engagement(st) for _, _, st, _ in items):
+                engs = [_engagement_score(st) for _, _, st, _ in items]
+                entry["engagement"] = round(statistics.fmean(engs), 4)
+                views_tot = sum(max(1, _views_of(st, mn)) for _, _, st, mn in items)
+                shares_tot = sum(int(st.get("shares") or 0) for _, _, st, _ in items)
+                saved_tot = sum(int(st.get("saved") or 0) for _, _, st, _ in items)
+                subs_tot = sum(int(st.get("subscribers") or 0) for _, _, st, _ in items)
+                if shares_tot:
+                    entry["share_rate"] = round(shares_tot / views_tot, 4)
+                if saved_tot:
+                    entry["save_rate"] = round(saved_tot / views_tot, 4)
+                if subs_tot:
+                    entry["follow_rate"] = round(subs_tot / views_tot, 4)
+            findings.append(entry)
     findings.sort(key=lambda f: abs(math.log2(f["factor"])), reverse=True)
     held, kept = holds(ripe)
     return {"measured": len(posts), "compared": len(ripe), "findings": findings[:TOP], "held": held, "holds": kept}
@@ -219,11 +258,31 @@ def lessons(found: dict, dimensions: tuple[str, ...] = PICKING) -> str:
                 "layout": f"layout '{f['value']}'",
                 "variant": f"title variant '{f['value'].upper()}'"}[f["dimension"]]
 
+    def format_finding(f: dict) -> str:
+        extras = []
+        if f.get("watched") is not None:
+            extras.append(f"{round(100 * f['watched'])}% watched")
+        if f.get("engagement") is not None:
+            extras.append(f"{round(100 * f['engagement'], 1)}% engagement")
+        if f.get("share_rate"):
+            extras.append(f"{round(100 * f['share_rate'], 2)}% shares")
+        if f.get("save_rate"):
+            extras.append(f"{round(100 * f['save_rate'], 2)}% saves")
+        if f.get("follow_rate"):
+            extras.append(f"{round(100 * f['follow_rate'], 2)}% new followers")
+        suffix = f", {', '.join(extras)}" if extras else ""
+        return f"- {what(f)}: {f['factor']}x the usual performance{suffix} ({f['count']} clips)"
+
     lines = []
-    for f in found.get("findings") or []:
-        if f["dimension"] in dimensions:
-            watched = f", {round(100 * f['watched'])}% watched" if f.get("watched") is not None else ""
-            lines.append(f"- {what(f)}: {f['factor']}x the usual views{watched} ({f['count']} clips)")
+    relevant = [f for f in (found.get("findings") or []) if f["dimension"] in dimensions]
+    winners = [f for f in relevant if f["factor"] >= 1.0]
+    losers = [f for f in relevant if f["factor"] < 1.0]
+    if winners:
+        lines.append("What worked well (prefer moments like these):")
+        lines.extend(format_finding(f) for f in winners)
+    if losers:
+        lines.append("What underperformed (avoid these unless clearly exceptional):")
+        lines.extend(format_finding(f) for f in losers)
     for f in found.get("holds") or []:
         if f["dimension"] in dimensions:
             lines.append(f"- {what(f)}: {round(100 * f['hold'])} of 100 viewers still watching after the first 3 s, "
@@ -246,9 +305,9 @@ def unified_lessons(db, storage, dimensions: tuple[str, ...] = PICKING) -> str:
 
 def _engagement_score(stats: dict) -> float:
     views = max(1, int(stats.get("engaged") if stats.get("engaged") is not None else stats.get("views") or 0))
-    weighted = (int(stats.get("likes") or 0) + 3 * int(stats.get("comments") or 0)
-                + 4 * int(stats.get("shares") or 0) + 4 * int(stats.get("saved") or 0)
-                + 6 * int(stats.get("subscribers") or 0))
+    weighted = (int(stats.get("likes") or 0) + 2.5 * int(stats.get("comments") or 0)
+                + 4.0 * int(stats.get("shares") or 0) + 4.0 * int(stats.get("saved") or 0)
+                + 8.0 * int(stats.get("subscribers") or 0))
     return weighted / views
 
 
@@ -279,7 +338,7 @@ def overview(db, storage, now: float | None = None) -> dict:
     for p in posts:
         plat = p["platform"]
         slot = by_platform.setdefault(plat, {"platform": plat, "posts": 0, "views": 0, "likes": 0, "comments": 0,
-                                             "shares": 0, "saved": 0})
+                                             "shares": 0, "saved": 0, "subscribers": 0})
         st = p["stats"]
         slot["posts"] += 1
         slot["views"] += int(st.get("engaged") if st.get("engaged") is not None else st.get("views") or 0)
@@ -287,6 +346,7 @@ def overview(db, storage, now: float | None = None) -> dict:
         slot["comments"] += int(st.get("comments") or 0)
         slot["shares"] += int(st.get("shares") or 0)
         slot["saved"] += int(st.get("saved") or 0)
+        slot["subscribers"] += int(st.get("subscribers") or 0)
     outside = feedback.load(storage)
     owned = {(p["platform"], str(p["remote_id"])) for p in posts if p.get("remote_id")}
     outside_clips: set[str] = set()
@@ -294,13 +354,17 @@ def overview(db, storage, now: float | None = None) -> dict:
     for pid, post in outside["posts"].items():
         if not post["snapshots"] or (post["platform"], pid.rpartition(":")[2]) in owned:
             continue
-        seen, views, likes, comments = post["snapshots"][-1][:4]
+        seen, views, likes, comments, shares, saved, subs = feedback._snap_metrics(post["snapshots"][-1])
         slot = by_platform.setdefault(post["platform"], {"platform": post["platform"], "posts": 0, "views": 0,
-                                                         "likes": 0, "comments": 0, "shares": 0, "saved": 0})
+                                                         "likes": 0, "comments": 0, "shares": 0, "saved": 0,
+                                                         "subscribers": 0})
         slot["posts"] += 1
         slot["views"] += int(views)
         slot["likes"] += int(likes)
         slot["comments"] += int(comments)
+        slot["shares"] += int(shares)
+        slot["saved"] += int(saved)
+        slot["subscribers"] += int(subs)
         outside_clips.add(post["clip"])
         outside_seen = max(outside_seen, float(seen))
     hour_buckets: dict[int, list[tuple[float, float]]] = defaultdict(list)
@@ -334,11 +398,16 @@ def overview(db, storage, now: float | None = None) -> dict:
             "kind": "entity", "title": f"Feature {top['name']} next",
             "detail": f"{top['factor']}x usual views across {top['count']} clips.",
         })
-    for f in (base.get("findings") or [])[:3]:
+    for f in (base.get("findings") or [])[:4]:
         if f["factor"] >= 1.25:
             recommendations.append({
                 "kind": f["dimension"], "title": f"Double down on {f['dimension']}: {f['value']}",
-                "detail": f"{f['factor']}x usual views ({f['count']} clips).",
+                "detail": f"{f['factor']}x usual performance ({f['count']} clips).",
+            })
+        elif f["factor"] <= 0.75:
+            recommendations.append({
+                "kind": f["dimension"], "title": f"Avoid {f['dimension']}: {f['value']}",
+                "detail": f"{f['factor']}x usual performance ({f['count']} clips).",
             })
     if best_hours and best_hours[0]["factor"] >= 1.15:
         recommendations.append({
@@ -347,7 +416,8 @@ def overview(db, storage, now: float | None = None) -> dict:
         })
     last_read = max([float(p.get("stats_at") or 0.0) for p in posts] + [outside_seen])
     totals = {"clips": len(posts) + len(outside_clips)}
-    totals.update({k: sum(p[k] for p in by_platform.values()) for k in ("views", "likes", "comments")})
+    totals.update({k: sum(p[k] for p in by_platform.values())
+                   for k in ("views", "likes", "comments", "shares", "saved", "subscribers")})
     return {
         **base,
         "playbook": playbook,

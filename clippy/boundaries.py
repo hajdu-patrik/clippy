@@ -31,8 +31,12 @@ HANGING = frozenset({
     "the", "a", "an", "to", "of", "in", "on", "at", "for", "with", "from", "by", "into", "about", "my", "your", "his",
     "her", "our", "their", "its", "this", "these", "those", "is", "are", "was", "were", "be", "been", "am", "i", "you",
     "we", "they", "he", "she", "if", "than", "like", "um", "uh", "just", "very", "really", "gonna", "wanna", "kind",
+    "therefore", "however", "whether", "whereas", "while", "before", "after", "during", "between", "through",
+    "without", "although", "though", "unless", "until", "which", "that", "where", "when", "because", "cause",
     "az", "egy", "hogy", "ha", "mint", "is", "sem", "csak", "már", "még", "nagyon", "olyan", "ilyen", "ez", "ezt",
-    "azt", "én", "te", "ő", "mi", "ti", "ők", "volt", "van", "lesz", "ööö", "öö", "hát",
+    "azt", "én", "te", "ő", "mi", "ti", "ők", "volt", "van", "lesz", "ööö", "öö", "hát", "tehát", "szóval", "viszont",
+    "ugyanis", "például", "amikor", "mielőtt", "miközben", "hogyan", "miért", "melyik", "amelyik", "vagyis", "azaz",
+    "hiszen", "mivel", "ezért", "illetve", "valamint", "pedig", "akkor", "hanem", "amint", "ahol", "aki", "ami", "amit",
 }) | {w for w in ("and", "but", "or", "so", "because", "és", "de", "mert", "vagy", "meg")}
 ANSWER_GAP = 1.5
 CLAUSE_PAUSE = 4.0
@@ -390,3 +394,40 @@ class Boundaries:
         """The last word that ends by `t`."""
         i = bisect_right(self.ends, t + 0.05) - 1
         return i if i >= 0 else None
+
+    def span_issues(self, i0: int, i1: int) -> list[str]:
+        """Structural transcript issues on the word slice i0..i1 (mid-sentence cuts, dangling words, loops)."""
+        if i0 < 0 or i1 >= len(self.words) or i1 < i0:
+            return ["empty_span"]
+        issues: list[str] = []
+        if not self.opens[i0]:
+            issues.append("start_mid_sentence")
+        if _plain(self.words[i0]["word"]) in CONNECTORS and i0 > 0:
+            issues.append("dangling_start")
+        last_raw = self.words[i1]["word"].strip()
+        if self.level[i1] == NONE:
+            issues.append("end_mid_sentence")
+        if (not self._ends(i1) and _plain(last_raw) in HANGING) or last_raw.rstrip(_CLOSERS).endswith((",", ";", ":", "-", "—", "–")):
+            issues.append("hanging_end")
+        if self.asks(i1) and i1 + 1 < len(self.words):
+            issues.append("unanswered_question")
+        if self.signs_off(i1):
+            issues.append("sign_off_end")
+        text = " ".join(w["word"] for w in self.words[i0:i1 + 1])
+        if text.count('"') % 2 == 1 or text.count("„") != text.count("”"):
+            issues.append("unclosed_quote")
+        tokens = [_plain(w["word"]) for w in self.words[i0:i1 + 1] if _plain(w["word"])]
+        if len(tokens) >= 8:
+            for n in (1, 2, 3):
+                run = 1
+                for k in range(n, len(tokens) - n + 1, n):
+                    if tokens[k:k + n] == tokens[k - n:k]:
+                        run += 1
+                        if run >= 4:
+                            issues.append("hallucination_loop")
+                            break
+                    else:
+                        run = 1
+                if "hallucination_loop" in issues:
+                    break
+        return issues

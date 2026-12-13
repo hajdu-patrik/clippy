@@ -9,10 +9,12 @@ import hashlib
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from ..captions import normalize_hex, normalize_highlight
 
 HEX_COLOR = r"^#[0-9A-Fa-f]{6}$"
-HIGHLIGHTS = ("yellow", "green", "cyan", "red", "white")
+HIGHLIGHTS = ("yellow", "orange", "red", "green", "cyan", "blue", "purple", "white")
 LAYOUTS = ("auto", "face", "center", "blur", "stream", "split")
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "wipeleft", "wiperight", "slideleft", "slideright", "slideup",
                "slidedown", "circleopen", "circleclose", "zoomin", "dissolve", "smoothleft", "smoothright")
@@ -67,6 +69,15 @@ class TextStyle(Frozen):
     uppercase: bool = False
     animation: Literal[TEXT_ANIMATIONS] = "fade"
 
+    @field_validator("color", "box_color", mode="before")
+    @classmethod
+    def _clean_color(cls, value):
+        if isinstance(value, str):
+            norm = normalize_hex(value)
+            if norm is not None:
+                return norm
+        return value
+
 
 class ColorAdjust(Frozen):
     brightness: float = Field(0.0, ge=-1, le=1)
@@ -102,12 +113,35 @@ class CaptionLayer(BaseLayer):
     kind: Literal["captions"] = "captions"
     font: str = Field("Arial Black", max_length=40)
     size: int = Field(84, ge=24, le=160)
-    highlight: Literal[HIGHLIGHTS] = "yellow"
+    highlight: str = "yellow"
+    color: str = Field("#FFFFFF", pattern=HEX_COLOR)
+    outline_color: str = Field("#000000", pattern=HEX_COLOR)
+    outline_width: int = Field(7, ge=0, le=20)
+    box: bool = False
+    box_color: str = Field("#000000", pattern=HEX_COLOR)
+    speaker_colors: bool = True
     uppercase: bool = True
     position: float = Field(0.71, ge=0.1, le=0.95)
     visible: bool = True
     language: Literal["hu", "en"] | None = None
     fixes: tuple[WordFix, ...] = Field((), max_length=40)
+
+    @field_validator("highlight", mode="before")
+    @classmethod
+    def _clean_highlight(cls, value):
+        norm = normalize_highlight(value)
+        if norm is None:
+            raise ValueError(f"invalid highlight colour: {value!r}")
+        return norm
+
+    @field_validator("color", "outline_color", "box_color", mode="before")
+    @classmethod
+    def _clean_cap_color(cls, value):
+        if isinstance(value, str):
+            norm = normalize_hex(value)
+            if norm is not None:
+                return norm
+        return value
 
 
 class ImageLayer(BaseLayer):

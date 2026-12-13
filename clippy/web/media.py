@@ -8,6 +8,7 @@ from pathlib import Path
 from ..storage import Storage
 
 MEDIA_NAME = re.compile(r"^[\w.-]{1,160}\.(mp4|jpg)$")
+BASE_KEY = re.compile(r"^[0-9a-f]{16}$")
 
 
 class MediaStore:
@@ -27,6 +28,16 @@ class MediaStore:
             return None
         folder = self.storage.chat_clips(chat_id).resolve()
         target = (folder / name).resolve()
+        if target.parent != folder or not target.is_file():
+            return None
+        return target
+
+    def resolve_base(self, chat_id: int, key: str) -> Path | None:
+        """Resolves a chat's cached caption-free preview video strictly inside its base directory."""
+        if not BASE_KEY.fullmatch(key or ""):
+            return None
+        folder = self.storage.chat_base(chat_id).resolve()
+        target = (folder / f"{key}.preview.mp4").resolve()
         if target.parent != folder or not target.is_file():
             return None
         return target

@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 
 from .. import categories, i18n, playbook, streamers
-from ..captions import CAPTION_POSITIONS, CAPTION_SIZES, COLORS
+from ..captions import CAPTION_POSITIONS, CAPTION_SIZES, HEX_RE, normalize_hex
+from ..editing.timeline import HIGHLIGHTS
 from ..download import is_list_url
 from ..render import LAYOUTS
 from ..tools import fmt_ts
@@ -21,7 +22,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "cta": ("str", 80),
     "hook": ("bool",),
     "title_bar": ("bool",),
-    "highlight": ("enum", tuple(COLORS)),
+    "highlight": ("highlight",),
     "uppercase": ("bool",),
     "font": ("str", 40),
     "caption_size": ("int", *CAPTION_SIZES),
@@ -83,7 +84,7 @@ options (all optional, for generate / more):
   "no longer than", "max 30 s", "30 mp alatt", "legfeljebb", "max 30 mp"; false for a plain target length like
   "30 second clips" or "about 30 s"), cta (end text, max 80 chars, "" = none; only when asked),
   hook (true/false: burn the suggested opening text over the first 3 s; default false, only when asked),
-  title_bar (true/false: the clip's title in a black box at the top for the whole clip; only when asked), highlight ("yellow","green","cyan","red","white"), uppercase (true/false),
+  title_bar (true/false: the clip's title in a black box at the top for the whole clip; only when asked), highlight ("yellow","orange","red","green","cyan","blue","purple","white" or #RRGGBB), uppercase (true/false),
   layout ("auto","face","center","blur","stream","split"), tighten (true/false: cut dead air), punch (true/false: zoom on cuts; default false),
   audio ("voice","natural"), duck (0-15 dB music lowering under speech), lang (SPOKEN language of the video: "hu" or "en"; "auto" = detect),
   captions (language of the captions + hook on the video: "hu" or "en"; "auto" = same as spoken; a different one is
@@ -170,6 +171,13 @@ def _coerce(key: str, value):
         if text in ("0", "false", "nem", "no", "off"):
             return False
         raise ValueError(f"not a yes/no value: {value}")
+    if kind == "highlight":
+        v = str(value).strip().lower()
+        if v in HIGHLIGHTS:
+            return v
+        if HEX_RE.fullmatch(str(value).strip()):
+            return normalize_hex(str(value))
+        raise ValueError(f"invalid highlight: {value}")
     if kind == "enum":
         v = str(value).strip().lower()
         if v not in spec[1]:
@@ -207,7 +215,11 @@ def clean_options(raw) -> tuple[dict, list[str]]:
 TEXTS_INTENT = re.compile(r"\b(leírás\w*|leiras\w*|description\w*|caption text|posztszöveg\w*|post text)", re.I)
 VIDEO_CHANGE = re.compile(r"\b(felirat\w*|subtitle\w*|captions?\b|vág\w*|cut|zene|music|szín\w*|colou?r|hang\w*|"
                           r"sound|logó|logo|matric\w*|sticker|effekt\w*|effect|gyors\w*|lassí\w*|speed|nyitó|hook|"
-                          r"cta|intró|outró|intro|outro|formátum|képarány|format)", re.I)
+                          r"cta|intró|outró|intro|outro|formátum|képarány|format|szöveg\w*|text|font|betű\w*|betu\w*|"
+                          r"méret\w*|meret\w*|size|pozíció\w*|pozicio\w*|position|feljebb|lejjebb|hely\w*|"
+                          r"piros\w*|narancs\w*|sárga\w*|sarga\w*|zöld\w*|zold\w*|kék\w*|kek\w*|lila\w*|"
+                          r"fehér\w*|feher\w*|fekete\w*|red|orange|yellow|green|cyan|blue|purple|pink|white|black)",
+                          re.I)
 DELETE_INTENT = re.compile(r"\b(delete|remove|drop|töröl\w*|kitöröl\w*|torol\w*|szedd ki|vedd ki)", re.I)
 PUBLISH_INTENT = re.compile(r"\b(post\b|posts\b|publish\w*|upload\w*|posztol\w*|poszold\w*|posztold\w*|kiposzt\w*|"
                             r"tedd ki|rakd ki|tegyél ki|rakj ki|töltsd fel|feltölt\w*|kirak\w*|közzé\w*)", re.I)

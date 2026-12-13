@@ -253,7 +253,8 @@ def instagram_reels(http, tokens: Tokens, limit: int = 25) -> list[dict]:
         out.append({"id": str(item["id"]), "url": str(item.get("permalink") or ""),
                     "title": str(item.get("caption") or "").strip(),
                     "created": _time(item.get("timestamp")), "seconds": None, "views": stats.views,
-                    "likes": stats.likes, "comments": stats.comments})
+                    "likes": stats.likes, "comments": stats.comments, "shares": stats.shares,
+                    "saved": stats.saved, "subscribers": stats.subscribers})
     return out
 
 
@@ -265,9 +266,11 @@ def instagram_stats(http, tokens: Tokens, media_id: str, duration: float) -> Sta
     values = {m.get("name"): ((m.get("values") or [{}])[0]).get("value") for m in data.get("data") or []}
     average = float(values.get("ig_reels_avg_watch_time") or 0) / 1000
     saved = _int(values["saved"]) if values.get("saved") is not None else None
+    follows = _int(values["follows"]) if values.get("follows") is not None else None
     return Stats(_int(values.get("views") or values.get("reach")), _int(values.get("likes")),
                  _int(values.get("comments")), _int(values.get("shares")),
-                 round(min(1.0, average / duration), 3) if average and duration else None, saved=saved)
+                 round(min(1.0, average / duration), 3) if average and duration else None,
+                 subscribers=follows, saved=saved)
 
 
 def facebook_stats(http, tokens: Tokens, video_id: str, duration: float) -> Stats:

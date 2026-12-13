@@ -121,6 +121,52 @@ export async function unlinkPost(clip, postId) {
   }
 }
 
+let statsTarget = null;
+
+export function openStatsDialog(clip, postId) {
+  const post = (clip.posts || []).find((p) => Number(p.id) === Number(postId));
+  if (!post) return;
+  statsTarget = { clip, postId: Number(postId) };
+  const s = post.stats || {};
+  $("#statsTitle").textContent = t("stats.title", { n: clip.number });
+  $("#statsViews").value = s.views ?? "";
+  $("#statsLikes").value = s.likes ?? "";
+  $("#statsComments").value = s.comments ?? "";
+  $("#statsShares").value = s.shares ?? "";
+  $("#statsSaved").value = s.saved ?? "";
+  $("#statsSubs").value = s.subscribers ?? "";
+  $("#statsDialog").showModal();
+  $("#statsViews").focus();
+}
+
+async function sendStats(event) {
+  event.preventDefault();
+  if (!statsTarget) return;
+  const num = (sel) => {
+    const raw = $(sel).value.trim();
+    return raw === "" ? null : Math.max(0, Math.round(Number(raw)));
+  };
+  const body = {
+    views: num("#statsViews"),
+    likes: num("#statsLikes"),
+    comments: num("#statsComments"),
+    shares: num("#statsShares"),
+    saved: num("#statsSaved"),
+    subscribers: num("#statsSubs"),
+  };
+  const btn = $("#statsSend");
+  btn.disabled = true;
+  try {
+    await api.updatePostStats(state.current, statsTarget.clip.number, statsTarget.postId, body);
+    $("#statsDialog").close();
+    toast(t("stats.saved"));
+  } catch (err) {
+    toast(tx(err.t, err.message));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 export async function cancelPlanned(id) {
   try {
     await api.cancelScheduled(id);
@@ -148,6 +194,8 @@ export function bindPublish() {
   $("#postForm").addEventListener("submit", send);
   $("#linkForm").addEventListener("submit", sendLink);
   $("#linkCancel").addEventListener("click", () => $("#linkDialog").close());
+  $("#statsForm")?.addEventListener("submit", sendStats);
+  $("#statsCancel")?.addEventListener("click", () => $("#statsDialog").close());
   $("#postPlatforms").addEventListener("change", syncOptions);
   $("#postSettings").addEventListener("click", () => {
     $("#postDialog").close();

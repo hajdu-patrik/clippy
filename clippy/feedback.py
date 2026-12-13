@@ -15,6 +15,7 @@ import statistics
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Sequence
 from urllib.parse import parse_qs, urlparse
 
 from .storage import Storage
@@ -153,6 +154,28 @@ def match(post: dict, clips: dict[str, dict]) -> str | None:
     return same[0] if len(same) == 1 else None
 
 
+def _snap_metrics(s: Sequence) -> tuple[float, int, int, int, int, int, int]:
+    """Unpacks a snapshot of 4..7 entries into (ts, views, likes, comments, shares, saved, subscribers)."""
+    ts = float(s[0]) if len(s) > 0 else 0.0
+    views = int(s[1]) if len(s) > 1 else 0
+    likes = int(s[2]) if len(s) > 2 else 0
+    comments = int(s[3]) if len(s) > 3 else 0
+    shares = int(s[4]) if len(s) > 4 else 0
+    saved = int(s[5]) if len(s) > 5 else 0
+    subscribers = int(s[6]) if len(s) > 6 else 0
+    return ts, views, likes, comments, shares, saved, subscribers
+
+
+def _pick_int(post: dict, *keys: str) -> int:
+    for k in keys:
+        if post.get(k) not in (None, ""):
+            try:
+                return max(0, int(float(post[k])))
+            except (TypeError, ValueError):
+                continue
+    return 0
+
+
 def import_logs(storage: Storage, clips_paths: list[Path], posts_path: Path) -> dict:
     """Reads the logs into the store; every new snapshot is kept, a known one is not added twice."""
     data = load(storage)
@@ -175,8 +198,15 @@ def import_logs(storage: Storage, clips_paths: list[Path], posts_path: Path) -> 
         entry = data["posts"].setdefault(post["id"], {"platform": str(post.get("platform") or ""),
                                                       "created": float(post.get("ts") or 0), "clip": key,
                                                       "snapshots": []})
-        snap = [_measured(post), int(post.get("nezes") or post.get("views") or 0),
-                int(post.get("like") or post.get("likes") or 0), int(post.get("komment") or post.get("comments") or 0)]
+        snap = [
+            _measured(post),
+            _pick_int(post, "nezes", "views"),
+            _pick_int(post, "like", "likes"),
+            _pick_int(post, "komment", "comments"),
+            _pick_int(post, "shares", "megosztas", "megosztasok", "share"),
+            _pick_int(post, "saved", "saves", "mentes", "mentesek", "bookmarks"),
+            _pick_int(post, "subscribers", "followers", "new_followers", "uj_kovetok", "kovetok", "follows"),
+        ]
         if not any(abs(s[0] - snap[0]) < 60 for s in entry["snapshots"]):
             entry["snapshots"].append(snap)
             entry["snapshots"].sort()
@@ -232,45 +262,84 @@ def views_at(snapshots: list[list], created: float, age: float = AT) -> tuple[fl
     return float(v1), abs(a1 - age) <= NEAR
 
 
-def _engagement(snapshots: list[list]) -> float | None:
-    """Weighted engagement rate (likes + 3 * comments) / views from the newest snapshot with views."""
+def _signal_stats(snapshots: list[list]) -> dict:
+    """Weighted engagement and per-signal rates (likes, shares, saves, new followers) from the newest snapshot."""
     for s in reversed(snapshots):
-        if len(s) >= 4 and s[1] > 0:
-            return round((float(s[2]) + 3.0 * float(s[3])) / float(s[1]), 4)
-    return None
+        _, views, likes, comments, shares, saved, subs = _snap_metrics(s)
+        if views > 0:
+            weighted = likes + 2.5 * comments + 4.0 * shares + 4.0 * saved + 8.0 * subs
+            return {
+                "views": views, "likes": likes, "comments": comments, "shares": shares,
+                "saved": saved, "subscribers": subs,
+                "engagement": round(weighted / views, 4),
+                "like_rate": round(likes / views, 4),
+                "share_rate": round(shares / views, 4) if shares else 0.0,
+                "save_rate": round(saved / views, 4) if saved else 0.0,
+                "follow_rate": round(subs / views, 4) if subs else 0.0,
+                "rich": bool(shares or saved or subs or likes >= 5 or comments >= 3),
+            }
+    return {"views": 0, "likes": 0, "comments": 0, "shares": 0, "saved": 0, "subscribers": 0,
+            "engagement": None, "like_rate": 0.0, "share_rate": 0.0, "save_rate": 0.0, "follow_rate": 0.0,
+            "rich": False}
+
+
+def _engagement(snapshots: list[list]) -> float | None:
+    """Weighted engagement rate (likes, comments, shares, saves, new followers) per view."""
+    return _signal_stats(snapshots)["engagement"]
 
 
 def scores(data: dict) -> list[dict]:
-    """Every clip with ripe posts: how it did against the usual of our clips on the same platform, as a factor,
-    pulled toward 1 while a platform has few clips (empirical Bayes: n / (n + SHRINK) of the log effect)."""
-    per_platform: dict[str, list[tuple[str, float, bool, float | None]]] = {}
+    """Every clip with ripe posts: composite performance against the usual of our clips on the same platform,
+    combining views with likes, shares, saves and new followers when engagement data is present, pulled toward 1
+    while a platform has few clips (empirical Bayes)."""
+    per_platform: dict[str, list[tuple[str, float, bool, dict]]] = {}
     for post in data["posts"].values():
         got = views_at(post["snapshots"], post["created"])
         if got is not None and post["clip"] in data["clips"]:
             per_platform.setdefault(post["platform"], []).append(
-                (post["clip"], math.log1p(got[0]), got[1], _engagement(post["snapshots"])))
-    effects: dict[str, list[tuple[str, float, bool, float | None]]] = {}
+                (post["clip"], math.log1p(got[0]), got[1], _signal_stats(post["snapshots"])))
+    effects: dict[str, list[tuple[str, float, float, bool, dict]]] = {}
     for platform, items in per_platform.items():
         if len(items) < MIN_PLATFORM:
             continue
         usual = statistics.median(v for _, v, _, _ in items)
         weight = len(items) / (len(items) + SHRINK)
-        for key, value, exact, eng in items:
-            effects.setdefault(key, []).append((platform, weight * (value - usual) / math.log(2), exact, eng))
+        rich_platform = any(st["rich"] for _, _, _, st in items)
+        eng_vals = [st["engagement"] for _, _, _, st in items if st["engagement"] is not None]
+        med_eng = max(0.002, statistics.median(eng_vals)) if eng_vals else 0.002
+        for key, value, exact, st in items:
+            v_log = (value - usual) / math.log(2)
+            if rich_platform and st["engagement"] is not None:
+                e_log = max(-2.5, min(2.5, math.log2((st["engagement"] + 0.002) / (med_eng + 0.002))))
+                combined = 0.55 * v_log + 0.45 * e_log
+            else:
+                combined = v_log
+            effects.setdefault(key, []).append((platform, weight * combined, weight * v_log, exact, st))
     out = []
     for key, items in effects.items():
         clip = data["clips"][key]
-        engs = [e for _, _, _, e in items if e is not None]
+        engs = [st["engagement"] for _, _, _, _, st in items if st["engagement"] is not None]
+        shares_sum = sum(st["shares"] for _, _, _, _, st in items)
+        saved_sum = sum(st["saved"] for _, _, _, _, st in items)
+        subs_sum = sum(st["subscribers"] for _, _, _, _, st in items)
+        share_rates = [st["share_rate"] for _, _, _, _, st in items if st["views"] > 0]
+        save_rates = [st["save_rate"] for _, _, _, _, st in items if st["views"] > 0]
+        follow_rates = [st["follow_rate"] for _, _, _, _, st in items if st["views"] > 0]
         watched_vals = [float(p["watched"]) for p in data["posts"].values()
                         if p.get("clip") == key and p.get("watched") is not None]
         hold_vals = [float(p["hold"]) for p in data["posts"].values()
                      if p.get("clip") == key and p.get("hold") is not None]
         out.append({**{k: clip[k] for k in ("video", "start", "end", "seconds", "artist", "title")}, "key": key,
-                    "factor": round(2 ** statistics.fmean(e for _, e, _, _ in items), 2),
+                    "factor": round(2 ** statistics.fmean(e for _, e, _, _, _ in items), 2),
+                    "views_factor": round(2 ** statistics.fmean(v for _, _, v, _, _ in items), 2),
                     "engagement": round(statistics.fmean(engs), 4) if engs else None,
+                    "shares": shares_sum, "saved": saved_sum, "subscribers": subs_sum,
+                    "share_rate": round(statistics.fmean(share_rates), 4) if share_rates else 0.0,
+                    "save_rate": round(statistics.fmean(save_rates), 4) if save_rates else 0.0,
+                    "follow_rate": round(statistics.fmean(follow_rates), 4) if follow_rates else 0.0,
                     "watched": round(statistics.fmean(watched_vals), 3) if watched_vals else None,
                     "hold": round(statistics.fmean(hold_vals), 3) if hold_vals else None,
-                    "platforms": sorted(p for p, _, _, _ in items), "exact": all(x for _, _, x, _ in items)})
+                    "platforms": sorted(p for p, _, _, _, _ in items), "exact": all(x for _, _, _, x, _ in items)})
     out.sort(key=lambda s: s["factor"], reverse=True)
     return out
 
@@ -328,8 +397,12 @@ def import_studio_csv(storage: Storage, csv_text: str, platform: str = "tiktok")
         views = int(num(pick(row, "total views", "video views", "views", "plays")))
         if not title and views <= 0:
             continue
-        likes = int(num(pick(row, "likes", "reactions")))
-        comments = int(num(pick(row, "comments")))
+        likes = int(num(pick(row, "likes", "reactions", "kedvel")))
+        comments = int(num(pick(row, "comments", "komment")))
+        shares = int(num(pick(row, "shares", "megoszt")))
+        saved = int(num(pick(row, "saves", "saved", "bookmarks", "favorites", "mentés", "mentes")))
+        subscribers = int(num(pick(row, "new followers", "followers gained", "subscribers gained", "subscribers",
+                                   "follows", "új követ", "uj kovet", "követő")))
         duration = num(pick(row, "duration", "length"))
         avg_watch = num(pick(row, "average watch", "avg watch", "average view duration"))
         full_pct = num(pick(row, "watched full", "completion", "average percentage viewed"))
@@ -352,7 +425,7 @@ def import_studio_csv(storage: Storage, csv_text: str, platform: str = "tiktok")
         }
         pid = f"{platform}:csv:{slug}"
         entry = data["posts"].setdefault(pid, {"platform": platform, "created": created, "clip": key, "snapshots": []})
-        snap = [now, views, likes, comments]
+        snap = [now, views, likes, comments, shares, saved, subscribers]
         if not any(abs(s[0] - now) < 3600 for s in entry["snapshots"]):
             entry["snapshots"].append(snap)
             entry["snapshots"].sort()
@@ -404,7 +477,25 @@ def patterns(scored: list[dict]) -> list[str]:
             top_eng = [s for s, e in engs if e >= 1.6 * med_eng and s["factor"] >= 1.0][:2]
             for s in top_eng:
                 if s["title"]:
-                    notes.append(f'- high engagement ("{s["title"]}"): {round(100 * s["engagement"], 1)}% like/comment rate')
+                    extras = []
+                    if s.get("shares"):
+                        extras.append(f"{s['shares']} shares")
+                    if s.get("saved"):
+                        extras.append(f"{s['saved']} saves")
+                    if s.get("subscribers"):
+                        extras.append(f"+{s['subscribers']} new followers")
+                    detail = f" ({', '.join(extras)})" if extras else ""
+                    notes.append(f'- high engagement ("{s["title"]}"): {round(100 * s["engagement"], 1)}% weighted engagement{detail}')
+    top_followers = sorted([s for s in scored if s.get("subscribers", 0) > 0],
+                           key=lambda s: (s.get("follow_rate", 0.0), s["subscribers"]), reverse=True)[:2]
+    for s in top_followers:
+        if s["title"]:
+            notes.append(f'- strong follower growth ("{s["title"]}"): +{s["subscribers"]} new followers ({round(100 * s["follow_rate"], 2)}% per view)')
+    top_saved = sorted([s for s in scored if s.get("shares", 0) + s.get("saved", 0) > 0],
+                       key=lambda s: s.get("share_rate", 0.0) + s.get("save_rate", 0.0), reverse=True)[:2]
+    for s in top_saved:
+        if s["title"] and (s.get("share_rate", 0.0) + s.get("save_rate", 0.0)) >= 0.01:
+            notes.append(f'- high share/save clip ("{s["title"]}"): {s.get("shares", 0)} shares, {s.get("saved", 0)} saves')
     for ent in entity_rankings(scored)[:3]:
         if ent["count"] >= 2 and ent["factor"] >= BETTER:
             notes.append(f"- subject/creator '{ent['name']}': {ent['factor']}x the usual views ({ent['count']} clips)")
@@ -414,7 +505,15 @@ def patterns(scored: list[dict]) -> list[str]:
 def _line(s: dict) -> str:
     what = f'"{s["title"]}"' if s["title"] else "a clip"
     extra = ", ".join(x for x in (s["artist"], f"{s['seconds']:.0f} s" if s["seconds"] else "") if x)
-    return f"- {what}{f' ({extra})' if extra else ''}: {s['factor']}x the usual views of our clips"
+    signals = []
+    if s.get("shares"):
+        signals.append(f"{s['shares']} shares")
+    if s.get("saved"):
+        signals.append(f"{s['saved']} saves")
+    if s.get("subscribers"):
+        signals.append(f"+{s['subscribers']} followers")
+    sig_text = f" [{', '.join(signals)}]" if signals else ""
+    return f"- {what}{f' ({extra})' if extra else ''}: {s['factor']}x the usual performance of our clips{sig_text}"
 
 
 def lessons(storage: Storage) -> str:
@@ -465,7 +564,8 @@ def sync_youtube_channel(storage: Storage, http, tokens, limit: int = 50) -> int
         entry = data["posts"].setdefault(pid, {"platform": "youtube", "created": float(item["published"] or now),
                                                "clip": key, "snapshots": []})
         snap = [now, int(st.get("engaged") if st.get("engaged") is not None else st.get("views", 0)),
-                int(st.get("likes", 0)), int(st.get("comments", 0))]
+                int(st.get("likes", 0)), int(st.get("comments", 0)),
+                int(st.get("shares", 0)), int(st.get("saved", 0)), int(st.get("subscribers", 0))]
         if not any(abs(s[0] - snap[0]) < 3600 for s in entry["snapshots"]):
             entry["snapshots"].append(snap)
             entry["snapshots"].sort()
@@ -503,10 +603,14 @@ def add_profile_posts(data: dict, platform: str, handle: str, items: list[dict],
             elif title and title not in clips[key]["texts"]:
                 clips[key]["texts"].append(title)
             entry = posts[pid] = {"platform": platform, "created": created, "clip": key, "snapshots": []}
-        last = entry["snapshots"][-1] if entry["snapshots"] else [0, 0, 0, 0]
+        _, _, l_likes, l_comments, l_shares, l_saved, l_subs = _snap_metrics(
+            entry["snapshots"][-1] if entry["snapshots"] else [0, 0, 0, 0, 0, 0, 0])
         snap = [now, int(item.get("views") or 0),
-                int(last[2] if item.get("likes") is None else item["likes"]),
-                int(last[3] if item.get("comments") is None else item["comments"])]
+                int(l_likes if item.get("likes") is None else item["likes"]),
+                int(l_comments if item.get("comments") is None else item["comments"]),
+                int(l_shares if item.get("shares") is None else item["shares"]),
+                int(l_saved if item.get("saved") is None else item["saved"]),
+                int(l_subs if item.get("subscribers") is None else item["subscribers"])]
         if not any(abs(s[0] - now) < 3600 for s in entry["snapshots"]):
             entry["snapshots"].append(snap)
             entry["snapshots"].sort()
@@ -524,9 +628,13 @@ def build_playbook(storage: Storage, db_lessons: str = "") -> dict:
     doc = {
         "format": 1, "updated": round(time.time(), 1), "total_clips": len(scored),
         "winners": [{"title": s["title"], "artist": s.get("artist", ""), "factor": s["factor"], "seconds": s["seconds"],
-                     "engagement": s["engagement"], "watched": s.get("watched"), "hold": s.get("hold")} for s in best],
+                     "engagement": s["engagement"], "shares": s.get("shares", 0), "saved": s.get("saved", 0),
+                     "subscribers": s.get("subscribers", 0), "watched": s.get("watched"), "hold": s.get("hold")}
+                    for s in best],
         "losers": [{"title": s["title"], "artist": s.get("artist", ""), "factor": s["factor"],
-                    "seconds": s["seconds"]} for s in worst],
+                    "seconds": s["seconds"], "engagement": s.get("engagement"),
+                    "shares": s.get("shares", 0), "saved": s.get("saved", 0), "subscribers": s.get("subscribers", 0)}
+                   for s in worst],
         "entities": entity_rankings(scored)[:10],
         "patterns": patterns(scored), "brief": "\n".join(brief_parts),
     }

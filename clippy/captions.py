@@ -19,6 +19,11 @@ class CaptionStyle:
     font: str = "Arial Black"
     size: int = 84
     highlight: str = "yellow"
+    text_color: str = "#FFFFFF"
+    outline_color: str = "#000000"
+    outline_width: int = 7
+    box: bool = False
+    box_color: str = "#000000"
     uppercase: bool = True
     max_words: int = 3
     max_chars: int = 18
@@ -54,12 +59,90 @@ def caption_position(value) -> float | None:
 
 COLORS = {
     "yellow": "&H0000F0FF",
+    "orange": "&H00008CFF",
+    "red": "&H003C3CFF",
     "green": "&H0000FF5A",
     "cyan": "&H00FFE000",
-    "red": "&H003C3CFF",
+    "blue": "&H00FF7A2A",
+    "purple": "&H00FF55B4",
+    "pink": "&H00994DFF",
     "white": "&H00FFFFFF",
 }
-SPEAKER_PALETTE = ("yellow", "cyan", "green", "red")
+NAMED_HEX = {
+    "yellow": "#FFF000", "sárga": "#FFF000", "sarga": "#FFF000", "gold": "#FFD700", "arany": "#FFD700",
+    "orange": "#FF8C00", "narancs": "#FF8C00", "narancssárga": "#FF8C00", "narancssarga": "#FF8C00",
+    "red": "#FF3C3C", "piros": "#FF3C3C", "vörös": "#E02424", "voros": "#E02424", "crimson": "#DC143C",
+    "green": "#5AFF00", "zöld": "#5AFF00", "zold": "#5AFF00", "lime": "#84CC16",
+    "cyan": "#00E0FF", "cián": "#00E0FF", "cian": "#00E0FF", "türkiz": "#00E0FF", "turkiz": "#00E0FF",
+    "blue": "#2A7AFF", "kék": "#2A7AFF", "kek": "#2A7AFF",
+    "purple": "#B455FF", "lila": "#B455FF", "violet": "#8B5CF6",
+    "pink": "#FF4D99", "rózsaszín": "#FF4D99", "rozsaszin": "#FF4D99", "magenta": "#FF2E93",
+    "white": "#FFFFFF", "fehér": "#FFFFFF", "feher": "#FFFFFF",
+    "black": "#000000", "fekete": "#000000",
+    "gray": "#9CA3AF", "grey": "#9CA3AF", "szürke": "#9CA3AF", "szurke": "#9CA3AF",
+}
+HEX_RE = re.compile(r"^#?[0-9A-Fa-f]{6}$")
+SHORT_HEX_RE = re.compile(r"^#?[0-9A-Fa-f]{3}$")
+SPEAKER_PALETTE = ("yellow", "cyan", "green", "orange", "red")
+
+
+def normalize_hex(value: str | None) -> str | None:
+    """Normalises a #RRGGBB, #RGB, or English/Hungarian colour name into #RRGGBB; None when unknown."""
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    low = raw.lower()
+    if low in NAMED_HEX:
+        return NAMED_HEX[low]
+    if HEX_RE.fullmatch(raw):
+        return f"#{raw.lstrip('#').upper()}"
+    if SHORT_HEX_RE.fullmatch(raw):
+        h = raw.lstrip("#").upper()
+        return f"#{h[0]*2}{h[1]*2}{h[2]*2}"
+    return None
+
+
+def normalize_highlight(value: str | None) -> str | None:
+    """Normalises a caption highlight colour to a preset name (when known) or #RRGGBB."""
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    low = raw.lower()
+    if low in COLORS:
+        return low
+    alias = {
+        "sárga": "yellow", "sarga": "yellow", "narancs": "orange", "narancssárga": "orange", "narancssarga": "orange",
+        "piros": "red", "vörös": "red", "voros": "red", "zöld": "green", "zold": "green",
+        "cián": "cyan", "cian": "cyan", "türkiz": "cyan", "turkiz": "cyan",
+        "kék": "blue", "kek": "blue", "lila": "purple", "rózsaszín": "pink", "rozsaszin": "pink",
+        "fehér": "white", "feher": "white",
+    }
+    if low in alias:
+        return alias[low]
+    return normalize_hex(raw)
+
+
+def highlight_ass(value: str) -> str:
+    """ASS &H00BBGGRR colour for a highlight preset name or #RRGGBB hex string."""
+    low = str(value or "").strip().lower()
+    if low in COLORS:
+        return COLORS[low]
+    hx = normalize_hex(value)
+    if hx:
+        return f"&H00{hx[5:7]}{hx[3:5]}{hx[1:3]}".upper()
+    return COLORS["yellow"]
+
+
+def highlight_hex(value: str) -> str:
+    """#RRGGBB colour for a highlight preset name or hex string (for UI previews)."""
+    low = str(value or "").strip().lower()
+    if low in NAMED_HEX:
+        return NAMED_HEX[low]
+    return normalize_hex(value) or "#FFF000"
 MUTE_WORDS = frozenset({
     "a", "az", "egy", "és", "is", "de", "hogy", "ha", "mint", "meg", "vagy", "be", "ki", "le", "fel",
     "the", "an", "and", "or", "to", "of", "in", "on", "at", "for", "with", "is", "are", "was", "it",
@@ -217,7 +300,13 @@ def build_ass(words: list[dict], clip_start: float, clip_end: float, style: Capt
               hook: str = "", cta: str = "", texts: tuple[TextEvent, ...] = (),
               frame: tuple[int, int] = (PLAY_W, PLAY_H)) -> str:
     """words: absolute-time words; output times are relative to clip_start; `frame` is the video's size."""
-    hl = COLORS.get(style.highlight, COLORS["yellow"])
+    hl = highlight_ass(style.highlight)
+    primary = ass_color(normalize_hex(style.text_color) or "#FFFFFF").rstrip("&")
+    outline_col = ass_color(normalize_hex(style.box_color if style.box else style.outline_color) or "#000000").rstrip("&")
+    back_col = ass_color(normalize_hex(style.box_color) or "#000000").rstrip("&") if style.box else "&H80000000"
+    border_style = 3 if style.box else 1
+    outline_w = 18 if style.box else max(0, min(20, int(style.outline_width)))
+    shadow_w = 0 if style.box else (3 if outline_w > 0 else 0)
     duration = clip_end - clip_start
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -229,7 +318,7 @@ YCbCr Matrix: TV.709
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{style.font_name},{style.size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,{style.side_margin},{style.side_margin},{style.margin_v},1
+Style: Cap,{style.font_name},{style.size},{primary},{primary},{outline_col},{back_col},-1,0,0,0,100,100,0,0,{border_style},{outline_w},{shadow_w},2,{style.side_margin},{style.side_margin},{style.margin_v},1
 Style: Hook,{style.font_name},82,&H00FFFFFF,&H00FFFFFF,&H00000000,&H26000000,-1,0,0,0,100,100,0,0,3,22,0,8,60,60,280,1
 Style: Cta,{style.font_name},72,&H00FFFFFF,&H00FFFFFF,&H00000000,&H002A2AE0,-1,0,0,0,100,100,0,0,3,22,0,8,60,60,280,1
 Style: Box,{style.font_name},72,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,3,22,0,5,0,0,0,1

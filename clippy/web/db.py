@@ -146,6 +146,7 @@ CREATE TABLE IF NOT EXISTS post_snapshots (
     comments INTEGER NOT NULL DEFAULT 0,
     shares INTEGER NOT NULL DEFAULT 0,
     saved INTEGER NOT NULL DEFAULT 0,
+    subscribers INTEGER NOT NULL DEFAULT 0,
     watched REAL,
     hold REAL
 );
@@ -211,6 +212,8 @@ class DB:
                 self.conn.execute("ALTER TABLE posts ADD COLUMN cover_tries INTEGER NOT NULL DEFAULT 0")
             if "publish_at" not in {r[1] for r in self.conn.execute("PRAGMA table_info(posts)")}:
                 self.conn.execute("ALTER TABLE posts ADD COLUMN publish_at REAL NOT NULL DEFAULT 0")
+            if "subscribers" not in {r[1] for r in self.conn.execute("PRAGMA table_info(post_snapshots)")}:
+                self.conn.execute("ALTER TABLE post_snapshots ADD COLUMN subscribers INTEGER NOT NULL DEFAULT 0")
             try:
                 self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_clip_version ON clips(chat_id, number, version)")
             except sqlite3.IntegrityError:
@@ -582,14 +585,19 @@ class DB:
         table, row_id = _post_table(post_id)
         self._exec(f"UPDATE {table} SET stats = ?, stats_at = ? WHERE id = ?", (json.dumps(stats), at, row_id))
         row = self._one(f"SELECT platform, remote_id FROM {table} WHERE id = ?", (row_id,))
-        if row and row.get("remote_id"):
+        if row and (row.get("remote_id") or post_id > 0):
+            key = f"{row['platform']}:{row['remote_id'] or f'local:{row_id}'}"
             self._exec(
                 "INSERT INTO post_snapshots (post_key, platform, measured_at, views, likes, comments, shares, saved, "
-                "watched, hold) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (f"{row['platform']}:{row['remote_id']}", row["platform"], at,
+                "subscribers, watched, hold) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (key, row["platform"], at,
                  int(stats.get("engaged") if stats.get("engaged") is not None else stats.get("views") or 0),
                  int(stats.get("likes") or 0), int(stats.get("comments") or 0), int(stats.get("shares") or 0),
-                 int(stats.get("saved") or 0), stats.get("watched"), stats.get("hold")))
+                 int(stats.get("saved") or 0), int(stats.get("subscribers") or 0),
+                 stats.get("watched"), stats.get("hold")))
+
+    def get_post(self, chat_id: int, number: int, post_id: int) -> dict | None:
+        return self._one("SELECT * FROM posts WHERE id = ? AND chat_id = ? AND number = ?", (post_id, chat_id, number))
 
     def post_snapshots_map(self) -> dict[str, list[dict]]:
         rows = self._all("SELECT * FROM post_snapshots ORDER BY measured_at")

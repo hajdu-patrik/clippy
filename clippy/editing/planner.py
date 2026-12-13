@@ -36,6 +36,15 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
   The text at the end is the CTA (layer "cta"). Captions are the word-by-word subtitles (layer "captions").
 - Captions "bigger / smaller / nagyobb / kisebb" -> style_captions with scale (a multiplier of the size in the
   state, e.g. 1.25 or 0.8); an exact size only when the user names a number.
+- Colour changes ("legyen ez a szöveg narancs helyett piros", "make the orange text red", "piros felirat", "fehér
+  szöveg", "change the box to red"): check the colour/highlight/box_color of EVERY text and captions layer in the
+  state below! If the user asks to change a text layer's colour or background box -> edit_text / set_hook / set_cta
+  with color (or box_color). If they ask to change captions colour -> style_captions with highlight (active word
+  colour: yellow, orange, red, green, cyan, blue, purple, pink, white or #RRGGBB) and/or color (base text #RRGGBB)
+  and/or outline_color / box_color. ALWAYS execute the exact requested colour change; never return an empty
+  operations list when the user explicitly asks to change a colour, font, size or position.
+- Moving captions up or down ("feljebb / lejjebb / középre / alulra / felülre") -> style_captions with height
+  ("high", "middle", "low") or exact position (0.10 top to 0.95 bottom).
 - A misheard word in the captions ("nem X-et mond, hanem Y-t", "javítsd a feliratban") -> fix_caption with the
   words as they are written in the transcript below and what is really said; one operation per wrong word or phrase.
 - To remove anything use remove_layer with its id ("intro" / "outro" for the bumpers).
@@ -89,6 +98,12 @@ User: "amikor azt mondja, hogy pénz, legyen ráközelítés és egy dörrenés,
 User: "make it 16:9 for YouTube and put clip 3 after it"
 {"reply": "Switched to 16:9 and joined clip 3 at the end.", "operations": [
  {"kind": "set_format", "format": "16:9"}, {"kind": "join_clip", "clip": 3}]}
+User: "legyen a felirat narancs helyett piros és kicsit feljebb"
+{"reply": "Switched the caption highlight from orange to red and moved it higher.", "operations": [
+ {"kind": "style_captions", "highlight": "red", "position": 0.58}]}
+User: "ez a narancssárga szöveg legyen piros, a doboza fekete" (text-1 is orange)
+{"reply": "Changed the text colour to red with a black box.", "operations": [
+ {"kind": "edit_text", "layer": "text-1", "color": "#FF3C3C", "box": true, "box_color": "#000000"}]}
 User: "melegebb színek és egy kis kontraszt"
 {"reply": "Melegebbek lettek a színek, és kicsit erősebb a kontraszt.", "operations": [
  {"kind": "color", "temperature": 5200, "contrast": 1.12}]}"""
@@ -151,11 +166,16 @@ class PromptFormatter:
         span = f" {layer.span.start:.1f}-{layer.span.end:.1f} s" if layer.span else ""
         if layer.kind == "text":
             where = {"hook": " (first 3 s)", "cta": " (last 3 s)"}.get(layer.role, "")
-            return f"{layer.id}: {layer.role} text {json.dumps(layer.text, ensure_ascii=False)}{where}{span}"
+            s, t = layer.style, layer.transform
+            box = f"box {s.box_color}" if s.box else "no box"
+            return (f"{layer.id}: {layer.role} text {json.dumps(layer.text, ensure_ascii=False)}{where}{span} "
+                    f"[font {s.font}, size {s.size}, color {s.color}, {box}, pos ({t.x:.2f}, {t.y:.2f})]")
         if layer.kind == "captions":
             state = "visible" if layer.visible else "hidden"
-            return (f"{layer.id}: captions {state}, size {layer.size} (allowed {CAPTION_SIZES[0]}-{CAPTION_SIZES[1]}), "
-                    f"highlight {layer.highlight}, "
+            box = f", box {layer.box_color}" if layer.box else f", outline {layer.outline_color} ({layer.outline_width}px)"
+            return (f"{layer.id}: captions {state}, font {layer.font}, size {layer.size} "
+                    f"(allowed {CAPTION_SIZES[0]}-{CAPTION_SIZES[1]}), position {layer.position:.2f}, "
+                    f"color {layer.color}, highlight {layer.highlight}{box}, "
                     f"{'UPPERCASE' if layer.uppercase else 'normal case'}, language {layer.language or 'spoken'}")
         if layer.kind == "image":
             return f"{layer.id}: image {json.dumps(layer.name)} opacity {layer.transform.opacity}{span}"
@@ -232,10 +252,17 @@ class EditPlanner:
                   + "\n\n" + EXAMPLES)
         prompt = f"STATE:\n{self.formatter.state(req)}\n\nUSER REQUEST:\n{req.text}"
         attempt = self._attempt(system, prompt, req, ctx)
-        if attempt.errors:
-            log(f"[edit] fixing {len(attempt.errors)} problem(s) in the plan")
+        empty_noop = (not attempt.errors and not attempt.operations
+                      and attempt.control("ask") is None and attempt.control("undo") is None
+                      and attempt.control("set_title") is None)
+        if attempt.errors or empty_noop:
+            problems = (list(attempt.errors) if attempt.errors
+                        else ["No operations were returned. Apply concrete operation(s) from the catalogue that "
+                              "perform the exact change requested by the user, or use {\"kind\": \"ask\", ...} only "
+                              "if the request is genuinely ambiguous."])
+            log(f"[edit] fixing {len(problems)} problem(s) in the plan")
             fix = (prompt + "\n\nYOUR PREVIOUS OPERATIONS:\n" + json.dumps([op.model_dump(mode="json") for op in
-                   attempt.operations], ensure_ascii=False) + "\n\nTHEY FAILED:\n" + "\n".join(attempt.errors)
+                   attempt.operations], ensure_ascii=False) + "\n\nTHEY FAILED:\n" + "\n".join(problems)
                    + "\nReturn corrected JSON for the whole request.")
             attempt = self._attempt(system, fix, req, ctx)
         return attempt

@@ -9,6 +9,12 @@ const publisher = lazy(async () => {
   return publish;
 });
 
+const studio = lazy(async () => {
+  const mod = await import("./style_studio.js");
+  mod.bindStyleDialog();
+  return mod;
+});
+
 function whyHtml(d) {
   const rows = [
     d.reason && ["", d.reason],
@@ -64,6 +70,7 @@ export function cardHtml(id) {
         ${c.jpg ? `<a class="btn sm" href="${esc(c.jpg)}" download>${esc(t("card.cover"))}</a>` : ""}
         ${c.jpg_b ? `<a class="btn sm" href="${esc(c.jpg_b)}" download>${esc(t("card.coverB"))}</a>` : ""}
         <button type="button" class="btn sm" data-act="copy">${esc(t("card.copy"))}</button>
+        ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="style">${esc(t("card.style"))}</button>`}
         <button type="button" class="btn sm" data-act="edit">${esc(t("card.edit"))}</button>
         ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="link">${esc(t("card.link"))}</button>`}
         ${old || c.deleted ? "" : `<button type="button" class="btn sm primary post-btn" data-act="post">${esc(t("card.post"))}</button>`}
@@ -89,6 +96,7 @@ const PUBLISHING = {
   post: (publish, clip) => publish.openPostDialog(clip),
   link: (publish, clip) => publish.openLinkDialog(clip),
   unlink: (publish, clip, button) => publish.unlinkPost(clip, Number(button.dataset.pid)),
+  stats: (publish, clip, button) => publish.openStatsDialog(clip, Number(button.dataset.pid)),
 };
 
 async function onCardClick(event) {
@@ -113,6 +121,13 @@ async function onCardClick(event) {
       return;
     }
     PUBLISHING[act](publish, clip, pressed);
+  } else if (act === "style") {
+    try {
+      const mod = await studio();
+      mod.openStyleDialog(clip);
+    } catch {
+      toast(t("view.failed"));
+    }
   } else if (act === "edit") {
     document.dispatchEvent(new CustomEvent("clippy:compose", { detail: t("card.editPrefix", { n: clip.number }) }));
   }
@@ -123,7 +138,9 @@ export function bindCards(root) {
   root.dataset.cardsBound = "1";
   root.addEventListener("click", onCardClick);
   root.addEventListener("pointerover", (e) => {
-    if (Object.hasOwn(PUBLISHING, e.target.closest?.("button")?.dataset.act)) publisher().catch(() => {});
+    const act = e.target.closest?.("button")?.dataset.act;
+    if (Object.hasOwn(PUBLISHING, act)) publisher().catch(() => {});
+    else if (act === "style") studio().catch(() => {});
   }, { passive: true });
 }
 

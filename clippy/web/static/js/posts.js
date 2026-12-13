@@ -27,6 +27,8 @@ function statsHtml(s) {
     s.likes ? `❤ ${count(s.likes)}` : "",
     s.comments ? `💬 ${count(s.comments)}` : "",
     s.shares ? `↗ ${count(s.shares)}` : "",
+    s.saved ? `🔖 ${count(s.saved)}` : "",
+    s.subscribers ? `+${count(s.subscribers)} ${t("results.followersShort")}` : "",
     s.watched != null ? t("results.watched", { p: Math.round(100 * s.watched) }) : "",
     s.hold != null ? t("results.hold", { p: percent(s.hold) }) : "",
   ].filter(Boolean);
@@ -52,7 +54,8 @@ export function postsHtml(c) {
     const link = p.url ? ` <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(t("publish.open"))}</a>` : "";
     const unlink = p.state === "linked"
       ? ` <button type="button" class="link-btn" data-act="unlink" data-pid="${Number(p.id)}">${esc(t("publish.unlink"))}</button>` : "";
-    return `<li class="post ok"><b>${label}</b> ${what}${link}${unlink}${statsHtml(p.stats)}</li>`;
+    const logStats = ` <button type="button" class="link-btn" data-act="stats" data-pid="${Number(p.id)}">${esc(t("stats.edit"))}</button>`;
+    return `<li class="post ok"><b>${label}</b> ${what}${link}${logStats}${unlink}${statsHtml(p.stats)}</li>`;
   }).join("");
   return `<ul class="posts" aria-label="${esc(t("publish.posts"))}">${planned}${items}</ul>`;
 }

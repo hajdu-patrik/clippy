@@ -96,7 +96,7 @@ link ─► yt-dlp (≤4K SDR + Opus) ─► Demucs voice isolation ─► Whisp
 
 | Surface | What you get |
 | --- | --- |
-| **Web app** (`clippy start`, http://127.0.0.1:7860) | chats on the left, the conversation in the middle; finished clips appear as playable cards with download, copy text and edit |
+| **Web app** (`clippy start`, http://127.0.0.1:7860) | chats on the left, the conversation in the middle; finished clips appear as playable cards with download, copy text, live **Style** studio (caption position, font, size, custom colours and safe-zone guides), prompt edit and post metrics |
 | **Chat agent** | understands requests in plain words and turns them into jobs: generate, more clips, edit clips (with attached images, music, video or LUTs), delete |
 | **Live progress** | queue position, a step bar (download, voice, transcript, timing, picking, render), percentage, detail (*Reading part 3 of 8*, *Clip 2 of 4*) and a self-calibrating time-left estimate |
 | **Command line** | `clippy clip` runs the same pipeline without the browser; `--only-select` + `--from-json` let you edit the plan by hand |

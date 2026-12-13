@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from .. import covers, recovery
 from ..concurrency import RENDER, GuardedLLM
+from ..editing.operations.text import EditText, StyleCaptions
 from ..editing.render.base import BaseRender, BaseStore
 from ..editing.repository import TimelineRepository
 from ..highlights import Clip, text_language_name, write_texts
@@ -43,6 +44,8 @@ def job_text(kind: str, payload: dict) -> dict:
     clips = payload.get("clips")
     if kind == "undo" and isinstance(clips, list):
         return tx("job.undo", clip=clips[0])
+    if kind == "style" and isinstance(clips, list):
+        return tx("job.style", clip=clips[0])
     if kind == "edit" and isinstance(clips, list):
         return tx("job.edit", clip=clips[0]) if len(clips) == 1 else tx("job.edit_many", count=len(clips))
     return tx(f"job.{kind}", n=payload.get("n"), clip=payload.get("clip"),
@@ -627,5 +630,33 @@ class PublishJob(JobHandler):
         ctx.remember()
 
 
-HANDLERS: dict[str, JobHandler] = {h.kind: h for h in (GenerateJob(), MoreJob(), EditJob(), UndoJob(), TextsJob(),
-                                                       PublishJob())}
+class StyleJob(JobHandler):
+    """Appearance-only restyling on a finished clip (captions and text layers): no LLM, reuses cached base."""
+
+    kind = "style"
+    stages = ("edit",)
+
+    def run(self, ctx: JobContext) -> dict:
+        p, chat = ctx.job.payload, ctx.chat
+        if not chat.get("source"):
+            raise ClippyError(key="error.no_video")
+        number = int((p.get("clips") or [0])[0])
+        row = ctx.db.current_clip(chat["id"], number)
+        if row is None:
+            raise ClippyError(key="error.no_clip", clip=number)
+        ops = []
+        cap = p.get("captions")
+        if isinstance(cap, dict) and cap:
+            ops.append(StyleCaptions.model_validate(cap))
+        for item in p.get("texts") or ():
+            if isinstance(item, dict) and item.get("layer"):
+                ops.append(EditText.model_validate(item))
+        if not ops:
+            return tx("done.nothing")
+        proj = ctx.project(chat["source"], ctx.options()).prepare()
+        outcome = ctx.runner.edit_service(proj).apply(proj, chat, row, ops, t("style.applied"))
+        return tx("done.style", clip=number) if EditJob.report(ctx, row, outcome) else tx("done.nothing")
+
+
+HANDLERS: dict[str, JobHandler] = {h.kind: h for h in (GenerateJob(), MoreJob(), EditJob(), StyleJob(), UndoJob(),
+                                                       TextsJob(), PublishJob())}
