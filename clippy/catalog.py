@@ -13,7 +13,7 @@ from typing import Literal
 import requests
 from pydantic import BaseModel, Field
 
-from . import llm, llm_setup
+from . import hf_cache, llm, llm_setup
 from .storage import Storage
 from .tools import ClippyError
 
@@ -175,9 +175,23 @@ def _openrouter_account(storage: Storage) -> Account:
     return Account(plan="free" if quota["is_free_tier"] else "paid", plan_source="reported")
 
 
+def hf_models() -> tuple[bool, list[ModelInfo]]:
+    """Whether the Hugging Face cache exists and the models in it: known to be on disk, but nothing serves them."""
+    exists, found = hf_cache.scan()
+    return exists, [ModelInfo(id=model_id("huggingface", m["name"]), provider="huggingface", name=m["name"],
+                              source="hf_cache", cost="local", usable=False, usable_reason="catalog.needs_serving",
+                              size_gb=_gb(m["bytes"])) for m in found]
+
+
+def _huggingface(storage: Storage) -> Found:
+    exists, models = hf_models()
+    return Found(models, configured=exists, ready=False)
+
+
 PROVIDERS: dict[str, Provider] = {p.id: p for p in (
     Provider("ollama", "local", 30.0, _ollama),
     Provider("openrouter", "key", 3600.0, _openrouter),
+    Provider("huggingface", "local", 60.0, _huggingface),
 )}
 
 

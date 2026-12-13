@@ -9,6 +9,7 @@ change, what changed rather than how; dates are ISO 8601.
 - A model catalogue behind `GET /api/llm/providers`, `GET /api/llm/catalog` and `POST /api/llm/catalog/refresh`: per
   provider (Ollama, OpenRouter) its models with cost, size and usability, its readiness, plan and cooldown, kept for a
   while and shown as stale when a refresh fails.
+- The catalogue also lists the models found in the local Hugging Face cache, as information only (`GET /api/llm/local/hf`).
 - The tools that record the demo are in the repository (`dev/demo`): a recorder that captures the real app frame by
   frame in 4K at 60 a second, the scenes, the cut, the soundtrack and the export of the page's videos and pictures;
   `dev/site_versions.py` sets the version of every file the project page asks for.

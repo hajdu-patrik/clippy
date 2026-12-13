@@ -1,7 +1,11 @@
+import json
+import os
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
-from clippy import catalog, llm, llm_setup
+from clippy import catalog, hf_cache, llm, llm_setup
 from clippy.storage import Storage
 from clippy.tools import ClippyError
 from clippy.web.server import create_app
@@ -10,7 +14,8 @@ CSRF = {"X-Clippy-Request": "1"}
 
 
 @pytest.fixture(autouse=True)
-def clean(monkeypatch):
+def clean(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "no-hub"))
     for name in ("BACKEND", "MODEL", "BASE_URL", "API_KEY", "CLI_TIMEOUT"):
         monkeypatch.delenv(f"CLIPPY_LLM_{name}", raising=False)
     monkeypatch.setattr(llm_setup, "unload_all", lambda: [])
@@ -194,7 +199,7 @@ def test_the_endpoints_answer_without_a_secret_and_refresh_only_from_this_comput
     llm_setup.save_chains(storage, {"bulk": [{"mode": "ollama", "model": ""}]}, keys={"openrouter": key})
     away = TestClient(app, headers=CSRF, client=("192.168.1.20", 50000))
     providers = client.get("/api/llm/providers")
-    assert [p["id"] for p in providers.json()["providers"]] == ["ollama", "openrouter"]
+    assert [p["id"] for p in providers.json()["providers"]] == ["ollama", "openrouter", "huggingface"]
     everything = client.get("/api/llm/catalog")
     assert {m["provider"] for m in everything.json()["models"]} == {"ollama", "openrouter"}
     only = client.get("/api/llm/catalog", params={"provider": "ollama"}).json()
@@ -210,3 +215,79 @@ def test_the_endpoints_answer_without_a_secret_and_refresh_only_from_this_comput
     for response in (providers, everything, client.get("/api/llm/catalog?refresh=true"), away.get("/api/llm/providers")):
         assert key not in response.text and "secret" not in response.text.lower()
     assert client.get("/api/llm/models", params={"mode": "ollama"}).json()["models"][0] == llm.DEFAULT_MODEL
+
+
+def make_hf(root, name, blobs=(), snapshot=()):
+    folder = root / name
+    (folder / "blobs").mkdir(parents=True)
+    (folder / "snapshots" / "abc").mkdir(parents=True)
+    for i, size in enumerate(blobs):
+        (folder / "blobs" / f"sha{i}").write_bytes(b"x" * size)
+    for i, size in enumerate(snapshot):
+        (folder / "snapshots" / "abc" / f"w{i}.bin").write_bytes(b"x" * size)
+    return folder
+
+
+def test_the_hf_cache_folder_follows_hub_cache_then_hf_home_then_the_home_folder(tmp_path):
+    home = tmp_path / "me"
+    assert hf_cache.cache_dir({}, home) == home / ".cache" / "huggingface" / "hub"
+    assert hf_cache.cache_dir({"HF_HOME": str(tmp_path / "hf")}, home) == tmp_path / "hf" / "hub"
+    both = {"HF_HOME": str(tmp_path / "hf"), "HF_HUB_CACHE": str(tmp_path / "direct")}
+    assert hf_cache.cache_dir(both, home) == tmp_path / "direct"
+    assert hf_cache.cache_dir({"HF_HOME": ""}, home) == home / ".cache" / "huggingface" / "hub"
+    assert hf_cache.cache_dir({"HF_HUB_CACHE": "~/models"}, home) == Path("~/models").expanduser()
+
+
+def test_the_hf_cache_lists_model_folders_with_their_size(tmp_path):
+    hub = tmp_path / "hub"
+    make_hf(hub, "models--Qwen--Qwen3-8B", blobs=(3_000_000, 1_000_000), snapshot=(3_000_000, 1_000_000))
+    make_hf(hub, "models--solo", snapshot=(2_000_000,))
+    make_hf(hub, "models--meta-llama--Llama-3.2-1B--ft", blobs=(500_000,))
+    make_hf(hub, "datasets--org--data", blobs=(9_000_000,))
+    (hub / "models--").mkdir()
+    (hub / "models--file").write_bytes(b"not a folder")
+    (hub / ".locks").mkdir()
+    exists, found = hf_cache.scan(hub)
+    assert exists is True
+    assert found == [{"name": "meta-llama/Llama-3.2-1B--ft", "bytes": 500_000},
+                     {"name": "Qwen/Qwen3-8B", "bytes": 4_000_000}, {"name": "solo", "bytes": 2_000_000}]
+
+
+def test_a_missing_or_unreadable_hf_cache_is_an_empty_list(tmp_path):
+    assert hf_cache.scan(tmp_path / "nowhere") == (False, [])
+    (tmp_path / "plain").write_bytes(b"a file where the folder should be")
+    assert hf_cache.scan(tmp_path / "plain") == (False, [])
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert hf_cache.scan(empty) == (True, [])
+
+
+def test_hf_models_in_a_path_with_spaces_and_a_trailing_separator_are_found(tmp_path, monkeypatch):
+    hub = tmp_path / "my models" / "hub"
+    make_hf(hub, "models--Org--Name", blobs=(150_000_000,))
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    monkeypatch.setenv("HF_HOME", (tmp_path / "my models").as_posix().replace("/", os.sep) + os.sep)
+    assert hf_cache.cache_dir() == hub
+    exists, models = catalog.hf_models()
+    assert exists and [(m.name, m.size_gb) for m in models] == [("Org/Name", 0.15)]
+
+
+def test_hf_models_are_informational_in_the_catalogue_and_under_their_own_endpoint(web, storage, client, tmp_path,
+                                                                              monkeypatch):
+    hub = tmp_path / "hub"
+    make_hf(hub, "models--Qwen--Qwen3-8B", blobs=(2_000_000_000,))
+    monkeypatch.setenv("HF_HUB_CACHE", str(hub))
+    shown = client.get("/api/llm/catalog", params={"provider": "huggingface"}).json()["models"]
+    assert shown == [{
+        "id": "huggingface:Qwen/Qwen3-8B", "provider": "huggingface", "name": "Qwen/Qwen3-8B", "source": "hf_cache",
+        "cost": "local", "usable": False, "usable_reason": "catalog.needs_serving", "tier_verified": True,
+        "efforts": [], "default_effort": None, "size_gb": 2.0, "context": None, "capabilities": [],
+        "default": False}]
+    direct = client.get("/api/llm/local/hf").json()
+    assert direct == {"found": True, "models": shown} and str(hub) not in json.dumps(direct)
+    status = {p["id"]: p for p in client.get("/api/llm/providers").json()["providers"]}["huggingface"]
+    assert status["kind"] == "local" and status["configured"] is True and status["ready"] is False
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "gone"))
+    catalog.SHARED.invalidate()
+    assert client.get("/api/llm/local/hf").json() == {"found": False, "models": []}
+    assert client.get("/api/llm/providers").json()["providers"][2]["configured"] is False

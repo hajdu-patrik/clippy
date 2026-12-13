@@ -26,7 +26,7 @@ from ..editing.assets import LIMITS
 from ..tools import ClippyError, log
 from ..download import sweep_partials
 from .. import llm_setup
-from ..catalog import SHARED as MODELS
+from ..catalog import SHARED as MODELS, hf_models
 from ..concurrency import GuardedLLM
 from ..llm import create_llm
 from ..publish.registry import LABELS, PLATFORMS, POSTING
@@ -483,6 +483,11 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         if refresh:
             from_this_computer(request, "error.llm_here_only")
         return await run_in_threadpool(MODELS.models, storage, provider, refresh)
+
+    @app.get("/api/llm/local/hf")
+    async def llm_local_hf():
+        found, models = await run_in_threadpool(hf_models)
+        return {"found": found, "models": [m.model_dump() for m in models]}
 
     @app.post("/api/llm/catalog/refresh")
     async def llm_catalog_refresh(request: Request):
