@@ -469,12 +469,17 @@ class Project:
         else:
             clips = self.land(clips, duration, max_len if o.strict_len else None)
             if o.quality_gate:
-                clips = fusion.screen(clips, self.words, self._voice(), reactions)
+                clips = fusion.screen(clips, self.words, self._voice(), reactions, **self._joins())
         return clips
 
     def fuse(self, clips: list[Clip], role: str = "standalone") -> list[fusion.FusedCandidate]:
         """The picked clips judged by what is said and how it sounds, with what the last selection heard."""
-        return fusion.candidates(clips, self.words, self._voice(), self._heard, role)
+        return fusion.candidates(clips, self.words, self._voice(), self._heard, role, **self._joins())
+
+    def _joins(self) -> dict:
+        """What shows where a clip would jump topics: who speaks each sentence and the video's own chapters."""
+        return {"turns": self.speaker_turns(sentences(self.words)) if self.words else [],
+                "chapters": self.meta.get("chapters") or []}
 
     def _persist_polished_words(self, polished: list[dict]) -> None:
         """Persists LLM-proofread clip words into the refined cache so EditJob and render() never revert them."""

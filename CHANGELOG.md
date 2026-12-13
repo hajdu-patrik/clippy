@@ -6,6 +6,10 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- The quality gate sees a clip that jumps topics: a pause of 5 s or more inside the clip, a change to other voices
+  only or a chapter start, with enough of the clip on both sides, lowers its semantic score and adds the risk
+  `spans_topics`, which fails a standalone clip. Before, a clip of the end of one talk and the start of another was
+  judged by its larger block alone and scored as perfect.
 - A quality gate for the picked clips, off by default (`Options.quality_gate`): the transcript is grouped into closed
   context blocks, each block is labelled by its sound (energy, reactions, dramatic and dead pauses), and every clip gets
   a fused score from what is said, how it sounds and the model's own score; clips below the bar are dropped and the job

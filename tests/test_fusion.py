@@ -6,7 +6,7 @@ from clippy.acoustics import Acoustics
 from clippy.audio import HOP, envelope_db
 from clippy.blocks import build_blocks
 from clippy.fusion import Gate, FusedCandidate, dramatic_order, fuse, gate, length_class
-from clippy.highlights import Clip
+from clippy.highlights import Clip, sentences
 from clippy.signals import Signals
 from clippy.storage import Storage
 from clippy.tools import ClippyError
@@ -204,19 +204,95 @@ def test_the_default_selection_never_meets_the_quality_gate(monkeypatch, tmp_pat
 def test_with_the_option_on_the_selection_goes_through_the_gate(monkeypatch, tmp_path):
     seen = {}
 
-    def screen(clips, words, voice, reactions):
-        seen.update(n=len(clips), words=len(words), voice=voice)
+    def screen(clips, words, voice, reactions, turns=(), chapters=()):
+        seen.update(n=len(clips), words=len(words), voice=voice, turns=list(turns), chapters=list(chapters))
         return clips[:1]
 
     monkeypatch.setattr(fusion, "screen", screen)
     options = pipeline.Options(quality_gate=True)
     assert len(project(monkeypatch, tmp_path, options).select(n=2)) == 1
-    assert seen == {"n": 2, "words": 1, "voice": None}
+    assert seen == {"n": 2, "words": 1, "voice": None, "turns": [], "chapters": []}
 
-    def refuse(*args):
+    def refuse(*args, **kwargs):
         raise ClippyError(key="error.quality_gate", best="0.30", threshold="0.50")
 
     monkeypatch.setattr(fusion, "screen", refuse)
     with pytest.raises(ClippyError) as caught:
         project(monkeypatch, tmp_path, options).select(n=2)
     assert caught.value.key == "error.quality_gate"
+
+
+OTHER = ["We moved to the coast two years ago.", "The first winter there was very quiet.", "Then the neighbours came by.",
+         "They brought bread and a lot of advice.", "Now the house feels like a home."]
+TWO_TALKS = transcript([(s, 0.4) for s in STORY] + [(s, 12.0 if n == 0 else 0.4) for n, s in enumerate(OTHER)])
+TWO_BLOCKS = build_blocks(TWO_TALKS)
+SECOND = TWO_BLOCKS[1].start
+
+
+def test_a_clip_that_joins_the_end_of_one_talk_and_the_start_of_another_spans_topics():
+    assert [b.sentences for b in TWO_BLOCKS] == [(0, 4), (5, 9)]
+    joined = clip(TWO_BLOCKS[0], start=TWO_BLOCKS[0].start + 5.0, end=SECOND + 9.0)
+    assert [b.id for b, _ in fusion._covered(TWO_BLOCKS, joined.start, joined.end)] == [0]
+    inside, = fuse([clip(TWO_BLOCKS[0])], TWO_BLOCKS)
+    assert inside.semantic == 1.0 and inside.gate.passed
+    seen, = fuse([joined], TWO_BLOCKS, words=TWO_TALKS)
+    assert seen.semantic == round(1.0 - fusion.SPAN_COST, 3) and "spans_topics" in seen.risks
+    assert seen.gate.failed == ("spans_topics",) and seen.fused < inside.fused
+    assert fuse([joined], TWO_BLOCKS)[0] == seen
+    part, = fuse([joined], TWO_BLOCKS, role="montage_element", words=TWO_TALKS)
+    assert "spans_topics" in part.risks and part.gate.passed
+
+
+def test_a_clip_inside_one_block_scores_the_same_with_or_without_the_transcript():
+    story = TWO_BLOCKS[0]
+    plain, = fuse([clip(story)], TWO_BLOCKS)
+    seen, = fuse([clip(story)], TWO_BLOCKS, words=TWO_TALKS, chapters=[{"start_time": 900.0}])
+    assert seen == plain and "spans_topics" not in seen.risks and seen.gate.passed
+
+
+def test_an_ordinary_pause_or_a_sliver_of_the_other_talk_is_no_jump():
+    shorter = transcript([(s, 0.4) for s in STORY] + [(s, 3.0 if n == 0 else 0.4) for n, s in enumerate(OTHER)])
+    blocks = build_blocks(shorter)
+    both = Clip(blocks[0].start, blocks[1].end, 80.0)
+    assert "spans_topics" not in fuse([both], blocks, words=shorter)[0].risks
+    brief = Clip(TWO_BLOCKS[0].start, SECOND + 2.0, 80.0)
+    assert "spans_topics" not in fuse([brief], TWO_BLOCKS, words=TWO_TALKS)[0].risks
+
+
+def test_a_clip_across_several_jumps_loses_no_more_than_the_cap():
+    words = transcript([(s, 0.4 if n == 0 else 12.0) for n, s in enumerate(STORY + OTHER + STORY)])
+    blocks = build_blocks(words)
+    wide, = fuse([Clip(words[0]["start"] + 1.0, words[-1]["end"] - 1.0, 80.0)], blocks, words=words)
+    assert wide.risks.count("spans_topics") == 1 and wide.semantic >= 0.0 and not wide.gate.passed
+
+
+def test_a_chapter_start_inside_the_clip_is_a_jump_and_one_at_its_edge_is_not():
+    story = BLOCKS[0]
+    chapter = (story.start + story.end) / 2
+    inside, = fuse([clip(story)], BLOCKS, chapters=[{"start_time": chapter}, {"title": "no time"}])
+    assert "spans_topics" in inside.risks and "spans_topics" in inside.gate.failed
+    edge, = fuse([clip(story)], BLOCKS, chapters=[{"start_time": story.start + 1.0}, {"start_time": 0}])
+    assert "spans_topics" not in edge.risks
+
+
+def test_a_change_of_all_the_voices_between_blocks_is_a_jump():
+    words = transcript([(s, 0.4) for s in STORY] + [(s, 3.5 if n == 0 else 0.4) for n, s in enumerate(OTHER)])
+    sents = sentences(words)
+    for k, s in enumerate(sents):
+        s["speaker"] = "a" if k < 5 else "b"
+    blocks = build_blocks(words, sents)
+    assert [b.speakers for b in blocks] == [("a",), ("b",)]
+    both = Clip(blocks[0].start, blocks[1].end, 80.0)
+    assert "spans_topics" in fuse([both], blocks)[0].risks
+    for s in sents[5:]:
+        s["speaker"] = "a"
+    same = build_blocks(words, sents)
+    assert "spans_topics" not in fuse([Clip(same[0].start, same[1].end, 80.0)], same)[0].risks
+
+
+def test_candidates_hand_the_speakers_and_chapters_to_the_judgement():
+    story = BLOCKS[0]
+    found = fusion.candidates([clip(story)], WORDS, None, None, chapters=[{"start_time": (story.start + story.end) / 2}])
+    assert "spans_topics" in found[0].risks
+    turns = ["a"] * 5 + ["b", "c"]
+    assert fusion.candidates([clip(story)], WORDS, None, None, turns=turns)[0].block_ids == (0,)

@@ -200,10 +200,17 @@ arc, and a reply that does not fit the schema is thrown away whole), `clippy/aco
 block (loudness, reactions, dramatic and dead pauses, where the last word's sound settles), and `clippy/fusion.py` fuses
 the semantic score, the acoustic score and the model's own score (weights 0.40, 0.25, 0.35, a 0.05 step for every risk the
 check finds). A clip passes with a fused score of 0.50 or more, a semantic score of 0.35 or more, a finished ending and
-(as a standalone clip) no lean on an earlier block; when none passes, the job stops with a message instead of making weak
+(as a standalone clip) no lean on an earlier block and no jump of topic; when none passes, the job stops with a message instead of making weak
 clips. `fusion.dramatic_order` lays montage elements out as an opener, a build, a peak and a closer. The weights and
 thresholds are first guesses, not measured. On the command line it is `--quality-gate`; in a job it is the option
 `quality_gate`.
+
+A clip that joins two talks is not one block's clip, however well its larger block scores. The judgement therefore
+also looks for jumps inside the clip: a pause of 5 s or more between two words, a change to other voices only (where
+speaker turns exist, with a pause of 3 s or more) or a chapter start of the video, with at least 3 s of the clip on both
+sides (jumps within 5 s of each other are one). Each jump (two at most count) takes 0.40 from the semantic score and adds
+the risk `spans_topics`, which fails a standalone clip (`reasons` of a stopped job) and is only a risk for a montage
+element. The 5 s, the 3 s and the 0.40 are first guesses, tried on one interview transcript only.
 
 ## Active speaker (off by default)
 
@@ -293,7 +300,7 @@ A job is in one of these states, kept and published with its progress card (`sta
 (an attempt failed and another starts), `needs_source`, `done`, `failed` and `cancelled` (the chat was deleted). Only
 the moves of the table in `clippy/web/jobstate.py` are made; any other is refused. When the quality gate finds no clip
 good enough the job ends as `needs_source` with the gate's `reasons` (`fused_below_threshold`, `semantic_below_floor`,
-`open_end`, `needs_context`) instead of a plain failure, and is not retried; when the caller gave several `sources` the
+`open_end`, `needs_context`, `spans_topics`) instead of a plain failure, and is not retried; when the caller gave several `sources` the
 next one is tried at once (no retry is used up) and `tried` lists every source put aside with its reasons. The answer of
 `GET` holds `state`, `reasons`, `tried`, `percent`, `stage` and, once clips exist, `results` (number, version, title, hook,
 score, start, end and the clip's `mp4` and `jpg` addresses).

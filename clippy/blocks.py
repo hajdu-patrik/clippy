@@ -87,6 +87,7 @@ class ContextBlock(Frozen):
     arc: Arc = Arc()
     standalone: float = Field(ge=0, le=1)
     issues: tuple[str, ...] = ()
+    speakers: tuple[str, ...] = ()
     source: Literal["rule", "llm"] = "rule"
 
     @model_validator(mode="after")
@@ -142,7 +143,8 @@ def _block(n: int, group: list[tuple[int, int, int]], words: Sequence[dict], sen
         id=n, start=start_time(words, i0), end=max(end_time(words, i1), start_time(words, i0) + 0.01),
         word_first=i0, word_last=i1, sentences=(k0, k1), tone="funny" if LAUGH.search(text) else "neutral",
         closed=closedness >= CLOSED_AT, closedness=closedness, depends_on_previous=leans,
-        arc=_arc(sents, k0, k1), standalone=round(min(1.0, max(0.0, standalone)), 3), issues=tuple(dict.fromkeys(issues)))
+        arc=_arc(sents, k0, k1), standalone=round(min(1.0, max(0.0, standalone)), 3), issues=tuple(dict.fromkeys(issues)),
+        speakers=tuple(sorted({x["speaker"] for x in sents[k0:k1 + 1] if x.get("speaker")})))
 
 
 def build_blocks(words: Sequence[dict], sents: Sequence[dict] | None = None,
