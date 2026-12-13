@@ -70,6 +70,14 @@ def test_a_question_and_its_answer_make_a_qa_arc():
     assert len(found) == 1 and found[0].arc.kind == "qa" and found[0].arc.setup_end < found[0].arc.punchline_at
 
 
+def test_an_answer_that_starts_over_the_question_still_makes_an_arc():
+    words = transcript([("Why did you go there?", 0.4), ("I went for work.", 0.4)])
+    sents = sentences(words)
+    sents[1]["start"] = sents[0]["end"] - 0.3
+    found = build_blocks(words, sents)
+    assert found[0].arc.kind == "qa" and found[0].arc.punchline_at == found[0].arc.setup_end
+
+
 def test_a_very_long_run_of_sentences_is_cut_into_blocks():
     words = transcript([("We keep on talking about the same thing here today.", 0.3) for _ in range(40)])
     found = build_blocks(words)

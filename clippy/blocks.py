@@ -111,14 +111,21 @@ class BlockReply(Frozen):
     blocks: tuple[BlockLabel, ...] = Field(min_length=1)
 
 
+def _turn(kind: str, setup: dict, punch: dict) -> Arc:
+    """The arc between two sentences. In real speech the next sentence may start before the last one has ended
+    (people talk over each other), so the punchline never lands before the end of the setup."""
+    setup_end = round(setup["end"], 3)
+    return Arc(kind=kind, setup_end=setup_end, punchline_at=max(setup_end, round(punch["start"], 3)))
+
+
 def _arc(sents: Sequence[dict], first: int, last: int) -> Arc:
     """A guess at how the block unfolds from its shape: a question that is answered, a story of several sentences, or
     one point."""
     count = last - first + 1
     if sents[first]["text"].rstrip().endswith("?") and count >= 2:
-        return Arc(kind="qa", setup_end=round(sents[first]["end"], 3), punchline_at=round(sents[first + 1]["start"], 3))
+        return _turn("qa", sents[first], sents[first + 1])
     if count >= STORY_SENTENCES:
-        return Arc(kind="story", setup_end=round(sents[last - 1]["end"], 3), punchline_at=round(sents[last]["start"], 3))
+        return _turn("story", sents[last - 1], sents[last])
     return Arc(kind="claim" if count <= 2 else "none")
 
 
