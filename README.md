@@ -280,13 +280,21 @@ its tier is never marked as verified. Only the report's plan name is read, never
 (`HF_HUB_CACHE`, else `HF_HOME/hub`, else `~/.cache/huggingface/hub`) are listed too, also at `GET /api/llm/local/hf`, but
 only as information: nothing serves them, so Clippy cannot call them. A provider's list is kept for a while and shown as stale when a
 refresh fails; saving the AI settings drops it, and a refresh (`?refresh=true`, `POST /api/llm/catalog/refresh`) is
-possible only on the computer that runs Clippy. No key is ever part of an answer.
+possible only on the computer that runs Clippy. No key is ever part of an answer. A model that reads pictures carries the capability `vision` there, set only where the
+provider's own listing says so (Ollama's `capabilities`, OpenRouter's `architecture.input_modalities`, Anthropic's
+`capabilities.image_input`); the OpenAI and Gemini lists say nothing about it, so they never get one.
 
 A chain step that names a model the provider no longer lists (an Ollama model you removed, a free OpenRouter model that
 was withdrawn) is skipped when the chain is built and the next step answers; the provider's entry in
 `GET /api/llm/providers` carries a `notices` list that says which step was left out. Only a fresh listing can do that: a
 list that cannot be read, or an old one, never drops a step, a step without a model is never judged, and a chain whose
 every step is gone is left as it is so the call reports the real problem.
+
+*Looking at the picture.* The edit planner can be shown a few frames of the clip (at most 6, long side at most 512
+pixels) when it plans an edit: the chat option `edit_vision`, off by default, or `"options": {"edit_vision": true}` in an
+edit job's payload, and only for a chain step whose model has the capability `vision` (Ollama, OpenRouter and Anthropic
+steps can be sent pictures; every other step is asked the same question without them). See
+[docs/quality.md](docs/quality.md#planning-an-edit-with-the-picture-off-by-default).
 
 A step of a chain can ask for an `effort` (`low`, `medium` or `high`) where its provider takes one; the catalogue lists
 the efforts of each model, and a step asking for one the provider cannot give is refused when the chain is saved. For
