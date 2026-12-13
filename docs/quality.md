@@ -231,6 +231,16 @@ was, and a mode the app does not know is refused before any work.
 
 The preferences of `funny_montage` are first guesses, not measured.
 
+The option `dramatic_order` (off by default; a job option, and the chat assistant sets it when asked) gives the
+story order to any montage, also the montage button's, which otherwise plays the moments by score: the new clips are
+judged as montage elements and laid out as an opener, a build, a peak and a closer. When the judging does not cover every
+clip (no transcript) the order by score stays.
+
+The chat assistant knows `mode`, `quality_gate`, `active_speaker` and `dramatic_order` and sets them only when the
+user asks; a value it cannot read (`"quality_gate": "maybe"`) is dropped with a note, an unknown mode is refused. A J-cut
+or an L-cut asked for in the chat goes to the edit planner like any other edit, which sets `audio_lead` or `audio_lag` on
+the join.
+
 ### Jobs through the API and their states
 
 `POST /api/jobs` starts a generate job in a chat of its own and `GET /api/jobs/<id>` reads it, by the id of the job's

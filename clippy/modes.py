@@ -46,6 +46,14 @@ def preference(c: fusion.FusedCandidate) -> float:
     return c.fused + bonus + (PEAK_BONUS if c.arc_slot == "peak" else 0.0) + (QUICK_BONUS if c.length_class == "quick" else 0.0)
 
 
+def story(rows: list[dict], candidates: Sequence[fusion.FusedCandidate], first: int) -> list[dict] | None:
+    """The new rows of a montage laid out as a story, from the candidates judged for the clips that made them; None
+    when nothing was judged."""
+    by_number = {r["number"]: r for r in rows}
+    alive = [c for c in candidates if first + c.id in by_number]
+    return [by_number[first + c.id] for c in fusion.dramatic_order(alive)] or None
+
+
 def bad_span() -> ClippyError:
     return ClippyError(key="error.span_invalid", min=int(MIN_SPAN), max=int(MAX_SPAN))
 
@@ -96,9 +104,7 @@ class FunnyMontage(Mode):
         return Found([clips[c.id] for c in ranked], tuple(c.evolve(id=k) for k, c in enumerate(ranked)))
 
     def order(self, rows: list[dict], found: Found, first: int) -> list[dict] | None:
-        by_number = {r["number"]: r for r in rows}
-        alive = [c for c in found.candidates if first + c.id in by_number]
-        return [by_number[first + c.id] for c in fusion.dramatic_order(alive)] or None
+        return story(rows, found.candidates, first)
 
 
 class CustomEdit(Mode):

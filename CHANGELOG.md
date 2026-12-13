@@ -22,6 +22,8 @@ change, what changed rather than how; dates are ISO 8601.
 - Active speaker from picture and sound together, off by default (`--active-speaker`): the face whose mouth motion
   follows the voice's energy over a sliding window leads the camera, a short noise does not switch it, and in the auto
   layout an exchange between two faces becomes a split-screen shot.
+- The chat assistant knows the new options: `mode`, `quality_gate`, `active_speaker` and J-cuts and L-cuts (which go to
+  the edit planner). `dramatic_order`, off by default, lays any montage out as a story, also the montage button's.
 - J-cut and L-cut: a joined clip can start its sound before its picture (`audio_lead`) or keep the outgoing sound going
   into the picture transition (`audio_lag`), up to 0.5 s, set by the edit planner; the guard that keeps a crossfade from
   starting before the outgoing sound has ended still holds, and a join without either is built as before.

@@ -38,6 +38,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "instructions": ("str", 400),
     "quality_gate": ("bool",),
     "active_speaker": ("bool",),
+    "dramatic_order": ("bool",),
 }
 RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "caption_size", "caption_position", "layout", "tighten", "punch", "audio", "duck"}
 
@@ -52,15 +53,20 @@ You do not edit videos yourself: you output ACTIONS that the app executes. Retur
 {"reply": "<text in the user's language>", "actions": [<action>, ...]}
 
 Actions:
-- {"type": "generate", "url": "<video url>", "n": <1-12>, "instructions": "<what kind of moments>", "options": {...}}
+- {"type": "generate", "url": "<video url>", "n": <1-12>, "instructions": "<what kind of moments>", "mode": "<mode>", "options": {...}}
     new video -> transcribe + pick the best moments + render n clips. Use when the user gives a (new) link.
+    "mode" is optional (default podcast_clip): "podcast_clip" = the best standalone moments; "funny_montage" = the
+    funniest moments, joined into one montage clip (only when the user wants a funny compilation); "custom_edit" =
+    nothing is picked, the whole video is edited exactly as the user describes (only when the user wants one
+    specific edit of their video rather than clips from it).
 - {"type": "more", "n": <1-12>, "instructions": "<what kind of moments>", "options": {...}}
     more clips from the CURRENT video (never duplicates existing ones).
 - {"type": "edit", "clips": [<clip numbers>] or "all"}
     ANY change to existing clips: hook / CTA / texts (also animated), captions (look, colour, language, hide),
     colours, music, logos or pictures, emoji stickers, effects (zoom, shake, flash, black and white, blur…), sound
     effects, speed (slow motion, faster), aspect ratio (9:16, 1:1, 4:5, 16:9), B-roll from an attached video,
-    joining other clips of this chat, intro / outro, cutting parts out, shorter / longer, framing, sound, post
+    joining other clips of this chat (also sound that starts before its picture or goes on after it: J-cut, L-cut),
+    hiding a part of the picture (blur or pixelate a face or a box for a time span), intro / outro, cutting parts out, shorter / longer, framing, sound, post
     title, undo. A separate
     video editor reads the user's message and does the details: you only pick the clips (the one the user names,
     "all" when they say every / all clips, the highest number for "the last one").
@@ -90,7 +96,11 @@ options (all optional, for generate / more):
   layout ("auto","face","center","blur","stream","split"), tighten (true/false: cut dead air), punch (true/false: zoom on cuts; default false),
   audio ("voice","natural"), duck (0-15 dB music lowering under speech), lang (SPOKEN language of the video: "hu" or "en"; "auto" = detect),
   captions (language of the captions + hook on the video: "hu" or "en"; "auto" = same as spoken; a different one is
-  translated automatically, e.g. an English video with Hungarian captions), vocab (names to spell right)
+  translated automatically, e.g. an English video with Hungarian captions), vocab (names to spell right),
+  quality_gate (true/false: keep only clips that pass the quality check, and stop with the reasons when none does;
+  default false, only when asked), active_speaker (true/false: the camera follows who is actually speaking, judged
+  from picture and sound; default false, only when asked), dramatic_order (true/false: a montage is laid out as a
+  story: a strong opener, a rising middle, a closer; default false, only when asked)
 
 Rules:
 - Captions, opening texts, titles and descriptions stay in the VIDEO's own spoken language. Set "captions" (or
@@ -145,7 +155,7 @@ AGENT_SCHEMA = {
                 "type": {"type": "string", "enum": ["generate", "more", "edit", "delete", "texts", "publish", "watch", "latest_stream", "none"]},
                 "platforms": {"type": "array", "items": {"type": "string"}},
                 "url": {"type": "string"}, "streamer": {"type": "string"}, "n": {"type": "integer"}, "instructions": {"type": "string"},
-                "clip": {"type": "integer"}, "clips": {}, "hook": {"type": "string"}, "title": {"type": "string"},
+                "clip": {"type": "integer"}, "clips": {}, "hook": {"type": "string"}, "title": {"type": "string"}, "mode": {"type": "string"},
                 "start_shift": {"type": "number"}, "end_shift": {"type": "number"},
                 "options": {"type": "object"},
             },

@@ -308,7 +308,8 @@ class GenerateJob(JobHandler):
             ctx.remember()
             self.post_new(ctx, first, p["post"])
         if (p.get("montage") or mode.montage) and not p.get("montage_done"):
-            self.build_montage(ctx, proj, first, lambda rows: mode.order(rows, found, first))
+            story = found.candidates or self.judged(proj, found.clips, chat_opts)
+            self.build_montage(ctx, proj, first, lambda rows: mode.order(rows, found, first) or modes.story(rows, story, first))
             p["montage_done"] = True
             ctx.remember()
         follow = p.get("then_edit") or mode.follow_up(p)
@@ -321,6 +322,15 @@ class GenerateJob(JobHandler):
             if numbers:
                 return tx("done.generate_then_edit", n=n, title=title)
         return tx("done.generate", n=n, title=title)
+
+    @staticmethod
+    def judged(proj: Project, clips: list[Clip], opts: dict) -> tuple:
+        """The clips judged as montage elements when the job asked for the story order; nothing otherwise, and
+        nothing when the judging does not cover every clip."""
+        if not opts.get("dramatic_order"):
+            return ()
+        found = proj.fuse(clips, "montage_element")
+        return tuple(found) if len(found) == len(clips) else ()
 
     @staticmethod
     def build_montage(ctx, proj: Project, first: int, arrange=None) -> None:
@@ -374,7 +384,8 @@ class MoreJob(JobHandler):
         n = self.render_new(ctx, proj, clips, render_options({**(chat.get("options") or {}), **p.get("options", {})}))
         self.apply_kit(ctx, proj, first)
         if p.get("montage") and not p.get("montage_done"):
-            GenerateJob.build_montage(ctx, proj, first)
+            story = GenerateJob.judged(proj, clips, {**(chat.get("options") or {}), **p.get("options", {})})
+            GenerateJob.build_montage(ctx, proj, first, lambda rows: modes.story(rows, story, first))
             p["montage_done"] = True
             ctx.remember()
         return tx("done.more", n=n)
