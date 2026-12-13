@@ -55,7 +55,9 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
   only a part is meant. "Fekvő / YouTube / négyzet / 16:9 / 1:1" -> set_format. "Osztott képernyő / split-screen /
   mindkét beszélő látszódjon" -> set_camera with layout "split".
 - "Fűzd hozzá a 3. klipet / tedd utána" -> join_clip with that clip number (only the other clips listed in the
-  state). Several clips can be joined one after the other.
+  state). Several clips can be joined one after the other. "The sound of the next clip should come in before its
+  picture" -> audio_lead (J-cut), "keep this clip's sound running into the next picture" -> audio_lag (L-cut), both
+  a few tenths of a second (at most 0.5), never both.
 - Moments ("when he says X", "at the punchline") are time refs: put a zoom, flash, shake or sound effect there.
   A quick zoom / punch-in -> effect "zoom" at the moment. A slow zoom ("zoom in slowly", "lassan közelíts rá") ->
   effect "slow_zoom" with a span from where the moment starts (a phrase of its first words) to its end (the clip's

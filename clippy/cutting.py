@@ -80,6 +80,23 @@ def guard_overlap(total: float, overlap: float, sound_end: float | None) -> floa
     return min(overlap, max(MIN_OVERLAP, total - sound_end))
 
 
+def offset_overlap(total: float, overlap: float, lead: float, lag: float, sound_end: float | None, length: float,
+                   incoming_end: float | None) -> tuple[float, float, float]:
+    """The sound of a join set against its picture, for a stretch `total` seconds long whose picture crossfades over
+    `overlap` seconds into one `length` seconds long: (the sound's crossfade length, silence to add after the incoming
+    sound, seconds to cut from its end). A lead starts the incoming sound earlier (a J-cut), by a longer crossfade, but
+    never before the outgoing sound has ended and never past half of either stretch; a lag keeps the outgoing sound
+    longer (an L-cut), by a shorter and later crossfade, but never cuts into the incoming sound, whose end must be
+    known, and never below MIN_OVERLAP. With neither, the crossfade is the picture's."""
+    if lead > 0:
+        wide = max(overlap, min(guard_overlap(total, overlap + lead, sound_end), min(length, total) / 2))
+        return wide, wide - overlap, 0.0
+    if lag > 0 and incoming_end is not None:
+        cut = max(0.0, min(lag, length - incoming_end, overlap - MIN_OVERLAP))
+        return overlap - cut, 0.0, cut
+    return overlap, 0.0, 0.0
+
+
 def segment_sound_end(path: Path, length: float) -> float | None:
     """Where the sound of a file ends within its first `length` seconds (None when it cannot be told or read)."""
     try:

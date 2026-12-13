@@ -170,7 +170,7 @@ version with a **change card** listing what changed and a one-click **undo**.
 | stickers | any emoji in colour, with a pop, bounce, float or fade |
 | sound | music with ducking, sound effects (pop, ding, boom, click, whoosh, riser, bleep) or your own file at a moment, speech volume |
 | pictures and video | logo or image overlay, B-roll from an attached video (full frame or small), colour, LUTs |
-| sequence | intro / outro with a transition, other clips of the chat joined after this one |
+| sequence | intro / outro with a transition, other clips of the chat joined after this one (a join can lead or lag its sound by up to 0.5 s: J-cut, L-cut) |
 | other | framing, dead-air cutting, sound processing, post title, undo |
 
 Rendering is split in two: the camera-framed **base** is rendered once per cut and cached, every later caption,

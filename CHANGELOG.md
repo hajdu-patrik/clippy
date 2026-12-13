@@ -19,6 +19,9 @@ change, what changed rather than how; dates are ISO 8601.
   the job as `needs_source` with its reasons instead of failing, and the next of several sources is tried at once.
   `POST /api/jobs` starts a generate job from a mode, one or several sources, a prompt and options, and
   `GET /api/jobs/<id>` returns its state, reasons and results; both only on the computer that runs Clippy.
+- J-cut and L-cut: a joined clip can start its sound before its picture (`audio_lead`) or keep the outgoing sound going
+  into the picture transition (`audio_lag`), up to 0.5 s, set by the edit planner; the guard that keeps a crossfade from
+  starting before the outgoing sound has ended still holds, and a join without either is built as before.
 - A model catalogue behind `GET /api/llm/providers`, `GET /api/llm/catalog` and `POST /api/llm/catalog/refresh`: per
   provider (Ollama, OpenRouter) its models with cost, size and usability, its readiness, plan and cooldown, kept for a
   while and shown as stale when a refresh fails.

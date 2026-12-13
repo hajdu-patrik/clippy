@@ -117,3 +117,21 @@ def test_text_animations_become_ass_tags(timeline, ctx):
     assert r"\t(0,140,\fscx112\fscy112)" in pop
     slide = build_ass([], 0, 6, CaptionStyle(), texts=(dataclasses.replace(event, animation="slide"),))
     assert r"\move(540,560,540,400,0,300)" in slide
+
+
+def test_a_join_can_lead_or_lag_its_sound_by_a_little_and_the_planner_is_told_so(timeline, ctx):
+    from clippy.editing.operations import OperationCatalogue
+
+    ctx = dataclasses.replace(ctx, number=1, clips={2: 3, 4: 1})
+    tl, _ = JoinClip(clip=2, audio_lead=0.3).apply(timeline, ctx)
+    tl, _ = JoinClip(clip=4, audio_lag=0.2).apply(tl, ctx)
+    assert [(j.clip, j.audio_lead, j.audio_lag) for j in tl.joins] == [(2, 0.3, 0.0), (4, 0.0, 0.2)]
+    plain, _ = JoinClip(clip=2).apply(timeline, ctx)
+    assert (plain.joins[0].audio_lead, plain.joins[0].audio_lag) == (0.0, 0.0)
+    catalogue = OperationCatalogue()
+    ops, errors = catalogue.parse([{"kind": "join_clip", "clip": 2, "audio_lead": 0.25},
+                                   {"kind": "join_clip", "clip": 2, "audio_lead": 0.9},
+                                   {"kind": "join_clip", "clip": 2, "audio_lag": -1},
+                                   {"kind": "join_clip", "clip": 2, "audio_lead": 0.2, "audio_lag": 0.2}])
+    assert [(o.audio_lead, o.audio_lag) for o in ops] == [(0.25, 0.0)] and len(errors) == 3
+    assert "audio_lead: number 0..0.5" in catalogue.describe()

@@ -8,11 +8,11 @@ from functools import cached_property
 from pathlib import Path
 
 from ...captions import CaptionStyle, TextEvent, write_ass
-from ...cutting import guard_overlap, segment_sound_end
+from ...cutting import guard_overlap, offset_overlap, segment_sound_end
 from ...tools import ROOT, probe_media
 from ..assets import AssetIndex, AssetKind
 from ..speed import SpeedMap, atempo_chain
-from ..timeline import Bumper, StickerLayer, TextLayer, TimeRange, Timeline, Transition, VideoLayer
+from ..timeline import Bumper, Join, StickerLayer, TextLayer, TimeRange, Timeline, Transition, VideoLayer
 from . import stickers
 from .base import BaseRender
 from .graph import Expr, Filter, FilterGraph, Pad
@@ -407,6 +407,8 @@ class Segment:
     length: float
     transition: Transition
     sound_end: float | None = None
+    audio_lead: float = 0.0
+    audio_lag: float = 0.0
 
 
 class SequenceStage:
@@ -431,12 +433,20 @@ class SequenceStage:
                 pair = [clip_v, video] if slot == "before" else [video, clip_v]
                 video = g.chain(pair, Filter.of("xfade", transition=segment.transition.kind, duration=d,
                                                 offset=offset))
+            heard, pad, cut = d, 0.0, 0.0
+            if slot == "after" and (segment.audio_lead or segment.audio_lag):
+                heard, pad, cut = offset_overlap(total, d, segment.audio_lead, segment.audio_lag, leaving,
+                                                 segment.length, segment.sound_end)
+                if pad:
+                    clip_a = g.chain(clip_a, Filter.of("apad", pad_dur=pad))
+                if cut:
+                    clip_a = g.chain(clip_a, Filter.of("atrim", duration=segment.length - cut))
             pair = [clip_a, audio] if slot == "before" else [audio, clip_a]
-            audio = g.chain(pair, Filter.of("acrossfade", d=d, c1="tri", c2="tri"))
+            audio = g.chain(pair, Filter.of("acrossfade", d=heard, c1="tri", c2="tri"))
             if slot == "before":
                 sound_end = sound_end + segment.length - d if sound_end is not None else None
             else:
-                sound_end = total - d + segment.sound_end if segment.sound_end is not None else None
+                sound_end = total - heard + segment.sound_end if segment.sound_end is not None else None
             total = total + segment.length - d
         return Sequenced(video, audio, total)
 
@@ -452,12 +462,13 @@ class SequenceStage:
             return [Segment(asset.path, still, length, b.transition,
                             None if still else segment_sound_end(asset.path, length))]
 
-        def joined(number: int, transition: Transition) -> Segment:
-            path = ctx.joined[number]
+        def joined(join: Join) -> Segment:
+            path = ctx.joined[join.clip]
             length = probe_media(path)["duration"]
-            return Segment(path, False, length, transition, segment_sound_end(path, length))
+            return Segment(path, False, length, join.transition, segment_sound_end(path, length), join.audio_lead,
+                           join.audio_lag)
 
-        joins = [joined(j.clip, j.transition) for j in tl.joins if j.clip in ctx.joined]
+        joins = [joined(j) for j in tl.joins if j.clip in ctx.joined]
         return bumper(tl.intro), joins + bumper(tl.outro)
 
     @staticmethod

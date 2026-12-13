@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ...tools import ClippyError
 from ..assets import AssetKind
 from ..changes import Change
 from ..render import stickers
 from ..speed import SpeedMap
-from ..timeline import (EFFECTS, FORMATS, SOUNDS, STICKER_MOTIONS, TRANSITIONS, EffectLayer, Join, SoundLayer,
+from ..timeline import (EFFECTS, FORMATS, MAX_AUDIO_OFFSET, SOUNDS, STICKER_MOTIONS, TRANSITIONS, EffectLayer, Join, SoundLayer,
                         SpeedRange, StickerLayer, Timeline, Transition, VideoLayer)
 from ..timeref import Span, TimeRef
 from . import Applied, EditContext, Operation, operation
@@ -141,12 +141,22 @@ class AddBroll(Operation):
 
 @operation
 class JoinClip(Operation):
-    """Plays another clip of this chat (its number) after this one, with a transition; joining again moves it last."""
+    """Plays another clip of this chat (its number) after this one, with a transition; joining again moves it last.
+    audio_lead: the next clip's sound starts that many seconds before its picture (a J-cut); audio_lag: this clip's
+    sound goes on that long into the transition (an L-cut). One of them at most."""
 
     kind: Literal["join_clip"] = "join_clip"
     clip: int = Field(ge=1)
     transition: Literal[TRANSITIONS] = "fade"
     transition_duration: float = Field(0.5, ge=0.1, le=2.0)
+    audio_lead: float = Field(0.0, ge=0, le=MAX_AUDIO_OFFSET)
+    audio_lag: float = Field(0.0, ge=0, le=MAX_AUDIO_OFFSET)
+
+    @model_validator(mode="after")
+    def _one_way(self):
+        if self.audio_lead and self.audio_lag:
+            raise ValueError("give either audio_lead or audio_lag, not both")
+        return self
 
     def apply(self, timeline: Timeline, ctx: EditContext) -> Applied:
         if self.clip == ctx.number:
@@ -155,7 +165,8 @@ class JoinClip(Operation):
         if version is None:
             raise ClippyError(key="edit.no_clip", clip=self.clip)
         join = Join(clip=self.clip, version=version,
-                    transition=Transition(kind=self.transition, duration=self.transition_duration))
+                    transition=Transition(kind=self.transition, duration=self.transition_duration),
+                    audio_lead=self.audio_lead, audio_lag=self.audio_lag)
         joins = tuple(j for j in timeline.joins if j.clip != self.clip) + (join,)
         return timeline.evolve(joins=joins), [Change.added("join", clip=self.clip)]
 

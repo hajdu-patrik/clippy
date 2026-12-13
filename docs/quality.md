@@ -182,6 +182,12 @@ A clip starts where a sentence starts and ends where a thought is complete (`cli
   file or the joined clip has settled to its noise floor. The crossfade is shortened for it, picture and sound
   together, never below 0.04 s; a sound that cannot be told (a steady tone or music that runs to the end) leaves the
   join as it was.
+- **J-cut and L-cut:** a joined clip can set its sound against its picture by up to half a second (`audio_lead` or
+  `audio_lag` of the join, one of them, default 0; the edit planner can set them). A lead starts the next clip's sound
+  before its picture, by a longer sound crossfade, but never before the sound it leaves has ended and never past half of
+  either clip; a lag keeps the outgoing sound going into the picture transition, by a shorter and later sound crossfade
+  (never below 0.04 s), and only as far as the next clip's sound has settled, so none of it is cut. The picture and the
+  length of the whole stay as they were; a join without either is built exactly as before.
 
 On the cached GTA stream transcript, 200 random picks ended mid-thought 60% of the time before this and 0% after.
 

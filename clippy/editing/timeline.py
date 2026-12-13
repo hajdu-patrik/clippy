@@ -22,6 +22,7 @@ FORMATS = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350), "16:9
 TEXT_ANIMATIONS = ("none", "fade", "pop", "slide", "typewriter")
 STICKER_MOTIONS = ("none", "fade", "pop", "bounce", "float")
 EFFECTS = ("zoom", "slow_zoom", "shake", "flash", "fade_black", "black_white", "blur", "vignette")
+MAX_AUDIO_OFFSET = 0.5
 SOUNDS = ("pop", "ding", "boom", "click", "whoosh", "riser", "bleep")
 
 
@@ -244,6 +245,14 @@ class Join(Frozen):
     clip: int = Field(ge=1)
     version: int = Field(ge=1)
     transition: Transition = Transition()
+    audio_lead: float = Field(0.0, ge=0, le=MAX_AUDIO_OFFSET)
+    audio_lag: float = Field(0.0, ge=0, le=MAX_AUDIO_OFFSET)
+
+    @model_validator(mode="after")
+    def _one_way(self) -> "Join":
+        if self.audio_lead and self.audio_lag:
+            raise ValueError("a join has a lead or a lag of its sound, not both")
+        return self
 
 
 class SpeedRange(Frozen):

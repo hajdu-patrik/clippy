@@ -11,7 +11,7 @@ from clippy.editing.render import layers
 from clippy.editing.render.base import BaseRender
 from clippy.editing.render.graph import FilterGraph
 from clippy.editing.render.layers import CompileContext, SequenceStage
-from clippy.editing.timeline import Bumper, Cut, TimeRange, Timeline, Transition
+from clippy.editing.timeline import Bumper, Cut, Join, TimeRange, Timeline, Transition
 
 SR = 16000
 
@@ -123,3 +123,74 @@ def test_the_crossfade_out_of_an_intro_waits_for_the_sound_of_the_intro(monkeypa
 def test_the_sound_of_an_intro_moves_with_the_clip_when_an_outro_follows(monkeypatch):
     graph, result = sequence(monkeypatch, 4.6, intro=bumper(1.0), outro=bumper(1.0))
     assert [float(x) for x in re.findall(r"acrossfade=d=([\d.]+)", graph)] == [0.5, 0.4]
+
+
+def joined_graph(monkeypatch, last_word_end=3.0, lead=0.0, lag=0.0, incoming_end=1.8, length=2.0, seconds=0.5,
+                 with_video=True):
+    monkeypatch.setattr(layers, "probe_media", lambda path: {"audio": True, "duration": length})
+    monkeypatch.setattr(layers, "segment_sound_end", lambda path, n: incoming_end)
+    base = BaseRender(Path("base.mkv"), 5.0, 25.0, "25", [{"start": 0.2, "end": last_word_end, "word": "go"}],
+                      ((0.0, 5.0),), {})
+    join = Join(clip=2, version=1, transition=Transition(kind="fade", duration=seconds), audio_lead=lead, audio_lag=lag)
+    timeline = Timeline(cut=Cut(source=TimeRange(start=0, end=5)), joins=(join,))
+    ctx = CompileContext(FilterGraph(), timeline, base, Assets(AssetKind.VIDEO, 3.0), Path("."), joined={2: Path("j.mp4")})
+    video = ctx.graph.input(base.video).video if with_video else None
+    result = SequenceStage().apply(ctx, video, ctx.graph.input(base.video).audio)
+    return ctx.graph.filter_complex(), result
+
+
+BEFORE_OFFSETS = (
+    "[0:v]scale=1080:1920,setsar=1,fps=25,format=yuv420p,settb=AVTB[p1];[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=25,format=yuv420p,settb=AVTB[p2];[2:a]atrim=duration=2,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[p3];[p1][p2]xfade=transition=fade:duration=0.5:offset=4.5[p4];[1:a][p3]acrossfade=d=0.5:c1=tri:c2=tri[p5]")
+
+
+def fades(graph):
+    return [float(x) for x in re.findall(r"acrossfade=d=([\d.]+)", graph)]
+
+
+def test_a_join_without_a_lead_or_a_lag_builds_the_graph_it_always_did(monkeypatch):
+    plain, result = joined_graph(monkeypatch, incoming_end=1.8)
+    assert plain == BEFORE_OFFSETS
+    assert abs(result.duration - 6.5) < 1e-9
+
+
+def test_a_j_cut_starts_the_next_sound_before_its_picture_and_keeps_the_length(monkeypatch):
+    plain, _ = joined_graph(monkeypatch)
+    graph, result = joined_graph(monkeypatch, lead=0.3)
+    assert fades(graph) == [0.8] and "apad=pad_dur=0.3" in graph
+    assert re.findall(r"xfade=transition=fade:duration=([\d.]+):offset=([\d.]+)", graph) == [("0.5", "4.5")]
+    assert abs(result.duration - 6.5) < 1e-9
+    assert graph.count("apad") == 1 and plain.count("apad") == 0
+
+
+def test_a_lead_never_starts_before_the_outgoing_sound_has_ended(monkeypatch):
+    graph, _ = joined_graph(monkeypatch, last_word_end=4.3, lead=0.4)
+    assert fades(graph) == [0.7] and "apad=pad_dur=0.2" in graph
+    graph, _ = joined_graph(monkeypatch, last_word_end=4.5, lead=0.4)
+    assert fades(graph) == [0.5] and "apad" not in graph
+
+
+def test_an_l_cut_keeps_the_outgoing_sound_longer_with_a_later_shorter_crossfade(monkeypatch):
+    graph, result = joined_graph(monkeypatch, lag=0.3, incoming_end=1.5)
+    assert fades(graph) == [0.2] and "atrim=duration=1.7" in graph
+    assert re.findall(r"xfade=transition=fade:duration=([\d.]+)", graph) == ["0.5"]
+    assert abs(result.duration - 6.5) < 1e-9
+
+
+def test_a_lag_never_cuts_into_the_incoming_sound_or_below_the_shortest_crossfade(monkeypatch):
+    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=1.9)[0]) == [0.4]
+    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=2.0)[0]) == [0.5]
+    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=None)[0]) == [0.5]
+    assert fades(joined_graph(monkeypatch, lag=0.5, incoming_end=0.5, seconds=0.2)[0]) == [cutting.MIN_OVERLAP]
+
+
+def test_the_offsets_are_bounded_and_one_way():
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Join(clip=2, version=1, audio_lead=0.6)
+    with pytest.raises(ValidationError):
+        Join(clip=2, version=1, audio_lag=-0.1)
+    with pytest.raises(ValidationError):
+        Join(clip=2, version=1, audio_lead=0.2, audio_lag=0.2)
+    assert Join(clip=2, version=1).audio_lead == 0.0 == Join(clip=2, version=1).audio_lag
