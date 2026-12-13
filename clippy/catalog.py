@@ -4,6 +4,7 @@ drops them. A response never carries a key or any other secret."""
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -76,7 +77,8 @@ def problem_of(exc: ClippyError) -> Problem:
 
 
 def model_id(provider: str, name: str) -> str:
-    return f"{provider}:{name}"
+    """The same name `describe()` gives the backend, which the failover health is keyed by."""
+    return f"{provider}:{name or 'default'}"
 
 
 @dataclass
@@ -188,9 +190,47 @@ def _huggingface(storage: Storage) -> Found:
     return Found(models, configured=exists, ready=False)
 
 
+PLAN = re.compile(r"[a-z0-9][a-z0-9 _-]{0,29}")
+
+
+def _cli_models(provider: str, storage: Storage, usable: bool, reason: str, tier_verified: bool) -> list[ModelInfo]:
+    def info(name: str) -> ModelInfo:
+        return ModelInfo(id=model_id(provider, name), provider=provider, name=name, source="cli_alias",
+                         cost="subscription", usable=usable, usable_reason=reason, tier_verified=tier_verified)
+
+    return _with_picks(provider, [info(n) for n in ("", *llm_setup.CLI_MODELS.get(provider, ()))], storage, info)
+
+
+def _cli_found(provider: str, storage: Storage, problem: ClippyError | None, account: Account) -> Found:
+    reason = problem.key if problem else ""
+    tier = account.plan_source == "reported"
+    return Found(_cli_models(provider, storage, problem is None, reason, tier),
+                 configured=reason != f"error.{provider}_missing", ready=problem is None,
+                 problem=problem_of(problem) if problem else None, account=account)
+
+
+def _claude(storage: Storage) -> Found:
+    tool, plan, problem = llm.ClaudeLLM(""), Account(), None
+    try:
+        status = tool.auth_status(tool.executable())
+    except ClippyError as exc:
+        return _cli_found("claude", storage, exc, plan)
+    if not status.get("loggedIn"):
+        problem = ClippyError(key="error.claude_login")
+    elif PLAN.fullmatch(str(status.get("subscriptionType") or "")):
+        plan = Account(plan=status["subscriptionType"], plan_source="reported")
+    return _cli_found("claude", storage, problem, plan)
+
+
+def _codex(storage: Storage) -> Found:
+    return _cli_found("codex", storage, llm.CodexLLM("").problem(), Account())
+
+
 PROVIDERS: dict[str, Provider] = {p.id: p for p in (
     Provider("ollama", "local", 30.0, _ollama),
     Provider("openrouter", "key", 3600.0, _openrouter),
+    Provider("claude", "cli", 300.0, _claude),
+    Provider("codex", "cli", 300.0, _codex),
     Provider("huggingface", "local", 60.0, _huggingface),
 )}
 
@@ -229,11 +269,12 @@ class Catalog:
                 self._entries[provider] = made
             return made
 
-    def providers(self, storage: Storage, refresh: bool = False) -> list[ProviderStatus]:
-        health = _health()
+    def status(self, storage: Storage, provider: str, refresh: bool = False) -> ProviderStatus:
         quiet = {"cooling": False, "remaining_s": 0.0, "reason": ""}
-        return [_status(spec, self.entry(storage, spec.id, refresh), health.get(spec.id, quiet))
-                for spec in PROVIDERS.values()]
+        return _status(PROVIDERS[provider], self.entry(storage, provider, refresh), _health().get(provider, quiet))
+
+    def providers(self, storage: Storage, refresh: bool = False) -> list[ProviderStatus]:
+        return [self.status(storage, pid, refresh) for pid in PROVIDERS]
 
     def models(self, storage: Storage, provider: str | None = None, refresh: bool = False) -> dict:
         if provider is not None and provider not in PROVIDERS:

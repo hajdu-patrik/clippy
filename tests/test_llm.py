@@ -7,6 +7,7 @@ from clippy import llm, llm_setup
 from clippy.concurrency import GuardedLLM
 from clippy.storage import Storage
 from clippy.tools import ClippyError
+from fakes import FakeProc
 
 
 @pytest.fixture(autouse=True)
@@ -16,37 +17,6 @@ def clean(monkeypatch, tmp_path):
     monkeypatch.setattr(llm_setup, "unload_all", lambda: [])
     monkeypatch.setattr(llm.requests, "get", lambda *a, **k: (_ for _ in ()).throw(llm.requests.ConnectionError()))
     return Storage(tmp_path / "data", tmp_path / "library")
-
-
-class FakeProc:
-    def __init__(self, out="", err="", code=0, hang=False, write=None):
-        self.out, self.err, self.returncode, self.hang, self.write = out, err, code, hang, write
-        self.pid, self.fed = 4242, None
-
-    def communicate(self, data=None, timeout=None):
-        if data is not None:
-            self.fed = data.decode("utf-8")
-        if self.hang and timeout:
-            self.hang = False
-            raise subprocess.TimeoutExpired("tool", timeout)
-        if self.write:
-            self.write()
-        return self.out.encode("utf-8"), self.err.encode("utf-8")
-
-
-@pytest.fixture
-def tools(monkeypatch):
-    """Both command line tools "installed"; each launch is recorded and answered by the next queued FakeProc."""
-    launched, queue = [], []
-    monkeypatch.setattr(llm.shutil, "which", lambda name: f"/bin/{name}")
-    monkeypatch.setattr(llm, "_kill_tree", lambda proc: launched.append(("killed", proc.pid)))
-
-    def popen(argv, **kwargs):
-        launched.append((argv, kwargs))
-        return queue.pop(0)
-
-    monkeypatch.setattr(llm.subprocess, "Popen", popen)
-    return launched, queue
 
 
 def test_every_mode_has_a_backend_and_the_default_is_local_ollama(clean):

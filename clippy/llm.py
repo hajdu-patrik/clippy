@@ -392,13 +392,17 @@ class ClaudeLLM(CliLLM):
     backend = "claude"
     tool = "claude"
 
-    def _sign_in_problem(self, exe: str) -> ClippyError | None:
+    def auth_status(self, exe: str) -> dict:
+        """What `claude auth status` reports; a reply that is no JSON object counts as signed in when it succeeded."""
         code, out, _ = self.run([exe, "auth", "status"], timeout=20)
         try:
-            signed_in = bool(json.loads(out).get("loggedIn"))
-        except (ValueError, AttributeError):
-            signed_in = code == 0
-        return None if signed_in else ClippyError(key="error.claude_login")
+            data = json.loads(out)
+        except ValueError:
+            data = None
+        return data if isinstance(data, dict) else {"loggedIn": code == 0}
+
+    def _sign_in_problem(self, exe: str) -> ClippyError | None:
+        return None if self.auth_status(exe).get("loggedIn") else ClippyError(key="error.claude_login")
 
     def _complete(self, system: str, user: str, think: bool, schema: dict | None) -> str:
         exe = self.executable()

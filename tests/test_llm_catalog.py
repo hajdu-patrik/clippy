@@ -9,6 +9,7 @@ from clippy import catalog, hf_cache, llm, llm_setup
 from clippy.storage import Storage
 from clippy.tools import ClippyError
 from clippy.web.server import create_app
+from fakes import FakeProc
 
 CSRF = {"X-Clippy-Request": "1"}
 
@@ -16,6 +17,7 @@ CSRF = {"X-Clippy-Request": "1"}
 @pytest.fixture(autouse=True)
 def clean(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "no-hub"))
+    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
     for name in ("BACKEND", "MODEL", "BASE_URL", "API_KEY", "CLI_TIMEOUT"):
         monkeypatch.delenv(f"CLIPPY_LLM_{name}", raising=False)
     monkeypatch.setattr(llm_setup, "unload_all", lambda: [])
@@ -199,9 +201,9 @@ def test_the_endpoints_answer_without_a_secret_and_refresh_only_from_this_comput
     llm_setup.save_chains(storage, {"bulk": [{"mode": "ollama", "model": ""}]}, keys={"openrouter": key})
     away = TestClient(app, headers=CSRF, client=("192.168.1.20", 50000))
     providers = client.get("/api/llm/providers")
-    assert [p["id"] for p in providers.json()["providers"]] == ["ollama", "openrouter", "huggingface"]
+    assert [p["id"] for p in providers.json()["providers"]] == ["ollama", "openrouter", "claude", "codex", "huggingface"]
     everything = client.get("/api/llm/catalog")
-    assert {m["provider"] for m in everything.json()["models"]} == {"ollama", "openrouter"}
+    assert {m["provider"] for m in everything.json()["models"]} == {"ollama", "openrouter", "claude", "codex"}
     only = client.get("/api/llm/catalog", params={"provider": "ollama"}).json()
     assert {m["provider"] for m in only["models"]} == {"ollama"} and list(only["providers"]) == ["ollama"]
     assert client.get("/api/llm/catalog", params={"provider": "gemini"}).status_code == 400
@@ -290,4 +292,96 @@ def test_hf_models_are_informational_in_the_catalogue_and_under_their_own_endpoi
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "gone"))
     catalog.SHARED.invalidate()
     assert client.get("/api/llm/local/hf").json() == {"found": False, "models": []}
-    assert client.get("/api/llm/providers").json()["providers"][2]["configured"] is False
+    gone = {p["id"]: p for p in client.get("/api/llm/providers").json()["providers"]}["huggingface"]
+    assert gone["configured"] is False
+
+
+def cli_models(found, provider):
+    return {m["name"]: m for m in found["models"] if m["provider"] == provider}
+
+
+def test_claude_aliases_are_subscription_models_and_the_plan_is_read_from_its_own_status(tools, storage):
+    launched, queue = tools
+    report = {"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max", "planTier": "max_5x",
+              "email": "someone@example.com", "orgId": "org-1", "orgName": "An Organization"}
+    queue.append(FakeProc(out=json.dumps(report)))
+    cat = catalog.Catalog()
+    shown = cat.models(storage, "claude")
+    assert launched[0][0] == ["/bin/claude", "auth", "status"]
+    models = cli_models(shown, "claude")
+    assert list(models) == ["", "sonnet", "opus", "haiku"]
+    assert models["sonnet"] == {
+        "id": "claude:sonnet", "provider": "claude", "name": "sonnet", "source": "cli_alias", "cost": "subscription",
+        "usable": True, "usable_reason": "", "tier_verified": True, "efforts": [], "default_effort": None,
+        "size_gb": None, "context": None, "capabilities": [], "default": False}
+    assert models[""]["id"] == "claude:default" and models[""]["default"] is True
+    status = cat.status(storage, "claude")
+    assert status.id == "claude" and status.kind == "cli" and status.configured and status.ready
+    assert status.account.plan == "max" and status.account.plan_source == "reported"
+    leaked = json.dumps([status.model_dump(), shown])
+    assert not any(secret in leaked for secret in ("someone@example.com", "org-1", "An Organization", "max_5x"))
+    assert len(launched) == 1
+
+
+def test_claude_without_a_reported_plan_is_unknown_and_signed_out_or_missing_is_told(tools, storage, monkeypatch):
+    _, queue = tools
+    queue.append(FakeProc(out=json.dumps({"loggedIn": True})))
+    first = catalog.Catalog()
+    status = first.status(storage, "claude")
+    assert status.ready and status.account.plan == "" and status.account.plan_source == "unknown"
+    assert cli_models(first.models(storage, "claude"), "claude")["opus"]["tier_verified"] is False
+
+    queue.append(FakeProc(out=json.dumps({"loggedIn": False}), code=1))
+    cat = catalog.Catalog()
+    out = cat.models(storage, "claude")
+    assert all(m["usable"] is False and m["usable_reason"] == "error.claude_login" for m in out["models"])
+    assert cat.status(storage, "claude").problem.key == "error.claude_login" and not cat.status(storage, "claude").ready
+
+    queue.append(FakeProc(out="a plan nobody can read: <b>max</b>"))
+    assert catalog.Catalog().status(storage, "claude").account.plan_source == "unknown"
+    queue.append(FakeProc(out=json.dumps({"loggedIn": True, "subscriptionType": "Max <script>"})))
+    assert catalog.Catalog().status(storage, "claude").account.plan == ""
+
+    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
+    missing = catalog.Catalog().status(storage, "claude")
+    assert not missing.configured and not missing.ready and missing.problem.key == "error.claude_missing"
+
+
+def test_codex_never_has_a_verified_tier_and_never_a_plan(tools, storage):
+    launched, queue = tools
+    queue.append(FakeProc(out="Logged in using ChatGPT"))
+    cat = catalog.Catalog()
+    models = cli_models(cat.models(storage, "codex"), "codex")
+    assert list(models) == [""] and models[""]["id"] == "codex:default" and models[""]["default"] is True
+    assert models[""]["cost"] == "subscription" and models[""]["usable"] is True
+    assert models[""]["tier_verified"] is False
+    assert launched[0][0] == ["/bin/codex", "login", "status"]
+    status = cat.status(storage, "codex")
+    assert status.id == "codex" and status.ready and status.account.plan == "" and status.account.plan_source == "unknown"
+
+    queue.append(FakeProc(out="Logged in using an API key"))
+    other = catalog.Catalog()
+    assert other.status(storage, "codex").problem.key == "error.codex_not_subscription"
+    assert cli_models(other.models(storage, "codex"), "codex")[""]["usable_reason"] == "error.codex_not_subscription"
+
+
+def test_a_saved_cli_model_is_listed_and_marked_as_the_one_in_force(tools, storage):
+    _, queue = tools
+    queue.append(FakeProc(out=json.dumps({"loggedIn": True, "subscriptionType": "pro"})))
+    llm_setup.save(storage, "claude", "claude-opus-4-1")
+    models = cli_models(catalog.Catalog().models(storage, "claude"), "claude")
+    assert list(models) == ["", "sonnet", "opus", "haiku", "claude-opus-4-1"]
+    assert [n for n, m in models.items() if m["default"]] == ["claude-opus-4-1"]
+
+
+def test_no_cli_is_launched_for_the_other_providers_or_for_a_cached_answer(tools, storage, web):
+    launched, queue = tools
+    cat = catalog.Catalog()
+    cat.models(storage, "ollama")
+    cat.models(storage, "huggingface")
+    assert launched == []
+    queue += [FakeProc(out=json.dumps({"loggedIn": True})), FakeProc(out="Logged in using ChatGPT")]
+    cat.status(storage, "claude")
+    cat.status(storage, "codex")
+    cat.providers(storage)
+    assert len(launched) == 2
