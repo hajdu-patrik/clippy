@@ -91,7 +91,7 @@ def test_a_read_writes_one_snapshot_an_hour_and_one_post_per_video(storage):
     data = feedback.load(storage)
     assert set(data["posts"]) == {"tiktok:1111111", "tiktok:2222222"}
     assert [s[1] for s in data["posts"]["tiktok:1111111"]["snapshots"]] == [100, 100]
-    assert data["posts"]["tiktok:1111111"]["snapshots"][0][2:] == [5, 1]
+    assert data["posts"]["tiktok:1111111"]["snapshots"][0][2:] == [5, 1, 0, 0, 0]
     assert reads[0] == ("somebody", set()) and reads[-1][1] == {"1111111", "2222222"}
     shown = profiles.listing(storage)[0]
     assert shown["clips"] == 2 and shown["read_at"] == NOW + 7200 and shown["problem"] is None
@@ -104,7 +104,7 @@ def test_a_known_post_without_likes_keeps_the_last_ones(storage):
     profiles.sync_profiles(storage, NoAccounts(), {"youtube": lambda handle, known: [first]}, NOW)
     profiles.sync_profiles(storage, NoAccounts(), {"youtube": lambda handle, known: [again]}, NOW + 7200)
     post = feedback.load(storage)["posts"]["youtube:abcdefghijk"]
-    assert post["created"] == NOW - 86400 and [s[1:] for s in post["snapshots"]] == [[100, 5, 1], [300, 5, 1]]
+    assert post["created"] == NOW - 86400 and [s[1:] for s in post["snapshots"]] == [[100, 5, 1, 0, 0, 0], [300, 5, 1, 0, 0, 0]]
 
 
 def test_one_clip_posted_on_three_platforms_is_one_clip_with_three_posts(storage):
@@ -223,6 +223,6 @@ def test_sync_reads_the_profiles_and_the_overview_shows_every_platform(client, m
     assert {p["platform"]: (p["posts"], p["views"], p["likes"], p["comments"]) for p in overview["platforms"]} == {
         "tiktok": (1, 1000, 5, 1), "youtube": (1, 500, 5, 1)}
     assert overview["platforms"][0]["platform"] == "tiktok"
-    assert overview["totals"] == {"clips": 2, "views": 1500, "likes": 10, "comments": 2}
+    assert overview["totals"] == {"clips": 2, "views": 1500, "likes": 10, "comments": 2, "shares": 0, "saved": 0, "subscribers": 0}
     assert overview["last_synced"] > 0
     assert client.get("/api/results/overview").json()["totals"]["views"] == 1500
