@@ -177,8 +177,26 @@ A clip starts where a sentence starts and ends where a thought is complete (`cli
   word-exact.
 - **Stretched timings:** a word whose timing swallowed a silence (most of a second) does not take away the air
   after the word before it, so a clip never ends on a clipped last word.
+- **Joins without a cutoff:** where an intro, an outro or a joined clip is crossfaded in, the crossfade starts at or
+  after the end of the sound it leaves (`clippy/cutting.py`): the clip's last word, or where the sound of the attached
+  file or the joined clip has settled to its noise floor. The crossfade is shortened for it, picture and sound
+  together, never below 0.04 s; a sound that cannot be told (a steady tone or music that runs to the end) leaves the
+  join as it was.
 
 On the cached GTA stream transcript, 200 random picks ended mid-thought 60% of the time before this and 0% after.
+
+## Quality gate (off by default)
+
+`Options.quality_gate` judges the clips the picker has chosen by what is said and how it sounds, and drops the ones that
+do not reach the bar. `clippy/blocks.py` groups the transcript into closed context blocks (a long pause or a speaker change
+ends one, a connector or an unfinished sentence keeps two together; a model may then name each block's topic, tone and
+arc, and a reply that does not fit the schema is thrown away whole), `clippy/acoustics.py` labels the stretch of each
+block (loudness, reactions, dramatic and dead pauses, where the last word's sound settles), and `clippy/fusion.py` fuses
+the semantic score, the acoustic score and the model's own score (weights 0.40, 0.25, 0.35, a 0.05 step for every risk the
+check finds). A clip passes with a fused score of 0.50 or more, a semantic score of 0.35 or more, a finished ending and
+(as a standalone clip) no lean on an earlier block; when none passes, the job stops with a message instead of making weak
+clips. `fusion.dramatic_order` lays montage elements out as an opener, a build, a peak and a closer. The weights and
+thresholds are first guesses, not measured, and the option has no switch in the app or the command line yet.
 
 ## Measuring the picks: `clippy eval`
 

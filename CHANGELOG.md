@@ -6,6 +6,10 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- A quality gate for the picked clips, off by default (`Options.quality_gate`): the transcript is grouped into closed
+  context blocks, each block is labelled by its sound (energy, reactions, dramatic and dead pauses), and every clip gets
+  a fused score from what is said, how it sounds and the model's own score; clips below the bar are dropped and the job
+  stops with a message when none reaches it. Montage elements can be laid out as an opener, a build, a peak and a closer.
 - The tools that record the demo are in the repository (`dev/demo`): a recorder that captures the real app frame by
   frame in 4K at 60 a second, the scenes, the cut, the soundtrack and the export of the page's videos and pictures;
   `dev/site_versions.py` sets the version of every file the project page asks for.
@@ -168,6 +172,9 @@ change, what changed rather than how; dates are ISO 8601.
   profile / channel / playlist link, no video in the post, no sound, each with what helps.
 
 ### Changed
+- A join into an intro, an outro or a joined clip no longer starts its crossfade before the sound it leaves has
+  ended: the last word of the clip, or where the sound of the attached file or the joined clip settles; the picture
+  and the sound are shortened together, and a sound that cannot be told is left as it was.
 - The Projects page is gone from the app: the sidebar's chat list already shows every chat with its clips and its
   filter finds them. The project page, `llms.txt` and the brand notes no longer name it, the demo's tour script no
   longer visits it, and a site test now checks that the docs name exactly the pages the app has.

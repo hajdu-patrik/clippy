@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import align, audio, audio_events, content, covers, feedback, i18n, separation, signals, speakers, vision
+from . import align, audio, audio_events, content, covers, feedback, fusion, i18n, separation, signals, speakers, vision
 from .boundaries import MAX_LANDING, SPEECH_WINDOW, Boundaries, landing
 from .analysis import ClipAnalysis
 from .analysis_cache import cached_analysis, keep, prepare
@@ -80,6 +80,7 @@ class Options:
     audio: str = "voice"
     duck: float = 0.0
     whole: bool = False
+    quality_gate: bool = False
     encoder: str = "auto"
     cookies_from_browser: str | None = field(default_factory=lambda: os.environ.get("CLIPPY_COOKIES_FROM_BROWSER") or None)
 
@@ -451,6 +452,8 @@ class Project:
             clips = clips[:1]
         else:
             clips = self.land(clips, duration, max_len if o.strict_len else None)
+            if o.quality_gate:
+                clips = fusion.screen(clips, self.words, self._voice(), reactions)
         return clips
 
     def _persist_polished_words(self, polished: list[dict]) -> None:
@@ -466,6 +469,10 @@ class Project:
         except OSError:
             pass
 
+    def _voice(self) -> Path | None:
+        """The separated voice track when there is one, else the whole sound."""
+        return Path(self.stems["vocals"]) if self.stems and self.stems.get("vocals") else self.sound
+
     def land(self, clips: list[Clip], duration: float, limit: float | None = None) -> list[Clip]:
         """Each clip stays open after its last word until the moment has landed: a beat at least, and the laughter,
         shout or reaction that follows, as long as it sounds (heard on the voice track when there is one), never into
@@ -473,7 +480,7 @@ class Project:
         if not self.words:
             return clips
         bounds = Boundaries(self.words)
-        voice = Path(self.stems["vocals"]) if self.stems and self.stems.get("vocals") else self.sound
+        voice = self._voice()
         for clip in clips:
             i = bounds.index_at_end(clip.end)
             if i is None or voice is None:
@@ -536,7 +543,7 @@ class Project:
 
     def speaker_turns(self, sentences: list[dict]) -> list[str]:
         """Who speaks each sentence, from the clean voice when it was separated; nothing when it cannot tell."""
-        voice = Path(self.stems["vocals"]) if self.stems and self.stems.get("vocals") else self.sound
+        voice = self._voice()
         if not self.video_stem or voice is None or not Path(voice).is_file():
             return []
         try:

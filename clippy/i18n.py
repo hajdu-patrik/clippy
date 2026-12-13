@@ -402,6 +402,8 @@ CATALOG: dict[str, str] = {
     "cli.eval_step_proofread": "proofreading",
     "cli.eval_step_other": "other LLM",
     "cli.eval_step_local": "without LLM",
+
+    "error.quality_gate": "No clip reached the quality bar (best {best}, {threshold} needed). Try a different request or a longer video.",
 }
 
 
