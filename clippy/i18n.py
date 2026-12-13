@@ -350,6 +350,7 @@ CATALOG: dict[str, str] = {
     "error.llm_metered_key": "{provider} bills every call and needs an API key that you store yourself. Enter it in Settings, under AI, and add {provider} to a chain; Clippy uses it nowhere else.",
     "error.llm_metered_gate": "{provider} bills every call, so Clippy calls it only when its key is stored and it is a step of one of your chains. Add it to a chain in Settings, under AI.",
     "error.llm_metered_model": "Choose a model for {provider}: it has no default, because every call is billed.",
+    "catalog.chain_model_gone": "{model} is no longer listed by {mode}, so the {role} chain skips that step and uses the next one.",
     "catalog.not_installed": "This model is not installed in Ollama yet.",
     "catalog.needs_serving": "This model is on your disk, but nothing serves it, so Clippy cannot call it.",
     "cli.llm_line": "{mark} {mode:<11} {state}",

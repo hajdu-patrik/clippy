@@ -24,6 +24,9 @@ change, what changed rather than how; dates are ISO 8601.
 - Anthropic, OpenAI and Google Gemini with your own API key, as an explicit opt-in: no default chain or preset holds
   them and nothing is called, not even their model list, until the key is stored and a chain lists the provider; the
   catalogue then lists their own models as `metered`, and no key appears in a response, a log line or an error.
+- A chain step whose model a fresh listing of its provider no longer has (a removed Ollama model, a withdrawn free
+  OpenRouter model) is skipped when the chain is built and the next step is used; the provider's status carries a notice
+  for the settings page. A listing that cannot be read never drops a step.
 - The catalogue also lists the models found in the local Hugging Face cache, as information only (`GET /api/llm/local/hf`).
 - The tools that record the demo are in the repository (`dev/demo`): a recorder that captures the real app frame by
   frame in 4K at 60 a second, the scenes, the cut, the soundtrack and the export of the page's videos and pictures;

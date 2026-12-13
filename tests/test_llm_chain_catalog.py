@@ -154,3 +154,112 @@ def test_without_a_catalogue_view_no_openrouter_effort_is_sent(storage, monkeypa
 def test_the_chains_answer_never_carries_the_key(web, storage):
     keyed(storage, {"bulk": [{"mode": "openrouter", "model": "b/thinker:free", "effort": "low"}]})
     assert KEY not in json.dumps(llm_setup.chain_status(storage))
+
+
+class Clock:
+    now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def chain(storage, steps, role="bulk"):
+    keyed(storage, {role: steps})
+
+
+def step(mode, model):
+    return {"mode": mode, "model": model}
+
+
+def test_an_ollama_model_that_was_removed_is_skipped_and_the_next_step_answers(web, storage):
+    chain(storage, [step("ollama", "removed:7b"), step("ollama", "small:1b"), step("ollama", "big")])
+    built = llm.create_llm(storage=storage)
+    assert isinstance(built, llm.FallbackLLM)
+    assert [c.describe() for c in built.candidates] == ["ollama:small:1b", "ollama:big"]
+    assert built.chat_json("sys", "q") == {"ok": True}
+    status = catalog.Catalog().status(storage, "ollama")
+    assert [(n.key, n.params) for n in status.notices] == [(
+        "catalog.chain_model_gone", {"role": "bulk", "mode": "ollama", "model": "removed:7b"})]
+    assert "removed:7b" in status.notices[0].message and status.notices[0].message.startswith("removed:7b is no longer")
+    assert catalog.Catalog().status(storage, "openrouter").notices == []
+
+
+def test_a_free_openrouter_model_that_is_no_longer_listed_is_skipped_but_a_paid_one_is_not(web, storage):
+    chain(storage, [step("openrouter", "gone/model:free"), step("openrouter", "a/plain:free"),
+                    step("openrouter", "some/paid-model"), step("ollama", "")])
+    built = llm.create_llm(storage=storage)
+    assert [c.describe() for c in built.candidates] == [
+        "openrouter:a/plain:free", "openrouter:some/paid-model", f"ollama:{llm.DEFAULT_MODEL}"]
+    notices = catalog.Catalog().status(storage, "openrouter").notices
+    assert [n.params["model"] for n in notices] == ["gone/model:free"]
+
+
+def test_an_unreachable_or_stale_catalogue_never_drops_a_step(web, storage):
+    web.up = False
+    chain(storage, [step("ollama", "removed:7b"), step("openrouter", "gone/model:free"), step("ollama", "small:1b")])
+    built = llm.create_llm(storage=storage)
+    assert [c.describe() for c in built.candidates] == ["ollama:removed:7b", "openrouter:gone/model:free",
+                                                        "ollama:small:1b"]
+    assert all(catalog.Catalog().status(storage, p).notices == [] for p in ("ollama", "openrouter"))
+
+
+def test_a_listing_that_later_fails_keeps_the_steps_it_had_dropped(web, storage):
+    clock = Clock()
+    catalog.SHARED.clock = clock
+    catalog.SHARED.invalidate()
+    chain(storage, [step("ollama", "removed:7b"), step("ollama", "small:1b")])
+    assert llm.create_llm(storage=storage).describe() == "ollama:small:1b"
+    web.up, clock.now = False, clock.now + 31
+    again = llm.create_llm(storage=storage)
+    assert [c.describe() for c in again.candidates] == ["ollama:removed:7b", "ollama:small:1b"]
+    web.up, clock.now = True, clock.now + 31
+    assert llm.create_llm(storage=storage).describe() == "ollama:small:1b"
+    web.tags.append({"name": "removed:7b", "size": 1})
+    clock.now += 31
+    assert len(llm.create_llm(storage=storage).candidates) == 2
+    assert catalog.Catalog(clock).status(storage, "ollama").notices == []
+
+
+def test_a_chain_whose_every_step_is_gone_is_left_as_it_is(web, storage):
+    chain(storage, [step("ollama", "removed:7b"), step("openrouter", "gone/model:free")])
+    built = llm.create_llm(storage=storage)
+    assert [c.describe() for c in built.candidates] == ["ollama:removed:7b", "openrouter:gone/model:free"]
+    assert catalog.Catalog().status(storage, "ollama").notices == []
+
+
+def test_the_editorial_chain_falls_back_to_the_main_one_when_all_its_steps_are_gone(web, storage):
+    llm_setup.save_chains(storage, {"bulk": [step("ollama", "small:1b")], "editorial": [step("ollama", "removed:7b")]})
+    smart = llm.create_smart_llm(storage=storage)
+    assert smart.describe() == "ollama:small:1b"
+    assert [n.params["role"] for n in catalog.Catalog().status(storage, "ollama").notices] == ["editorial"]
+
+
+def test_a_default_model_and_a_latest_tag_count_as_installed(web, storage):
+    web.tags = [{"name": "big:latest", "size": 1}, {"name": "small:1b", "size": 1}]
+    chain(storage, [step("ollama", "big"), step("ollama", "big:latest"), step("ollama", "small:1b")])
+    assert [c.describe() for c in llm.create_llm(storage=storage).candidates] == ["ollama:big", "ollama:big:latest",
+                                                                                 "ollama:small:1b"]
+
+
+def test_the_notice_comes_with_the_providers_endpoint_and_a_save_forgets_the_listing(web, storage, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from clippy.web.server import create_app
+
+    chain(storage, [step("ollama", "removed:7b"), step("ollama", "small:1b")])
+    client = TestClient(create_app(storage, db_path=tmp_path / "t.db", start_worker=False),
+                        headers={"X-Clippy-Request": "1"}, client=("127.0.0.1", 50000))
+    status = {p["id"]: p for p in client.get("/api/llm/providers").json()["providers"]}
+    assert status["ollama"]["notices"][0]["key"] == "catalog.chain_model_gone"
+    assert status["openrouter"]["notices"] == []
+    web.tags.append({"name": "removed:7b", "size": 1})
+    llm_setup.save_chains(storage, {"bulk": [step("ollama", "removed:7b"), step("ollama", "small:1b")]})
+    again = {p["id"]: p for p in client.get("/api/llm/providers").json()["providers"]}
+    assert again["ollama"]["notices"] == []
+
+
+def test_a_step_that_names_no_model_is_never_judged(web, storage):
+    chain(storage, [step("ollama", ""), step("ollama", "small:1b")])
+    assert [c.describe() for c in llm.create_llm(storage=storage).candidates] == [
+        f"ollama:{llm.DEFAULT_MODEL}", "ollama:small:1b"]
+    assert catalog.Catalog().status(storage, "ollama").notices == []

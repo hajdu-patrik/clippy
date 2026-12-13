@@ -281,6 +281,12 @@ only as information: nothing serves them, so Clippy cannot call them. A provider
 refresh fails; saving the AI settings drops it, and a refresh (`?refresh=true`, `POST /api/llm/catalog/refresh`) is
 possible only on the computer that runs Clippy. No key is ever part of an answer.
 
+A chain step that names a model the provider no longer lists (an Ollama model you removed, a free OpenRouter model that
+was withdrawn) is skipped when the chain is built and the next step answers; the provider's entry in
+`GET /api/llm/providers` carries a `notices` list that says which step was left out. Only a fresh listing can do that: a
+list that cannot be read, or an old one, never drops a step, a step without a model is never judged, and a chain whose
+every step is gone is left as it is so the call reports the real problem.
+
 A step of a chain can ask for an `effort` (`low`, `medium` or `high`) where its provider takes one; the catalogue lists
 the efforts of each model, and a step asking for one the provider cannot give is refused when the chain is saved. For
 Claude it is passed to the app's `--effort` option. For Ollama it steers the reasoning: `low` never reasons, `medium`

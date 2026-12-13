@@ -67,6 +67,7 @@ class ProviderStatus(BaseModel):
     cooling: bool = False
     remaining_s: float = 0.0
     last_error_key: str = ""
+    notices: list[Problem] = Field(default_factory=list)
     checked_at: float | None = None
     ttl_s: float
 
@@ -317,7 +318,22 @@ class Catalog:
 
     def status(self, storage: Storage, provider: str, refresh: bool = False) -> ProviderStatus:
         quiet = {"cooling": False, "remaining_s": 0.0, "reason": ""}
-        return _status(PROVIDERS[provider], self.entry(storage, provider, refresh), _health().get(provider, quiet))
+        return _status(PROVIDERS[provider], self.entry(storage, provider, refresh), _health().get(provider, quiet),
+                       self.notices(storage, provider))
+
+    def notices(self, storage: Storage, provider: str) -> list[Problem]:
+        """The chain steps of this provider that are left out because its listing no longer has their model."""
+        if provider not in CHECKED:
+            return []
+        config = llm.stored(storage)
+
+        def view(mode: str, model: str, store: Storage | None) -> llm.Verdict | None:
+            return _judge(mode, model, self.entry(store, mode)) if mode in CHECKED and model else None
+
+        left_out = [step for role, steps in llm_setup.default_chains(config).items()
+                    for step in llm.skipped_steps(role, steps, config, storage, guarded=role != "editorial", view=view)]
+        return [problem_of(ClippyError(key="catalog.chain_model_gone", **step))
+                for step in left_out if step["mode"] == provider]
 
     def providers(self, storage: Storage, refresh: bool = False) -> list[ProviderStatus]:
         return [self.status(storage, pid, refresh) for pid in PROVIDERS]
@@ -348,12 +364,12 @@ def _health() -> dict[str, dict]:
     return out
 
 
-def _status(spec: Provider, entry: Entry, health: dict) -> ProviderStatus:
+def _status(spec: Provider, entry: Entry, health: dict, notices: list[Problem]) -> ProviderStatus:
     found = entry.found
     return ProviderStatus(
         id=spec.id, kind=spec.kind, configured=found.configured, ready=found.ready, problem=found.problem,
         account=found.account, cooling=health["cooling"], remaining_s=health["remaining_s"],
-        last_error_key=health["reason"], checked_at=entry.checked_at, ttl_s=spec.ttl)
+        last_error_key=health["reason"], notices=notices, checked_at=entry.checked_at, ttl_s=spec.ttl)
 
 
 SHARED = Catalog()

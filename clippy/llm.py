@@ -1018,17 +1018,36 @@ def build_llm(name: str, model: str, key: str = "", base_url_override: str = "",
     return made
 
 
+def _steps(entries: list[dict], config: dict):
+    """The usable steps of a saved chain as (mode, resolved model, entry)."""
+    for item in entries:
+        mode = str(item.get("mode") or "").strip().lower() if isinstance(item, dict) else ""
+        if mode and mode in BACKENDS:
+            yield mode, str(item.get("model") or "").strip() or model_of(mode, config), item
+
+
+def skipped_steps(role: str, entries: list[dict], config: dict, storage: Storage | None, guarded: bool = True,
+                  view: Callable[[str, str, Storage | None], Verdict | None] | None = None) -> list[dict]:
+    """The steps of a chain whose chosen model a fresh listing of its provider lacks: they are left out when the chain
+    is built. A step that names no model (the provider's default) is never judged, and a chain that would be left with
+    nothing keeps all its steps (`guarded`), so the call reports the real problem."""
+    view = view or CATALOG_VIEW
+    saved = config.get("models") or {}
+    steps = list(_steps(entries, config))
+    gone = [{"role": role, "mode": mode, "model": model} for mode, model, item in steps
+            if (str(item.get("model") or "").strip() or saved.get(mode))
+            and (found := view(mode, model, storage)) is not None and found.gone]
+    return [] if guarded and len(gone) == len(steps) else gone
+
+
 def _build_chain(entries: list[dict], config: dict, role: str, storage: Storage | None,
                  tail: LLM | None = None) -> LLM | None:
     built: list[LLM] = []
     seen: set[tuple[str, str]] = set()
-    for item in entries:
-        if not isinstance(item, dict):
+    left_out = {(s["mode"], s["model"]) for s in skipped_steps(role, entries, config, storage, guarded=tail is None)}
+    for mode, model, item in _steps(entries, config):
+        if (mode, model) in left_out:
             continue
-        mode = str(item.get("mode") or "").strip().lower()
-        if not mode or mode not in BACKENDS:
-            continue
-        model = str(item.get("model") or "").strip() or model_of(mode, config)
         key = key_of(mode, config) if mode in METERED else str(item.get("key") or "").strip() or key_of(mode, config)
         base_url = "" if mode in METERED else str(item.get("base_url") or "").strip()
         if mode in METERED and not metered_ready(config, mode):
