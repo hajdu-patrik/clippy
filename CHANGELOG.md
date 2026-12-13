@@ -394,6 +394,8 @@ change, what changed rather than how; dates are ISO 8601.
   at runtime, so parallel jobs cannot deadlock; the GPU runs Demucs, Whisper and the LLM one at a time.
 
 ### Fixed
+- The chat answers through the chain saved for the chat role in the AI settings; before, that chain was saved but never
+  read and the chat used the bulk chain.
 - "Make the captions bigger" in a chat edit now makes them bigger: the editor changes the caption size relative to the
   clip's current size (and is told that size and its allowed range) instead of inventing a small number; a size you
   name still sets exactly that size.

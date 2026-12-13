@@ -284,7 +284,7 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
     media = MediaStore(storage)
     presenter, library = ClipPresenter(media, db), ClipLibrary(storage)
     runner = runner or Runner(db, hub, storage, presenter, library, start=start_worker)
-    make_llm = llm_factory or (lambda: create_llm(storage=storage))
+    make_llm = llm_factory or (lambda: create_llm(storage=storage, role="chat"))
     chats = ChatService(db, hub, runner, storage, presenter, library, make_llm)
     watcher = Watcher(db, runner, hub)
     watcher.daily = Daily(db, runner, hub)
