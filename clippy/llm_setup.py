@@ -15,7 +15,7 @@ import requests
 
 from . import i18n
 from .llm import (ALL_MODES, CHAIN_ROLES, DEFAULT_MODELS, HEALTH, METERED, METERED_LABELS, MODEL_NAME, MODES,
-                  OLLAMA_URL, OPENROUTER_URL, CliLLM, build_llm, checked_effort, key_of, mode_of, model_of,
+                  OLLAMA_URL, OPENROUTER_URL, CliLLM, build_llm, checked_step_effort, key_of, mode_of, model_of,
                   require_metered, setting, stored, unload_all)
 from .shell import command_doc, flags_of
 from .storage import Storage
@@ -62,11 +62,11 @@ def ollama_tags() -> list[dict]:
     return [m for m in body.get("models") or [] if isinstance(m, dict) and isinstance(m.get("name"), str)]
 
 
-def openrouter_free_models() -> list[dict]:
-    """OpenRouter's free (":free") model entries by id, at most LIST_MAX."""
+def openrouter_free_models(limit: int | None = LIST_MAX) -> list[dict]:
+    """OpenRouter's free (":free") model entries by id, at most `limit` (all with None)."""
     body = requests.get(f"{OPENROUTER_URL}/models", timeout=LIST_TIMEOUT).json()
     free = [m for m in body.get("data") or [] if isinstance(m, dict) and str(m.get("id") or "").endswith(":free")]
-    return sorted(free, key=lambda m: m["id"])[:LIST_MAX]
+    return sorted(free, key=lambda m: m["id"])[:limit]
 
 
 def _ollama_models() -> list[str]:
@@ -232,7 +232,8 @@ def save_chains(storage: Storage, chains: dict[str, list[dict]], keys: dict[str,
                 raise ClippyError(key="error.llm_model_name")
             if mode in METERED and not saved_keys.get(mode):
                 raise ClippyError(key="error.llm_metered_key", provider=METERED_LABELS[mode])
-            effort = checked_effort(mode, (item or {}).get("effort"))
+            resolved = model or model_of(mode, {**config, "models": saved_models})
+            effort = checked_step_effort(mode, resolved, (item or {}).get("effort"), storage)
             role_list.append({"mode": mode, "model": model, **({"effort": effort} if effort else {})})
         cleaned[role] = role_list
     merged_chains = {**default_chains(config), **cleaned}

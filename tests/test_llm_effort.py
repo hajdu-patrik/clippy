@@ -65,7 +65,7 @@ def test_claude_gets_the_effort_flag_only_when_one_is_chosen(monkeypatch):
 
 
 def test_a_backend_that_cannot_take_an_effort_refuses_it():
-    for mode in ("codex", "openrouter", "openai", "none"):
+    for mode in ("codex", "openai", "none"):
         with pytest.raises(ClippyError) as refused:
             llm.build_llm(mode, "", "k" * 10, base_url_override="http://x", effort="high")
         assert refused.value.key == "error.llm_effort" and refused.value.params["supported"] == "none"

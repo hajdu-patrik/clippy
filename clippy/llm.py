@@ -15,6 +15,8 @@ import tempfile
 import threading
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
@@ -350,10 +352,15 @@ class OpenAICompatibleLLM(LLM):
 
 
 class OpenRouterLLM(OpenAICompatibleLLM):
-    """OpenRouter's OpenAI-compatible API with the user's key; its ":free" models cost nothing."""
+    """OpenRouter's OpenAI-compatible API with the user's key; its ":free" models cost nothing. A step's effort goes
+    out as `reasoning.effort`, which the chain builder allows only for models that advertise it."""
 
     backend = "openrouter"
+    efforts = EFFORTS
     extra_headers = {"X-Title": "Clippy"}
+
+    def _extras(self) -> dict:
+        return {"reasoning": {"effort": self.effort}} if self.effort else {}
 
     def problem(self) -> ClippyError | None:
         return None if self.api_key else ClippyError(key="error.llm_openrouter_key")
@@ -941,6 +948,39 @@ def key_of(name: str, config: dict) -> str:
     return (config.get("keys") or {}).get(name) or env
 
 
+@dataclass(frozen=True)
+class Verdict:
+    """What the model catalogue knows of one chain step's model: whether a fresh listing lacks it, and the efforts it
+    advertises (None when the model is not listed)."""
+
+    gone: bool
+    efforts: tuple[str, ...] | None
+
+
+def _no_view(mode: str, model: str, storage: Storage | None) -> Verdict | None:
+    return None
+
+
+CATALOG_VIEW: Callable[[str, str, Storage | None], Verdict | None] = _no_view
+PER_MODEL_EFFORTS = frozenset({"openrouter"})
+
+
+def advertised_efforts(name: str, model: str, storage: Storage | None) -> tuple[str, ...]:
+    """The efforts the catalogue says a model of a per-model provider accepts, none when it says nothing."""
+    view = CATALOG_VIEW(name, model, storage)
+    return view.efforts or () if view else ()
+
+
+def checked_step_effort(name: str, model: str, effort: str | None, storage: Storage | None) -> str:
+    """`checked_effort`, and for a provider that advertises efforts model by model, the model's own list too."""
+    effort = checked_effort(name, effort)
+    if effort and name in PER_MODEL_EFFORTS:
+        supported = advertised_efforts(name, model or model_of(name, stored(storage)), storage)
+        if effort not in supported:
+            raise ClippyError(key="error.llm_effort", mode=name, effort=effort, supported=", ".join(supported) or "none")
+    return effort
+
+
 def metered_ready(config: dict, name: str) -> bool:
     """Whether a provider billed per use may be called: its key is stored by the user (the environment never counts)
     and a chain of the saved choice lists it."""
@@ -997,7 +1037,8 @@ def _build_chain(entries: list[dict], config: dict, role: str, storage: Storage 
         sig = (mode, model)
         if sig in seen:
             continue
-        if effort not in BACKENDS[mode].efforts:
+        if effort not in BACKENDS[mode].efforts or (
+                mode in PER_MODEL_EFFORTS and effort not in advertised_efforts(mode, model, storage)):
             effort = ""
         try:
             cand = build_llm(mode, model, key, base_url_override=base_url, effort=effort)

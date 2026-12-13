@@ -284,8 +284,10 @@ possible only on the computer that runs Clippy. No key is ever part of an answer
 A step of a chain can ask for an `effort` (`low`, `medium` or `high`) where its provider takes one; the catalogue lists
 the efforts of each model, and a step asking for one the provider cannot give is refused when the chain is saved. For
 Claude it is passed to the app's `--effort` option. For Ollama it steers the reasoning: `low` never reasons, `medium`
-reasons where the step asks for it within about 2000 tokens, `high` always reasons. Codex and OpenRouter take none, and
-a step without an effort behaves as it always did.
+reasons where the step asks for it within about 2000 tokens, `high` always reasons. For OpenRouter it is sent as
+`reasoning.effort`, only for a model whose own listing advertises it (`reasoning.supported_efforts`); Anthropic's models
+advertise theirs in their model list and it goes out as `output_config.effort`. Codex, OpenAI and Gemini take none, and a
+step without an effort behaves as it always did.
 
 *Providers that bill every call.* Anthropic (`anthropic`), OpenAI (`openai_api`) and Google Gemini (`gemini`) can be used
 with your own API key, but only on purpose: they are never part of a default chain or a preset, never the single AI of
