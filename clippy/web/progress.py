@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from .. import recovery
 from ..tools import log
 from .hub import Hub
+from .jobstate import JobState, advance
 from .texts import english, tx
 
 
@@ -62,6 +63,7 @@ class Progress:
         self.active: str | None = None
         self.queue_position: int | None = None
         self.detail, self.detail_t, self.lines = "", None, []
+        self.job_state, self.reasons = JobState.QUEUED, ()
         self.eta: float | None = None
         self._published = self._saved = 0.0
         self._lock = threading.RLock()
@@ -84,7 +86,8 @@ class Progress:
             "percent": round(100 * (1.0 if done else self.overall()), 1),
             "eta": None if done or self.eta is None else round(self.eta),
             "detail": self.detail, "detail_t": self.detail_t, "label_t": self.label_t, "lines": self.lines, "done": done,
-            "created": self.created, "started": self.started, **({"job": self.job} if self.job else {}), **extra,
+            "created": self.created, "started": self.started, "state": self.job_state.value,
+            "reasons": list(self.reasons), **({"job": self.job} if self.job else {}), **extra,
         }
 
     def queued(self, position: int) -> None:
@@ -95,6 +98,7 @@ class Progress:
 
     def begin(self) -> None:
         with self._lock:
+            self.job_state = advance(self.job_state, JobState.RUNNING)
             self.started = time.time()
             self.queue_position = None
             if self.plan:
@@ -141,10 +145,24 @@ class Progress:
     def retry(self, reason_t: dict, attempt: int) -> None:
         """The card stays: it says why the job starts again and which attempt this is."""
         with self._lock:
+            self.job_state = advance(self.job_state, JobState.RETRYING)
             self._line(f"[retry] {english(reason_t)} ({attempt}/{recovery.MAX_ATTEMPTS})")
             self._detail(tx("detail.retry", n=attempt, max=recovery.MAX_ATTEMPTS))
             if self.active:
                 self.state[self.active] = "active"
+            self._push(force=True)
+
+    def attempt(self) -> None:
+        """An attempt starts: a job that was retrying or waiting for another source is running again."""
+        with self._lock:
+            if self.job_state in (JobState.RETRYING, JobState.NEEDS_SOURCE):
+                self.job_state, self.reasons = advance(self.job_state, JobState.RUNNING), ()
+                self._push(force=True)
+
+    def needs_source(self, reasons: tuple[str, ...]) -> None:
+        """The source gave nothing good enough; the job waits for another one."""
+        with self._lock:
+            self.job_state, self.reasons = advance(self.job_state, JobState.NEEDS_SOURCE), tuple(reasons)
             self._push(force=True)
 
     def save(self) -> None:
@@ -152,8 +170,12 @@ class Progress:
         with self._lock:
             self._push(force=True)
 
-    def finish(self, summary_t: dict, error: bool = False) -> None:
+    def finish(self, summary_t: dict, error: bool = False, state: JobState | None = None,
+               reasons: tuple[str, ...] = ()) -> None:
+        """The card's last word. `state` is how the job ended when it is not simply done (no error) or failed."""
         with self._lock:
+            self.job_state = advance(self.job_state, state or (JobState.FAILED if error else JobState.DONE))
+            self.reasons = tuple(reasons)
             self._finish(summary_t, error)
 
     def _finish(self, summary_t: dict, error: bool) -> None:

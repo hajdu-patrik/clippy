@@ -23,6 +23,7 @@ from ..tools import ClippyError, cancel_stop, log_sink
 from .clips import ClipLibrary, ClipPresenter
 from .handlers import HANDLERS, Job, JobContext, expected_clips, problem_of
 from .hub import Hub
+from .jobstate import JobState, ending
 from .progress import Progress
 from .texts import english, tx
 
@@ -77,7 +78,8 @@ class Runner:
             for st in data.get("stages") or []:
                 if st.get("state") == "active":
                     st["state"] = "failed"
-            data.update(phase="done", done=True, error=True, eta=None, summary_t=summary, finished=time.time())
+            data.update(phase="done", done=True, error=True, eta=None, summary_t=summary, finished=time.time(),
+                        state=JobState.FAILED.value)
             self.db.update_message(row["id"], content=english(summary), kind="error", data=data)
             if again:
                 self.submit(row["chat_id"], job["kind"], job.get("payload") or {})
@@ -261,7 +263,8 @@ class Runner:
             if not isinstance(exc, ClippyError):
                 traceback.print_exc()
             try:
-                progress.finish(problem_of(exc), error=True)
+                state, reasons = ending(exc)
+                progress.finish(problem_of(exc), error=True, state=state, reasons=reasons)
             except Exception:
                 pass
         finally:
@@ -287,10 +290,13 @@ class Runner:
         the diagnosis changes (they are kept in the payload, so a restart keeps them too)."""
         attempt = 1
         while True:
+            progress.attempt()
             try:
                 with log_sink(progress.line, progress.report, self.stop_of(job)):
                     return HANDLERS[job.kind].run(JobContext(self, job))
             except Exception as exc:
+                if self._next_source(job, exc, progress):
+                    continue
                 fixes = job.payload.get("fixes") or {}
                 fix = recovery.diagnose(exc, fixes) if attempt < recovery.MAX_ATTEMPTS else None
                 if fix is None or self.db.get_chat(job.chat_id) is None:
@@ -301,6 +307,23 @@ class Runner:
                 job.payload["fixes"] = {**fixes, **fix.options}
                 progress.retry(tx(f"retry.{fix.reason}"), attempt)
                 time.sleep(self.retry_pause(attempt))
+
+    @staticmethod
+    def _next_source(job: Job, exc: Exception, progress: Progress) -> bool:
+        """A source that gave no clip good enough is put aside with its reasons and the next one the caller named is
+        tried, as a new attempt that costs no retry; False when there is none."""
+        if not (isinstance(exc, ClippyError) and exc.key == "error.quality_gate"):
+            return False
+        payload = job.payload
+        sources = payload.get("sources") or []
+        tried = payload.setdefault("tried", [])
+        reasons = tuple(exc.params.get("reasons") or ())
+        tried.append({"source": payload.get("url"), "reasons": list(reasons)})
+        if len(tried) >= len(sources):
+            return False
+        payload["url"] = sources[len(tried)]
+        progress.needs_source(reasons)
+        return True
 
     def retry_pause(self, attempt: int) -> float:
         return recovery.pause(attempt)

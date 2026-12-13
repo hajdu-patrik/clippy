@@ -24,7 +24,8 @@ FINAL = frozenset({
     "error.ollama_no_model", "error.llm_none", "error.llm_backend", "error.llm_base_url", "error.isolation_extras",
     "error.ducking_extras", "error.claude_missing", "error.claude_login", "error.codex_missing", "error.codex_login",
     "error.llm_openrouter_key", "error.llm_auth", "error.llm_cli_limit",
-    "error.unknown_mode", "error.mode_prompt", "error.span_invalid", "error.span_needed",
+    "error.unknown_mode", "error.mode_prompt", "error.span_invalid", "error.span_needed", "error.quality_gate",
+    "error.job_transition", "error.jobs_here_only", "error.job_needs_source", "error.too_many_sources",
 })
 
 

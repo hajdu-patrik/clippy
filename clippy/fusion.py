@@ -239,7 +239,9 @@ def screen(clips: list, words: Sequence[dict], voice: Path | None, reactions: Si
     found = candidates(clips, words, voice, reactions)
     report = gate(found)
     if not report.passed:
-        raise ClippyError(key="error.quality_gate", best=f"{report.best:.2f}", threshold=f"{report.threshold:.2f}")
+        reasons = tuple(sorted({r for f in found for r in f.gate.failed}))
+        raise ClippyError(key="error.quality_gate", best=f"{report.best:.2f}", threshold=f"{report.threshold:.2f}",
+                          reasons=reasons)
     kept = [c for c, f in zip(clips, found) if f.gate.passed]
     log(f"[hook] quality gate: {len(kept)} of {len(clips)} clips pass ({report.threshold:.2f} needed)")
     return kept

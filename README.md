@@ -287,6 +287,12 @@ Claude it is passed to the app's `--effort` option. For Ollama it steers the rea
 reasons where the step asks for it within about 2000 tokens, `high` always reasons. Codex and OpenRouter take none, and
 a step without an effort behaves as it always did.
 
+*Jobs through the API.* `POST /api/jobs` starts a generate job in a chat of its own from `{mode, source | sources[],
+prompt, options}` and `GET /api/jobs/<id>` returns its `state` (`queued`, `running`, `retrying`, `needs_source`, `done`,
+`failed`, `cancelled`), the `reasons` when no clip was good enough, and the clips made. The modes are `podcast_clip` (the
+default), `funny_montage` and `custom_edit`; see [docs/quality.md](docs/quality.md#modes-of-a-generate-job). Both calls
+work only on the computer that runs Clippy, need the `X-Clippy-Request` header, and take public links only.
+
 ## Configuration
 
 `.env` (copied from [.env.example](.env.example)) and environment variables. The AI chosen in Settings or with

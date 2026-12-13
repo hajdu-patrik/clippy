@@ -175,6 +175,7 @@ def test_screen_keeps_what_passes_and_raises_when_nothing_does(monkeypatch):
     with pytest.raises(ClippyError) as caught:
         fusion.screen([open_end], WORDS, None, None)
     assert caught.value.key == "error.quality_gate" and "needed" in str(caught.value)
+    assert "open_end" in caught.value.params["reasons"]
     assert fusion.screen([open_end], [], None, None) == [open_end]
     assert fusion.screen([], WORDS, None, None) == []
 

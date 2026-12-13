@@ -212,6 +212,30 @@ was, and a mode the app does not know is refused before any work.
 
 The preferences of `funny_montage` are first guesses, not measured.
 
+### Jobs through the API and their states
+
+`POST /api/jobs` starts a generate job in a chat of its own and `GET /api/jobs/<id>` reads it, by the id of the job's
+progress card (kept in the database, so a finished job and a job from before a restart can be read too). Both work only
+on the computer that runs Clippy, and a state-changing request needs the `X-Clippy-Request` header like every other.
+
+```json
+{"mode": "funny_montage", "source": "https://...", "prompt": "the funniest bits", "options": {"n": 5, "quality_gate": true}}
+```
+
+`source` is one public link, `sources` a list of up to 10 (tried in order); `prompt` is what to look for, or for
+`custom_edit` what to change; `span` is `[start, end]` for `custom_edit`; `options` are the options of the chat (an
+option the chat does not know is dropped). A mode that does not exist, a `custom_edit` without a prompt, a bad span or a
+source that is not a public address is refused before anything is made.
+
+A job is in one of these states, kept and published with its progress card (`state`): `queued`, `running`, `retrying`
+(an attempt failed and another starts), `needs_source`, `done`, `failed` and `cancelled` (the chat was deleted). Only
+the moves of the table in `clippy/web/jobstate.py` are made; any other is refused. When the quality gate finds no clip
+good enough the job ends as `needs_source` with the gate's `reasons` (`fused_below_threshold`, `semantic_below_floor`,
+`open_end`, `needs_context`) instead of a plain failure, and is not retried; when the caller gave several `sources` the
+next one is tried at once (no retry is used up) and `tried` lists every source put aside with its reasons. The answer of
+`GET` holds `state`, `reasons`, `tried`, `percent`, `stage` and, once clips exist, `results` (number, version, title, hook,
+score, start, end and the clip's `mp4` and `jpg` addresses).
+
 ## Measuring the picks: `clippy eval`
 
 A faster picker is only better when it still finds the moments worth posting. `clippy eval` runs the picker

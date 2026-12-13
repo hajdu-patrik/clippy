@@ -411,6 +411,10 @@ CATALOG: dict[str, str] = {
     "error.mode_prompt": "The {mode} mode needs a prompt that says what to change.",
     "error.span_invalid": "A span runs from a start to an end in seconds of the source and lasts {min} to {max} seconds.",
     "error.span_needed": "The source is longer than {limit} seconds: name the span to work on.",
+    "error.jobs_here_only": "Jobs can be started and read only on the computer that runs Clippy.",
+    "error.job_transition": "A job cannot go from {old} to {new}.",
+    "error.job_needs_source": "A job needs a source: a link in \"source\", or a list of links in \"sources\".",
+    "error.too_many_sources": "A job takes at most {limit} sources.",
 }
 
 

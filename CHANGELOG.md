@@ -14,6 +14,11 @@ change, what changed rather than how; dates are ISO 8601.
   that sound like a peak, played as an opener, a build, a peak and a closer) and `custom_edit` (no picking: the source
   or a span of it goes to the edit planner with a prompt). An unknown mode is refused. The quality gate is
   `--quality-gate` on the command line and the option `quality_gate` in a job.
+- Jobs have named states (`queued`, `running`, `retrying`, `needs_source`, `done`, `failed`, `cancelled`) with a table of
+  the moves between them, kept and published with the progress card. A quality gate that finds no clip good enough ends
+  the job as `needs_source` with its reasons instead of failing, and the next of several sources is tried at once.
+  `POST /api/jobs` starts a generate job from a mode, one or several sources, a prompt and options, and
+  `GET /api/jobs/<id>` returns its state, reasons and results; both only on the computer that runs Clippy.
 - A model catalogue behind `GET /api/llm/providers`, `GET /api/llm/catalog` and `POST /api/llm/catalog/refresh`: per
   provider (Ollama, OpenRouter) its models with cost, size and usability, its readiness, plan and cooldown, kept for a
   while and shown as stale when a refresh fails.

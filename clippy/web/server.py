@@ -33,7 +33,7 @@ from ..publish.registry import LABELS, PLATFORMS, POSTING
 from ..publish.oauth import OAuthFlows
 from ..settings import LIMITS as SETTINGS_LIMITS, Settings
 from ..storage import Storage
-from . import agenda, profiles, results, schedule
+from . import agenda, api_jobs, profiles, results, schedule
 from .chats import ChatService, NotFound
 from .clips import ClipLibrary, ClipPresenter, rewrite_post_texts
 from .db import DB
@@ -846,6 +846,23 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
             raise HTTPException(404, "No such daily pick")
         watcher.daily.changed()
         return {"ok": True}
+
+    @app.post("/api/jobs")
+    def start_job(body: api_jobs.NewJob, request: Request):
+        from_this_computer(request, "error.jobs_here_only")
+        payload = api_jobs.payload_of(body)
+        chat = chats.create()
+        runner.submit(chat["id"], "generate", payload)
+        card = next(m for m in db.list_messages(chat["id"]) if m["kind"] in ("progress", "error"))
+        return api_jobs.view(db, presenter, card)
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: int, request: Request):
+        from_this_computer(request, "error.jobs_here_only")
+        card = db.get_message(job_id)
+        if card is None or card["kind"] not in ("progress", "error") or "job" not in (card.get("data") or {}):
+            raise HTTPException(404, "No such job")
+        return api_jobs.view(db, presenter, card)
 
     @app.get("/api/events")
     async def events(request: Request):
