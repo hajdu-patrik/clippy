@@ -5,14 +5,18 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from pathlib import Path
 
 from .. import playbook
 from ..captions import CAPTION_SIZES
 from ..facetracks import FaceTrack
 from ..text import ends_sentence, no_dashes
 from ..tools import ClippyError, log
+from . import lookout
 from .assets import Asset, describe
 from .editor import Editor, EditResult
 from .operations import EditContext, Operation, OperationCatalogue
@@ -134,6 +138,8 @@ class EditRequest:
     others: tuple[int, ...] = ()
     hook_idea: str = ""
     faces: tuple[FaceTrack, ...] = ()
+    footage: Path | None = None
+    length: float = 0.0
 
 
 @dataclass
@@ -259,8 +265,11 @@ class PromptFormatter:
 
 class EditPlanner:
     def __init__(self, llm, catalogue: OperationCatalogue | None = None, formatter: PromptFormatter | None = None,
-                 editor: Editor | None = None):
+                 editor: Editor | None = None, look: bool = False,
+                 grab: Callable[[Path, list[float]], list[tuple[float, bytes]]] = lookout.frames):
+        """With `look`, a model that reads pictures is shown a few frames of the clip (`footage` of the request)."""
         self.llm = llm
+        self.look, self.grab = look, grab
         self.catalogue = catalogue or OperationCatalogue()
         self.formatter = formatter or PromptFormatter()
         self.editor = editor or Editor()
@@ -280,7 +289,8 @@ class EditPlanner:
                   + "\n" + playbook.DASH_RULE
                   + "\n\n" + EXAMPLES)
         prompt = f"STATE:\n{self.formatter.state(req)}\n\nUSER REQUEST:\n{req.text}"
-        attempt = self._attempt(system, prompt, req, ctx)
+        pictures = self._pictures(req)
+        attempt = self._attempt(system, prompt, req, ctx, pictures)
         empty_noop = (not attempt.errors and not attempt.operations
                       and attempt.control("ask") is None and attempt.control("undo") is None
                       and attempt.control("set_title") is None)
@@ -293,13 +303,30 @@ class EditPlanner:
             fix = (prompt + "\n\nYOUR PREVIOUS OPERATIONS:\n" + json.dumps([op.model_dump(mode="json") for op in
                    attempt.operations], ensure_ascii=False) + "\n\nTHEY FAILED:\n" + "\n".join(problems)
                    + "\nReturn corrected JSON for the whole request.")
-            attempt = self._attempt(system, fix, req, ctx)
+            attempt = self._attempt(system, fix, req, ctx, pictures)
         return attempt
 
-    def _attempt(self, system: str, prompt: str, req: EditRequest, ctx: EditContext) -> PlanResult:
+    def _pictures(self, req: EditRequest) -> dict:
+        """The frames and their note as `chat_json` takes them: only when the option is on and the chain has a step
+        that reads pictures; a frame that cannot be taken only leaves the pictures out."""
+        sees = getattr(self.llm, "sees", None)
+        if not self.look or req.footage is None or not callable(sees) or not sees():
+            return {}
+        try:
+            taken = self.grab(req.footage, lookout.times(req.length))
+        except (OSError, subprocess.SubprocessError) as exc:
+            log(f"[edit] no pictures for the planner ({type(exc).__name__})")
+            return {}
+        if not taken:
+            return {}
+        log(f"[edit] showing the planner {len(taken)} frames")
+        return {"images": [image for _, image in taken], "images_note": lookout.note([t for t, _ in taken])}
+
+    def _attempt(self, system: str, prompt: str, req: EditRequest, ctx: EditContext,
+                 pictures: dict | None = None) -> PlanResult:
         log("[edit] planning the edit")
         try:
-            reply = self.llm.chat_json(system, prompt, think=False, schema=self.schema())
+            reply = self.llm.chat_json(system, prompt, think=False, schema=self.schema(), **(pictures or {}))
         except ClippyError as exc:
             return PlanResult(reply="", result=None, errors=[str(exc)])
         reply = reply if isinstance(reply, dict) else {}

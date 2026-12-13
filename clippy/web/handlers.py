@@ -408,7 +408,7 @@ class EditJob(JobHandler):
         numbers = list(dict.fromkeys(n for n in p["clips"] if n in rows and n not in done))
         if not numbers and not done:
             raise ClippyError(key="error.no_clip", clip=", ".join(map(str, p["clips"])))
-        proj = ctx.project(chat["source"], ctx.options()).prepare()
+        proj = ctx.project(chat["source"], ctx.options(p.get("options"))).prepare()
         attached = tuple(p.get("attachments") or ())
 
         def one(i: int, number: int):

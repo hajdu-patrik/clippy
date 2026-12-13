@@ -16,6 +16,7 @@ def validate(message, action):
 def test_the_prompt_describes_every_new_option_the_way_it_describes_the_others():
     prompt = agent.SYSTEM_PROMPT
     for word in ("quality_gate (true/false", "active_speaker (true/false", "dramatic_order (true/false",
+                 "edit_vision (true/false",
                  '"mode": "<mode>"', "podcast_clip", "funny_montage", "custom_edit", "J-cut", "L-cut"):
         assert word in prompt, word
     assert "mode" in agent.AGENT_SCHEMA["properties"]["actions"]["items"]["properties"]
@@ -63,3 +64,36 @@ def test_the_story_order_falls_back_to_the_score_order_when_the_judging_is_parti
     play(runner, cid, {"n": 3, "montage": True, "options": {"dramatic_order": True}})
     base, ops = applied[0]
     assert [base, *(op.clip for op in ops)] == [1, 3, 2]
+
+
+def test_the_look_at_frames_option_is_a_boolean_for_new_clips_and_for_an_edit():
+    out, v = validate(f"clips of {LINK}", {"type": "generate", "url": LINK, "options": {"edit_vision": "on"}})
+    assert out[0]["options"] == {"edit_vision": True}
+    out, v = validate(f"clips of {LINK}", {"type": "generate", "url": LINK, "options": {"edit_vision": "maybe"}})
+    assert out[0]["options"] == {} and len(v.notes) == 1
+    asked = agent.ActionValidator({1, 2}, {}, "make clip 2 pop, look at the frames")
+    assert asked.validate([{"type": "edit", "clips": [2], "options": {"edit_vision": True, "n": 9}}]) == [
+        {"type": "edit", "clips": [2], "request": "make clip 2 pop, look at the frames",
+         "options": {"edit_vision": True}}]
+    plain = agent.ActionValidator({1, 2}, {}, "make clip 2 pop")
+    assert plain.validate([{"type": "edit", "clips": [2]}]) == [
+        {"type": "edit", "clips": [2], "request": "make clip 2 pop"}]
+
+
+def test_an_edit_job_turns_the_option_on_for_its_project_only_when_its_payload_says_so(env):
+    client, runner, _ = env
+    cid = client.post("/api/chats").json()["id"]
+    test_web.say(client, cid, "https://www.youtube.com/watch?v=abc", {"reply": "Sure.", "actions": [
+        {"type": "generate", "url": "https://www.youtube.com/watch?v=abc", "n": 1}]})
+    test_web.run_pending(runner)
+    test_web.say(client, cid, "make clip 1 pop", {"reply": "Done.", "actions": [{"type": "edit", "clips": [1]}]})
+    test_web.run_pending(runner)
+    assert runner.projects[cid].opts.edit_vision is False
+    test_web.say(client, cid, "make clip 1 pop", {"reply": "Done.", "actions": [
+        {"type": "edit", "clips": [1], "options": {"edit_vision": True}}]})
+    assert runner.pending[0].payload["options"] == {"edit_vision": True}
+    test_web.run_pending(runner)
+    assert runner.projects[cid].opts.edit_vision is True
+    test_web.say(client, cid, "make clip 1 pop", {"reply": "Done.", "actions": [{"type": "edit", "clips": [1]}]})
+    test_web.run_pending(runner)
+    assert runner.projects[cid].opts.edit_vision is False

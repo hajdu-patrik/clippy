@@ -70,7 +70,7 @@ class EditService:
         info = row["clip"]
         req = EditRequest(request, timeline, tuple(index.assets.values()), tuple(attached), tuple(words), number,
                           info.get("title", ""), info.get("alt_hook", ""), info.get("question", ""),
-                          tuple(sorted(others)), info.get("hook", ""), base.tracks)
+                          tuple(sorted(others)), info.get("hook", ""), base.tracks, base.video, base.duration)
         plan = self.planner.plan(req, ctx)
         if plan.control("undo"):
             return self.undo(chat_id, number, plan.reply)
