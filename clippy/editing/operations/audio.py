@@ -16,30 +16,42 @@ from . import Applied, EditContext, Operation, operation
 SPEECH = "speech"
 
 
+def _check_music_start(start_at: float, asset) -> None:
+    if start_at and asset is not None and asset.duration and start_at >= asset.duration:
+        raise ClippyError(key="edit.music_start", at=round(start_at, 1), name=asset.name,
+                          duration=round(asset.duration, 1))
+
+
 @operation
 class AddMusic(Operation):
     kind: Literal["add_music"] = "add_music"
     asset: str
     gain_db: float = Field(-16.0, ge=-60, le=6)
     duck: bool = True
+    duck_threshold: float = Field(0.03, ge=0.001, le=1.0)
+    duck_ratio: float = Field(6.0, ge=1.0, le=20.0)
+    start_at: float = Field(0.0, ge=0.0)
     fade_in: float = Field(1.0, ge=0, le=10)
     fade_out: float = Field(2.0, ge=0, le=10)
     span: Span | None = None
 
     def apply(self, timeline: Timeline, ctx: EditContext) -> Applied:
         asset = ctx.assets.require(self.asset, AssetKind.AUDIO, AssetKind.VIDEO)
+        _check_music_start(self.start_at, asset)
         layer = AudioLayer(id=ctx.new_id(timeline, "music"), name=asset.name, asset=asset.id, gain_db=self.gain_db,
-                           duck=self.duck, fade_in=self.fade_in, fade_out=self.fade_out, span=ctx.span(self.span))
+                           duck=self.duck, duck_threshold=self.duck_threshold, duck_ratio=self.duck_ratio,
+                           start_at=self.start_at, fade_in=self.fade_in, fade_out=self.fade_out,
+                           span=ctx.span(self.span))
         return timeline.with_layer(layer), [Change.added("music", name=asset.name)]
 
 
 @operation
 class SetSound(Operation):
-    """How the speech is processed: "voice" (EQ + compressor) or "natural", and how much the source's own music is
-    lowered under the speech (needs voice separation)."""
+    """How the speech is processed: "voice" (podcast EQ + compressor), "clean" (natural speech with gentle denoise and
+    adaptive limiter) or "natural" (loudness only), and how much the source's own music is lowered under the speech."""
 
     kind: Literal["set_sound"] = "set_sound"
-    mode: Literal["voice", "natural"] | None = None
+    mode: Literal["voice", "clean", "natural"] | None = None
     music_duck_db: float | None = Field(None, ge=0, le=15)
     touches_base: ClassVar[bool] = True
 
@@ -62,6 +74,9 @@ class AdjustAudio(Operation):
     layer: str
     gain_db: float | None = Field(None, ge=-60, le=12)
     duck: bool | None = None
+    duck_threshold: float | None = Field(None, ge=0.001, le=1.0)
+    duck_ratio: float | None = Field(None, ge=1.0, le=20.0)
+    start_at: float | None = Field(None, ge=0.0)
     fade_in: float | None = Field(None, ge=0, le=10)
     fade_out: float | None = Field(None, ge=0, le=10)
 
@@ -74,6 +89,9 @@ class AdjustAudio(Operation):
         old = timeline.layer(self.layer)
         if old is None or old.kind != "audio":
             raise ClippyError(key="edit.no_layer", layer=self.layer)
-        update = {k: getattr(self, k) for k in ("gain_db", "duck", "fade_in", "fade_out") if getattr(self, k) is not None}
+        if self.start_at is not None:
+            _check_music_start(self.start_at, ctx.assets.find(old.asset))
+        fields = ("gain_db", "duck", "duck_threshold", "duck_ratio", "start_at", "fade_in", "fade_out")
+        update = {k: getattr(self, k) for k in fields if getattr(self, k) is not None}
         new = old.evolve(**update)
         return timeline.replacing(new), [Change.changed("music", name=new.name or new.asset)]

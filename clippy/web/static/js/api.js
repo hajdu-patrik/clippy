@@ -94,6 +94,12 @@ export const api = {
   clipAppearance: (id, number) => request(`/api/chats/${id}/clips/${number}/appearance`),
   applyAppearance: (id, number, body) =>
     request(`/api/chats/${id}/clips/${number}/appearance`, { method: "POST", body: JSON.stringify(body) }),
+  audioPreview: (id, number) => request(`/api/chats/${id}/clips/${number}/audio-preview`, { method: "POST" }),
+  applyAudioPreset: (id, number, preset, messageId = null) =>
+    request(`/api/chats/${id}/clips/${number}/audio-preset`, {
+      method: "POST",
+      body: JSON.stringify(messageId ? { preset, message_id: messageId } : { preset }),
+    }),
   cancelScheduled: (id) => request(`/api/scheduled/${id}`, { method: "DELETE" }),
   reschedule: (id, at) => request(`/api/scheduled/${id}`, { method: "PATCH", body: JSON.stringify({ at }) }),
   schedule: () => request("/api/schedule"),

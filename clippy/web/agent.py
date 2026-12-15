@@ -30,7 +30,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "layout": ("enum", tuple(LAYOUTS)),
     "tighten": ("bool",),
     "punch": ("bool",),
-    "audio": ("enum", ("voice", "natural")),
+    "audio": ("enum", ("voice", "clean", "natural")),
     "duck": ("float", 0, 15),
     "lang": ("lang",),
     "captions": ("lang",),
@@ -75,6 +75,10 @@ Actions:
 - {"type": "texts", "clips": [<clip numbers>] or "all"}
     new post TITLES and DESCRIPTIONS for existing clips (e.g. "írj címet és leírást a klipeknek", "generate titles
     and descriptions", "legyen jobb címük"): only the post texts change, the video stays. New clips get them anyway.
+- {"type": "audio_preview", "clip": <clip number>}
+    render three short (5 s) A/B/C voice samples (clean, voice, natural) for an existing clip so the user can listen
+    and pick one before changing the clip's sound (e.g. "próbáljuk ki a hangot az 1. klipen", "test audio presets on
+    clip 2", "hangpróba").
 - {"type": "delete", "clip": <clip number>}
 - {"type": "publish", "clips": [<clip numbers>] or "all", "platforms": ["youtube", "instagram", "facebook", "tiktok", "x"]}
     POST finished clips to the user's own connected accounts, only when the user asks to post / upload them
@@ -96,7 +100,7 @@ options (all optional, for generate / more):
   hook (true/false: burn the suggested opening text over the first 3 s; default false, only when asked),
   title_bar (true/false: the clip's title in a black box at the top for the whole clip; only when asked), highlight ("yellow","orange","red","green","cyan","blue","purple","white" or #RRGGBB), uppercase (true/false),
   layout ("auto","face","center","blur","stream","split"), tighten (true/false: cut dead air), punch (true/false: zoom on cuts; default false),
-  audio ("voice","natural"), duck (0-15 dB music lowering under speech), lang (SPOKEN language of the video: "hu" or "en"; "auto" = detect),
+  audio ("voice","clean","natural"), duck (0-15 dB music lowering under speech), lang (SPOKEN language of the video: "hu" or "en"; "auto" = detect),
   captions (language of the captions + hook on the video: "hu" or "en"; "auto" = same as spoken; a different one is
   translated automatically, e.g. an English video with Hungarian captions), vocab (names to spell right),
   quality_gate (true/false: keep only clips that pass the quality check, and stop with the reasons when none does;
@@ -156,7 +160,7 @@ AGENT_SCHEMA = {
         "actions": {"type": "array", "items": {
             "type": "object",
             "properties": {
-                "type": {"type": "string", "enum": ["generate", "more", "edit", "delete", "texts", "publish", "watch", "latest_stream", "none"]},
+                "type": {"type": "string", "enum": ["generate", "more", "edit", "delete", "texts", "audio_preview", "publish", "watch", "latest_stream", "none"]},
                 "platforms": {"type": "array", "items": {"type": "string"}},
                 "url": {"type": "string"}, "streamer": {"type": "string"}, "n": {"type": "integer"}, "instructions": {"type": "string"},
                 "clip": {"type": "integer"}, "clips": {}, "hook": {"type": "string"}, "title": {"type": "string"}, "mode": {"type": "string"},
@@ -441,8 +445,15 @@ class ActionValidator:
             self.note("error.streamer_unknown")
         return action
 
+    def _audio_preview(self, raw: dict, opts: dict) -> dict | None:
+        clip = raw.get("clip")
+        number = self._clip(clip, quiet=clip is None and len(self.numbers) == 1)
+        if number is None and clip is None and len(self.numbers) == 1:
+            number = next(iter(self.numbers))
+        return {"type": "audio_preview", "clip": number} if number is not None else None
+
     HANDLERS = {"generate": _generate, "more": _more, "edit": _edit, "delete": _delete, "texts": _texts,
-                "publish": _publish, "watch": _watch, "latest_stream": _latest_stream}
+                "audio_preview": _audio_preview, "publish": _publish, "watch": _watch, "latest_stream": _latest_stream}
 
 
 def wants_watch(message: str) -> bool:

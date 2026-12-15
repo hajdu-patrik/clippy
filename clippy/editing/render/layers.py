@@ -59,6 +59,7 @@ class CompileContext:
     source: Path | None = None
     joined: dict[int, Path] = field(default_factory=dict)
     followed: dict[str, Followed] = field(default_factory=dict)
+    speech_file: Path | None = None
 
     @property
     def duration(self) -> float:
@@ -373,16 +374,18 @@ class AudioStage:
         asset = ctx.assets.require(layer.asset, AssetKind.AUDIO, AssetKind.VIDEO)
         start, end = ctx.heard(layer.span) if layer.span else (0.0, ctx.out_duration)
         length = max(0.1, end - start)
+        offset = layer.start_at % asset.duration if layer.start_at and asset.duration else layer.start_at
+        trim = Filter.of("atrim", start=offset, duration=length) if offset > 0 else Filter.of("atrim", duration=length)
         track = g.chain(g.input(asset.path, "-stream_loop", "-1").audio,
-                        Filter.of("atrim", duration=length), Filter.of("asetpts", "PTS-STARTPTS"), STEREO,
+                        trim, Filter.of("asetpts", "PTS-STARTPTS"), STEREO,
                         Filter.of("volume", f"{layer.gain_db}dB"),
                         Filter.of("afade", t="in", d=min(layer.fade_in, length / 2) or 0.01),
                         Filter.of("afade", t="out", st=max(0.0, length - layer.fade_out),
                                   d=min(layer.fade_out, length) or 0.01),
                         Filter.of("adelay", round(start * 1000), all=1))
         if layer.duck:
-            return g.chain([track, key], Filter.of("sidechaincompress", threshold=0.03, ratio=6, attack=20,
-                                                   release=400, makeup=1))
+            return g.chain([track, key], Filter.of("sidechaincompress", threshold=layer.duck_threshold,
+                                                   ratio=layer.duck_ratio, attack=20, release=400, makeup=1))
         g.discard(key, audio=True)
         return track
 

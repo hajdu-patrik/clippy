@@ -53,29 +53,43 @@ class FinishingRenderer:
 
     def render(self, timeline: Timeline, base: BaseRender, assets: AssetIndex, work: Path, fonts_dir: str,
                out_file: Path, profile: RenderProfile = FINAL, translate: Translate | None = None,
-               source: Path | None = None, joined: dict[int, Path] | None = None) -> dict:
-        """`source`: the original video (16:9 is built from it); `joined`: files of the clips joined after this one."""
+               source: Path | None = None, joined: dict[int, Path] | None = None,
+               video_copy: Path | None = None, speech_file: Path | None = None) -> dict:
+        """`source`: the original video (16:9 is built from it); `joined`: files of the clips joined after this one;
+        `video_copy`: stream-copied picture from a previous render with the same visual state."""
         captions = next(iter(timeline.layers_of("captions")), None)
         words, hook = corrected(base.words, captions.fixes if captions else ()), None
         hook_layer = timeline.text_with_role("hook")
-        if translate is not None:
+        if translate is not None and video_copy is None:
             words, hook = translate(words, hook_layer.text if hook_layer else "")
-        extra = {"source": source, "joined": dict(joined or {}), "followed": self._followed(timeline, base)}
+        followed = {} if video_copy is not None else self._followed(timeline, base)
+        extra = {"source": None if video_copy is not None else source, "joined": dict(joined or {}),
+                 "followed": followed, "speech_file": speech_file}
         measured = self._measure(timeline, base, assets, work, extra) if profile.two_pass_loudness else None
         ctx = CompileContext(FilterGraph(), timeline, base, assets, work, fonts_dir, words, hook or None, **extra)
-        video, audio, duration = self._compile(ctx, profile, measured, with_video=True)
+        video, audio, duration = self._compile(ctx, profile, measured, with_video=video_copy is None)
         g = ctx.graph
-        g.output(video)
-        g.output(audio)
-        cmd = [ffmpeg_path(), "-hide_banner", "-y", "-loglevel", "error", *g.input_args(),
-               "-filter_complex", g.filter_complex(), *g.map_args(), *profile.video_args(self.encoder, base.fps),
-               "-pix_fmt", "yuv420p", *VIDEO_TAGS, "-c:a", "aac", "-b:a", profile.audio_bitrate, "-ar", "48000",
-               "-movflags", "+faststart", str(out_file)]
+        if video_copy is not None:
+            copied = g.input(video_copy)
+            g.output(audio)
+            cmd = [ffmpeg_path(), "-hide_banner", "-y", "-loglevel", "error", *g.input_args(),
+                   "-filter_complex", g.filter_complex(), "-map", f"{copied.index}:v:0", *g.map_args(),
+                   "-c:v", "copy", "-c:a", "aac", "-b:a", profile.audio_bitrate, "-ar", "48000",
+                   "-movflags", "+faststart", "-shortest", str(out_file)]
+        else:
+            g.output(video)
+            g.output(audio)
+            cmd = [ffmpeg_path(), "-hide_banner", "-y", "-loglevel", "error", *g.input_args(),
+                   "-filter_complex", g.filter_complex(), *g.map_args(), *profile.video_args(self.encoder, base.fps),
+                   "-pix_fmt", "yuv420p", *VIDEO_TAGS, "-c:a", "aac", "-b:a", profile.audio_bitrate, "-ar", "48000",
+                   "-movflags", "+faststart", str(out_file)]
         self._run(cmd, work)
         write_cover(out_file, duration, words)
         info = {"duration_out": round(duration, 2), "profile": profile.name, "hook": hook or "",
                 "format": timeline.format,
                 "loudness_in": measured.get("input_i") if measured else None}
+        if video_copy is not None:
+            info["video_copied"] = True
         if notices := self._notices(extra["followed"]):
             info["notices"] = notices
         return info
@@ -95,13 +109,16 @@ class FinishingRenderer:
     def _compile(self, ctx: CompileContext, profile: RenderProfile, measured: dict | None,
                  with_video: bool) -> tuple[Pad | None, Pad, float]:
         g = ctx.graph
-        base = g.input(ctx.base.video)
         video = None
         if with_video:
+            base = g.input(ctx.base.video)
             video = base.video
             for stage in self.VIDEO_STAGES:
                 video = stage.apply(ctx, video)
-        video, speech = SpeedStage().apply(ctx, video, base.audio)
+            speech_in = g.input(ctx.speech_file).audio if ctx.speech_file is not None else base.audio
+        else:
+            speech_in = g.input(ctx.speech_file or ctx.base.video).audio
+        video, speech = SpeedStage().apply(ctx, video, speech_in)
         audio = AudioStage().apply(ctx, speech)
         joined = SequenceStage().apply(ctx, video, audio)
         audio = g.chain(joined.audio, Filter.of("loudnorm", **loudnorm_options(measured)),
@@ -118,8 +135,8 @@ class FinishingRenderer:
                  extra: dict) -> dict | None:
         ctx = CompileContext(FilterGraph(), timeline, base, assets, work, **extra)
         g = ctx.graph
-        base_in = g.input(base.video)
-        _, speech = SpeedStage().apply(ctx, None, base_in.audio)
+        speech_in = g.input(ctx.speech_file or base.video).audio
+        _, speech = SpeedStage().apply(ctx, None, speech_in)
         audio = AudioStage().apply(ctx, speech)
         joined = SequenceStage().apply(ctx, None, audio)
         g.output(g.chain(joined.audio, Filter.of("loudnorm", **loudnorm_options(None), print_format="json")))

@@ -165,6 +165,9 @@ class AudioLayer(BaseLayer):
     asset: str
     gain_db: float = Field(-16.0, ge=-60, le=6)
     duck: bool = True
+    duck_threshold: float = Field(0.03, ge=0.001, le=1.0)
+    duck_ratio: float = Field(6.0, ge=1.0, le=20.0)
+    start_at: float = Field(0.0, ge=0.0)
     fade_in: float = Field(1.0, ge=0, le=10)
     fade_out: float = Field(2.0, ge=0, le=10)
 
@@ -301,7 +304,7 @@ class SpeedRange(Frozen):
 
 
 class AudioMaster(Frozen):
-    mode: Literal["voice", "natural"] = "voice"
+    mode: Literal["voice", "clean", "natural"] = "voice"
     speech_gain_db: float = Field(0.0, ge=-20, le=12)
     source_music_duck_db: float = Field(0.0, ge=0, le=15)
 
@@ -353,6 +356,31 @@ class Timeline(Frozen):
     def base_key(self) -> str:
         """Same key, same base render: only the cut and the camera matter."""
         return _digest({"cut": self.cut.model_dump(), "camera": self.camera.model_dump()})
+
+    def visual_key(self) -> str:
+        """Same key, same output picture: ignores music, sound effects, audio mastering and B-roll gain."""
+        layers = []
+        for layer in self.layers:
+            if layer.kind in ("audio", "sound"):
+                continue
+            data = layer.model_dump()
+            if layer.kind == "video":
+                data.pop("gain_db", None)
+            layers.append(data)
+        return _digest({
+            "cut": self.cut.model_dump(),
+            "camera": self.camera.model_dump(),
+            "format": self.format,
+            "speed": [s.model_dump() for s in self.speed],
+            "intro": self.intro.model_dump() if self.intro else None,
+            "outro": self.outro.model_dump() if self.outro else None,
+            "joins": [j.model_dump() for j in self.joins],
+            "layers": layers,
+        })
+
+    def speech_key(self) -> str:
+        """Same key, same processed speech track derived from the source."""
+        return _digest({"base": self.base_key(), "mode": self.audio.mode, "duck": self.audio.source_music_duck_db})
 
     def to_json(self) -> str:
         return self.model_dump_json()

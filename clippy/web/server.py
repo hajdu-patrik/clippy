@@ -217,6 +217,11 @@ class ClipAppearanceBody(BaseModel):
     texts: list[TextAppearance] = Field(default_factory=list, max_length=10)
 
 
+class AudioPresetBody(BaseModel):
+    preset: Literal["voice", "clean", "natural"]
+    message_id: int | None = Field(default=None, ge=1)
+
+
 class CampaignPost(BaseModel):
     clipper: str = Field(default="", max_length=60)
     url: str = Field(min_length=8, max_length=500)
@@ -615,6 +620,14 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         texts = [t.model_dump(exclude_none=True) for t in body.texts]
         return chats.apply_appearance(chat_id, number, cap, texts)
 
+    @app.post("/api/chats/{chat_id}/clips/{number}/audio-preview")
+    def start_audio_preview(chat_id: int, number: int):
+        return chats.audio_preview(chat_id, number)
+
+    @app.post("/api/chats/{chat_id}/clips/{number}/audio-preset")
+    def apply_audio_preset(chat_id: int, number: int, body: AudioPresetBody):
+        return chats.apply_audio_preset(chat_id, number, body.preset, body.message_id)
+
     @app.post("/api/chats/{chat_id}/clips/{number}/undo")
     def undo_clip(chat_id: int, number: int):
         return chats.undo(chat_id, number)
@@ -899,6 +912,13 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         if target is None:
             raise HTTPException(404, "No such preview")
         return FileResponse(target, media_type="video/mp4")
+
+    @app.get("/media/{chat_id}/previews/{name}")
+    def audio_preview_media(chat_id: int, name: str):
+        target = media.resolve_preview(chat_id, name)
+        if target is None:
+            raise HTTPException(404, "No such preview")
+        return FileResponse(target, media_type="audio/mp4")
 
     @app.get("/media/{chat_id}/{name}")
     def clip_media(chat_id: int, name: str):

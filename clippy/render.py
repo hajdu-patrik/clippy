@@ -192,7 +192,8 @@ class ClipRenderer:
             write_ass(work / "captions.ass", words, 0.0, edit.duration, style, hook=hook, cta=self.s.cta,
                       texts=title_bar(self.s.title_bar, edit.duration, facecam is not None))
         audio_src = self.s.audio_src or self.video
-        measured = aud.measure(audio_src, self.start, self.span, edit.intervals, self.s.audio_mode)
+        thr = aud.estimate_threshold_db(env) if self.s.audio_mode == "clean" else None
+        measured = aud.measure(audio_src, self.start, self.span, edit.intervals, self.s.audio_mode, threshold_db=thr)
         encoder = Encoder.choose(self.s.encoder)
         if prebuilt:
             dw, dh, upscale = OUT_W, OUT_H, OUT_H / min(self.meta["height"], 2160)
@@ -201,7 +202,7 @@ class ClipRenderer:
             dw, dh = self._decode_size(need)
             upscale = need / dh
         v_graph = self._video_graph(work, fonts, upscale)
-        a_graph = aud.final_graph(edit.intervals, self.s.audio_mode, measured, src="1:a")
+        a_graph = aud.final_graph(edit.intervals, self.s.audio_mode, measured, src="1:a", threshold_db=thr)
         if self.s.base_out:
             v_graph = ("[0:v]split=2[vf][vb];" + self._video_graph(work, fonts, upscale, "[vf]") + ";"
                        + self._video_graph(work, fonts, upscale, "[vb]", "[vm]", captions=False))

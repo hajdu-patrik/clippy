@@ -81,8 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-tighten", action="store_true",
                    help="keep dead air and filler words inside clips (e.g. music or mood pieces)")
     p.add_argument("--punch", action="store_true", help="punch-in zoom on cuts")
-    p.add_argument("--audio", default="voice", choices=["voice", "natural"],
-                   help="voice: speech EQ + compressor (default) | natural: loudness normalisation only")
+    p.add_argument("--audio", default="voice", choices=["voice", "clean", "natural"],
+                   help="voice: speech EQ + compressor (default) | clean: natural speech with light denoise + limiter | "
+                        "natural: loudness normalisation only")
     p.add_argument("--isolate", default="auto", choices=["auto", "on", "off"],
                    help="isolate the voice from music/noise for transcription (Demucs; auto: when installed)")
     p.add_argument("--no-align", action="store_true", help="no forced word alignment")

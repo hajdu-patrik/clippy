@@ -113,6 +113,9 @@ class Storage:
     def chat_base(self, chat_id: int) -> Path:
         return self._dir("chats", int(chat_id), "base")
 
+    def chat_previews(self, chat_id: int) -> Path:
+        return self._dir("chats", int(chat_id), "previews")
+
     def drop_old_bases(self, chat_ids, now: float, max_age: float) -> int:
         """Editor base renders of chats left alone for `max_age`: removed (the next edit renders its base again)."""
         gone = 0

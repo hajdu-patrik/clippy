@@ -212,7 +212,12 @@ class PromptFormatter:
         if layer.kind == "image":
             return f"{layer.id}: image {json.dumps(layer.name)} opacity {layer.transform.opacity}{span}"
         if layer.kind == "audio":
-            return f"{layer.id}: music {json.dumps(layer.name)} {layer.gain_db:+g} dB{' ducked' if layer.duck else ''}{span}"
+            start = f" from {layer.start_at:.1f} s" if layer.start_at else ""
+            duck = ""
+            if layer.duck:
+                custom = layer.duck_ratio != 6.0 or layer.duck_threshold != 0.03
+                duck = f" ducked (ratio {layer.duck_ratio:g}, thr {layer.duck_threshold:g})" if custom else " ducked"
+            return f"{layer.id}: music {json.dumps(layer.name)} {layer.gain_db:+g} dB{start}{duck}{span}"
         if layer.kind == "sticker":
             return f"{layer.id}: sticker {layer.emoji} ({layer.motion}){span}"
         if layer.kind == "effect":

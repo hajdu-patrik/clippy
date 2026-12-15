@@ -6,6 +6,14 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Music layers can start at a given second inside the track (`start_at`) and tune their sidechain ducking
+  (`duck_threshold`, `duck_ratio`), with legacy defaults preserved.
+- Audio-only clip edits (music, sound effects, speech volume or sound preset changes when the picture is unchanged)
+  stream-copy the previous version's video with `-c:v copy` instead of re-encoding it, keeping the video bitstream
+  identical.
+- A `clean` natural speech preset (`--audio clean`, `set_sound` mode `"clean"`) with light denoise, subtle EQ,
+  level-adaptive compression, measured fixed-gain normalisation and a limiter, plus 5-second equal-loudness A/B/C
+  voice previews in the chat (`audio_preview` / `audio_preset`) to audition and apply a preset directly.
 - `clippy clip` can ask for a mode of the running app (`--mode custom_edit` with `--prompt` and `--span`, or
   `funny_montage`), checked by the same code as the job endpoint, and takes a still image as the source with its length
   in `--still-seconds`.

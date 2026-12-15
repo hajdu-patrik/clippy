@@ -51,6 +51,9 @@ class BaseStore:
     def paths(self, key: str) -> tuple[Path, Path]:
         return self.folder / f"{key}.mkv", self.folder / f"{key}.json"
 
+    def speech_path(self, key: str) -> Path:
+        return self.folder / f"{key}.speech.flac"
+
     def get(self, key: str) -> BaseRender | None:
         video, meta = self.paths(key)
         return BaseRender.load(video, meta) if video.exists() and meta.exists() else None
@@ -85,4 +88,5 @@ class BaseRenderer:
                            settings)
         rate, fps = fps_rational(probe_video(p.video)["fps"])
         words, intervals = info.pop("words"), tuple(tuple(i) for i in info.pop("intervals"))
+        info.update(audio_mode=timeline.audio.mode, source_music_duck_db=timeline.audio.source_music_duck_db)
         return BaseRender(out, float(info["duration_out"]), fps, rate, words, intervals, info, tuple(info.pop("tracks", ())))

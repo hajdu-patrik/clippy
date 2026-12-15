@@ -141,7 +141,7 @@ and `--span` with another mode than `custom_edit`, are refused. Without `--mode`
 | `--quality-gate` | judge the picked clips by what is said and how they sound, drop the ones below the bar and stop with a message when none reaches it (off by default; [quality.md](quality.md#quality-gate-off-by-default)) |
 | `--active-speaker` | follow the face whose mouth moves with the voice, and in the auto layout show an exchange between two people as a split screen (off by default; [quality.md](quality.md#active-speaker-off-by-default)) |
 | `--hook` / `--punch` | burn the suggested opening text / punch-in zoom on cuts (both off by default: a clip is the moment, framed, with captions) |
-| `--audio natural` | loudness normalisation only, no speech EQ or compressor (music, gameplay) |
+| `--audio clean/natural` | `clean`: natural speech with light denoise, subtle EQ, level-adaptive compression and limiter; `natural`: loudness normalisation only (music, gameplay); default is `voice` |
 | `--isolate auto/on/off`, `--no-align`, `--duck 6` | voice isolation, word alignment, music ducking (dB) |
 | `--tracker mediapipe/sam2`, `--tracker-model <file>` | what follows a hidden region that moves: `auto` (default: a face by detection, anything else by template matching), `mediapipe` (MediaPipe's face detector instead of YuNet) or `sam2` (SAM 2 on the CPU); the last two need their optional package (`pip install "clippy-clipper[mediapipe]"` or `[sam2]`) and the model file in `--tracker-model`; [quality.md](quality.md#hiding-a-part-of-the-picture) |
 | `--encoder x264` | CPU x264 slow CRF 16 instead of NVENC |

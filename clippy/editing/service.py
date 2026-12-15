@@ -84,7 +84,8 @@ class EditService:
         if not changes:
             return EditOutcome(number, plan.reply)
         clip = {**row["clip"], **({"title": title_op.title} if title_op else {})}
-        version = self._render(project, chat_id, row, result.timeline, clip, renderer, index)
+        previous = (timeline, Path(row["mp4"])) if row.get("mp4") else None
+        version = self._render(project, chat_id, row, result.timeline, clip, renderer, index, previous=previous)
         return EditOutcome(number, plan.reply, changes, version=version)
 
     def apply(self, project, chat: dict, row: dict, ops: list, reply: str = "") -> EditOutcome:
@@ -105,16 +106,19 @@ class EditService:
         result = Editor().run(timeline, ops, ctx)
         if not result.ok or not result.changes:
             return EditOutcome(number, reply, errors=[i.for_model() for i in result.issues] or ["no change"])
-        version = self._render(project, chat_id, row, result.timeline, dict(row["clip"]), renderer, index)
+        previous = (timeline, Path(row["mp4"])) if row.get("mp4") else None
+        version = self._render(project, chat_id, row, result.timeline, dict(row["clip"]), renderer, index,
+                               previous=previous)
         return EditOutcome(number, reply, result.changes, version=version)
 
-    def _render(self, project, chat_id: int, row: dict, timeline, clip: dict, renderer, index) -> NewVersion:
+    def _render(self, project, chat_id: int, row: dict, timeline, clip: dict, renderer, index,
+                previous=None) -> NewVersion:
         number = row["number"]
         timeline = timeline.evolve(version=row["version"] + 1)
         out = self.storage.chat_clips(chat_id) / f"clip_{number:02d}_v{timeline.version}.mp4"
         captions = next(iter(timeline.layers_of("captions")), None)
         rendered = renderer.render(timeline, index, out, FINAL, captions.language if captions else None,
-                                   self.joined(chat_id, timeline))
+                                   self.joined(chat_id, timeline), previous=previous)
         hook = timeline.text_with_role("hook")
         clip["hook"] = rendered.info.get("hook") or (hook.text if hook else clip.get("hook", ""))
         txt = out.with_suffix(".txt")

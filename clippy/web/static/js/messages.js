@@ -50,14 +50,55 @@ function changesHtml(m) {
   </div>`;
 }
 
+function audioPreviewHtml(m) {
+  const d = m.data || {};
+  const chosen = d.chosen || "";
+  const rows = (d.samples || []).map((s) => {
+    const picked = chosen === s.preset;
+    const label = t(`audio.preset.${s.preset}`);
+    const desc = t(`audio.preset.${s.preset}Desc`);
+    const btnLabel = picked ? t("audio.applied") : t("audio.use", { id: s.id });
+    return `<li class="audio-sample${picked ? " picked" : ""}">
+      <div class="audio-sample-meta">
+        <span class="audio-tag">${esc(s.id)}</span>
+        <div class="audio-sample-text"><b>${esc(label)}</b><span>${esc(desc)}</span></div>
+      </div>
+      <div class="audio-sample-controls">
+        <audio controls preload="metadata" src="${esc(s.url || "")}"></audio>
+        <button type="button" class="btn sm${picked ? "" : " primary"} audio-pick" data-number="${Number(d.clip)}"
+          data-preset="${esc(s.preset)}" data-mid="${Number(m.id)}" ${picked ? "disabled" : ""}>${esc(btnLabel)}</button>
+      </div>
+    </li>`;
+  }).join("");
+  return `<div class="audio-preview">
+    <div class="audio-preview-head"><b>${esc(t("audio.previewTitle", { n: d.clip, s: d.duration || 5 }))}</b></div>
+    ${m.content ? `<div class="text">${md(m.content)}</div>` : ""}
+    <ul>${rows}</ul>
+  </div>`;
+}
+
 function renderMessage(m) {
   if (m.role === "user") return `<div class="bubble">${esc(m.content)}</div>${attachmentsHtml(m.data?.attachments)}`;
   let body;
   if (m.kind === "progress" || m.kind === "error") body = progressHtml(m);
   else if (m.kind === "clips") body = `<div class="clips">${(m.data?.clip_ids || []).map(cardHtml).join("")}</div>`;
   else if (m.kind === "changes") body = changesHtml(m);
+  else if (m.kind === "audio_preview") body = audioPreviewHtml(m);
   else body = `<div class="text">${md(m.data?.t ? tx(m.data.t, m.content) : m.content)}</div>`;
   return `${AVATAR}<div class="body">${body}</div>`;
+}
+
+async function onAudioPreset(event) {
+  const button = event.target.closest("button.audio-pick");
+  if (!button || button.disabled || !state.current) return;
+  button.disabled = true;
+  try {
+    await api.applyAudioPreset(state.current, Number(button.dataset.number), button.dataset.preset, Number(button.dataset.mid));
+    toast(t("audio.applying"));
+  } catch (err) {
+    toast(t("composer.error", { error: tx(err.t, err.message) }));
+    button.disabled = false;
+  }
 }
 
 async function onUndo(event) {
@@ -116,6 +157,10 @@ export function upsertMessage(m) {
   if (m.kind === "changes" && !el.dataset.undoBound) {
     el.dataset.undoBound = "1";
     el.addEventListener("click", onUndo);
+  }
+  if (m.kind === "audio_preview" && !el.dataset.audioBound) {
+    el.dataset.audioBound = "1";
+    el.addEventListener("click", onAudioPreset);
   }
   if (isProgress) {
     announceFinish(previous, m);

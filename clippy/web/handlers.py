@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 import traceback
+import uuid
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -12,10 +13,12 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .. import covers, modes, recovery
+from .. import audio, covers, modes, recovery
 from ..concurrency import RENDER, GuardedLLM
+from ..editing.operations.audio import SetSound
 from ..editing.operations.text import EditText, StyleCaptions
 from ..editing.render.base import BaseRender, BaseStore
+from ..editing.render.planner import TimelineRenderer
 from ..editing.repository import TimelineRepository
 from ..facetracks import FaceTrack
 from ..highlights import Clip, text_language_name, write_texts
@@ -131,6 +134,7 @@ class JobContext:
                     and (sound.mode, sound.source_music_duck_db) == (base["audio"], float(base["duck"] or 0.0)))
             if same and video.is_file():
                 slim = {k: v for k, v in info.items() if k not in ("base", "mp4", "jpg", "txt")}
+                slim.update(audio_mode=sound.mode, source_music_duck_db=sound.source_music_duck_db)
                 BaseStore(self.runner.storage.chat_base(self.job.chat_id)).put(timeline.base_key(), BaseRender(
                     video, float(info["duration_out"]), base["fps"], base["rate"], base["words"],
                     tuple(tuple(i) for i in base["intervals"]), {**slim, "hook": ""},
@@ -675,5 +679,70 @@ class StyleJob(JobHandler):
         return tx("done.style", clip=number) if EditJob.report(ctx, row, outcome) else tx("done.nothing")
 
 
+class AudioPreviewJob(JobHandler):
+    """Renders 5-second A/B/C audio preset samples for a clip and posts an interactive preview card in chat."""
+
+    kind = "audio_preview"
+    stages = ("edit",)
+
+    def run(self, ctx: JobContext) -> dict:
+        p, chat = ctx.job.payload, ctx.chat
+        if not chat.get("source"):
+            raise ClippyError(key="error.no_video")
+        number = int(p.get("clip") or 0)
+        row = ctx.db.current_clip(chat["id"], number)
+        if row is None:
+            raise ClippyError(key="error.no_clip", clip=number)
+        proj = ctx.project(chat["source"], ctx.options()).prepare()
+        tl = TimelineRepository(ctx.db).of(row, chat.get("options") or {})
+        store = BaseStore(ctx.runner.storage.chat_base(chat["id"]))
+        base, _ = TimelineRenderer(proj, store).base(tl)
+        audio_src = proj.audio_source(tl.audio.source_music_duck_db) or proj.video
+        intervals = base.intervals if audio_src is not None and base.intervals else ((0.0, base.duration),)
+        src = audio_src if audio_src is not None and base.intervals else base.video
+        presets = tuple(x for x in (p.get("presets") or audio.PREVIEW_PRESETS) if x in audio.AUDIO_MODES) or audio.PREVIEW_PRESETS
+        prefix = f"clip_{number:02d}_v{row['version']}_{uuid.uuid4().hex[:8]}"
+        out_dir = ctx.runner.storage.chat_previews(chat["id"])
+        built = audio.render_ab_samples(src, intervals, base.words, base.duration, out_dir, prefix, presets=presets)
+        samples = [{"id": s["id"], "preset": s["preset"], "lufs": s["lufs"],
+                    "url": ctx.runner.presenter.media.preview_url_for(chat["id"], s["file"])}
+                   for s in built["samples"]]
+        data = {"clip": number, "version": row["version"], "start": built["start"], "duration": built["duration"],
+                "chosen": None, "samples": samples}
+        ctx.say(t("audio.preview_ready", clip=number, seconds=built["duration"]), kind="audio_preview", data=data)
+        return tx("done.audio_preview", clip=number)
+
+
+class AudioPresetJob(JobHandler):
+    """Applies a chosen voice preset to a clip via SetSound (video stream-copied when picture is unchanged)."""
+
+    kind = "audio_preset"
+    stages = ("edit",)
+
+    def run(self, ctx: JobContext) -> dict:
+        p, chat = ctx.job.payload, ctx.chat
+        if not chat.get("source"):
+            raise ClippyError(key="error.no_video")
+        number = int(p.get("clip") or 0)
+        row = ctx.db.current_clip(chat["id"], number)
+        if row is None:
+            raise ClippyError(key="error.no_clip", clip=number)
+        preset = str(p.get("preset") or "")
+        if preset not in audio.AUDIO_MODES:
+            raise ClippyError(key="error.plain", error=f"Unknown audio preset: {preset}")
+        proj = ctx.project(chat["source"], ctx.options()).prepare()
+        outcome = ctx.runner.edit_service(proj).apply(proj, chat, row, [SetSound(mode=preset)],
+                                                      t("audio.applied", preset=preset))
+        applied = EditJob.report(ctx, row, outcome)
+        msg_id = p.get("message_id")
+        if applied and msg_id:
+            msg = ctx.db.get_message(int(msg_id))
+            if msg is not None and msg["chat_id"] == chat["id"] and msg["kind"] == "audio_preview":
+                updated = ctx.db.update_message(msg["id"], data={**(msg.get("data") or {}), "chosen": preset})
+                if updated is not None:
+                    ctx.runner.hub.publish(chat["id"], {"type": "message", "message": updated})
+        return tx("done.audio_preset", clip=number, preset=preset) if applied else tx("done.nothing")
+
+
 HANDLERS: dict[str, JobHandler] = {h.kind: h for h in (GenerateJob(), MoreJob(), EditJob(), StyleJob(), UndoJob(),
-                                                       TextsJob(), PublishJob())}
+                                                       TextsJob(), AudioPreviewJob(), AudioPresetJob(), PublishJob())}

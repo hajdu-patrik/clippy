@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..audio import AUDIO_MODES
 from ..captions import caption_position, caption_size, normalize_highlight
 from .operations.placement import place
 from .operations.text import HOOK_STYLE, TEXT_WIDTH
@@ -30,6 +31,6 @@ def timeline_from_clip(clip: dict, options: dict, version: int = 1) -> Timeline:
         camera=Camera(layout=o.get("layout") if o.get("layout") in LAYOUTS else "auto",
                       punch=bool(o.get("punch", False)), tighten=bool(o.get("tighten", True))),
         layers=tuple(layers),
-        audio=AudioMaster(mode="natural" if o.get("audio") == "natural" else "voice",
+        audio=AudioMaster(mode=o.get("audio") if o.get("audio") in AUDIO_MODES else "voice",
                           source_music_duck_db=max(0.0, min(15.0, float(o.get("duck") or 0.0)))),
     )

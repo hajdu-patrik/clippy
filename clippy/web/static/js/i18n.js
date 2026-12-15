@@ -673,6 +673,16 @@ const UI = {
   "results.dim.layout": "Layout: {value}",
   "camp.pause": "Pause",
   "camp.resume": "Resume",
+  "audio.previewTitle": "Voice test · Clip #{n} ({s} s)",
+  "audio.use": "Use {id}",
+  "audio.applied": "Selected",
+  "audio.applying": "Applying voice preset…",
+  "audio.preset.clean": "Clean natural",
+  "audio.preset.cleanDesc": "Light denoise, subtle natural EQ, adaptive compression and limiter",
+  "audio.preset.voice": "Broadcast voice",
+  "audio.preset.voiceDesc": "Punchy speech EQ and 2.5:1 podcast compression",
+  "audio.preset.natural": "Raw natural",
+  "audio.preset.naturalDesc": "Loudness normalisation only, no EQ or compression",
 };
 
 const server = {};

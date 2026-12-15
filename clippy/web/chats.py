@@ -199,6 +199,23 @@ class ChatService:
                                                     "texts": texts or []})
         return {"job": job.id}
 
+    def audio_preview(self, chat_id: int, number: int) -> dict:
+        self.get(chat_id)
+        if self.db.current_clip(chat_id, number) is None:
+            raise NotFound(number)
+        job = self.runner.submit(chat_id, "audio_preview", {"clip": number})
+        return {"job": job.id}
+
+    def apply_audio_preset(self, chat_id: int, number: int, preset: str, message_id: int | None = None) -> dict:
+        self.get(chat_id)
+        if self.db.current_clip(chat_id, number) is None:
+            raise NotFound(number)
+        payload = {"clip": number, "preset": preset}
+        if message_id is not None:
+            payload["message_id"] = int(message_id)
+        job = self.runner.submit(chat_id, "audio_preset", payload)
+        return {"job": job.id}
+
     def base_preview_file(self, chat_id: int, number: int) -> Path | None:
         """Fast stream-copied MP4 preview of the clip's caption-free base video, served via MediaStore."""
         chat = self.get(chat_id)
