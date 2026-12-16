@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import audio, captions, covers, music, render, takes, validation
+from . import audio, captions, covers, music, render, safety, takes, validation
 from .capture import CaptureManifest
 from .editing.render import promo_gfx as gfx
 from .editing.render import scenes as sc
@@ -1008,6 +1008,7 @@ def render_promo(plan: PromoPlan, out_dir: Path, work_root: Path | None = None, 
                  storage: Storage | None = None,
                  transcriber: Callable[[Path, Path, str, str | None], list[dict]] | None = None) -> dict[str, PlatformOutput]:
     """Builds one complete narrated promo output (MP4 + JPG cover + TXT post text + timings JSON) per platform."""
+    safety.require_safe_promo_plan(plan)
     out_dir.mkdir(parents=True, exist_ok=True)
     st = storage or Storage()
     fonts = render.prepare_fonts(st.cache("fonts"))
@@ -1050,6 +1051,7 @@ def render_promo(plan: PromoPlan, out_dir: Path, work_root: Path | None = None, 
             assembly = takes.assemble_takes(lines, take_paths, work / "takes", work / "narration.wav",
                                             language=p_plan.voice.language, max_pause=p_plan.voice.max_pause,
                                             match_tone=p_plan.voice.match_tone, transcriber=effective_asr)
+            safety.require_safe_transcript(" ".join(str(w.get("word") or "") for w in assembly.words))
             rich = _needs_rich_renderer(p_plan)
             resolved_scenes = [_resolve_scene_plan(s, ln, base_dir) for s, ln in zip(p_plan.scenes, assembly.lines)] if rich else []
             sfx_wav: Path | None = None

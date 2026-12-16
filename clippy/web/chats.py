@@ -9,7 +9,7 @@ from typing import Callable
 
 from ..captions import CAPTION_POSITIONS, CAPTION_SIZES, highlight_hex
 from ..concurrency import SOURCE
-from .. import feedback, i18n, streamers
+from .. import feedback, i18n, safety, streamers
 from ..download import require_public_url
 from ..editing.assets import Asset, AssetKind, AssetService
 from ..editing.render.base import BaseStore
@@ -124,6 +124,7 @@ class ChatService:
         if self.runner.is_deleting(chat_id):
             raise NotFound(chat_id)
         self.get(chat_id)
+        safety.require_safe_text(name)
         asset = self.assets.add(chat_id, name, stream)
         if self.runner.is_deleting(chat_id) or self.db.get_chat(chat_id) is None:
             self.storage.purge_chat_safe(chat_id)
@@ -215,14 +216,17 @@ class ChatService:
 
     def save_promo(self, chat_id: int, plan: dict) -> dict:
         chat = self.get(chat_id)
+        safety.require_safe_promo_plan(plan)
         opts = {**(chat.get("options") or {}), "promo_plan": plan}
         self.db.update_chat(chat_id, options=opts)
         return self.get_promo(chat_id)
 
     def render_promo(self, chat_id: int, plan: dict | None = None, platforms: list[str] | None = None) -> dict:
-        self.get(chat_id)
+        chat = self.get(chat_id)
         if plan is not None:
             self.save_promo(chat_id, plan)
+        elif (chat.get("options") or {}).get("promo_plan"):
+            safety.require_safe_promo_plan(chat["options"]["promo_plan"])
         payload: dict = {"render": True}
         if plan is not None:
             payload["plan"] = plan
@@ -374,6 +378,21 @@ class ChatService:
         if chat["title"] == NEW_TITLE:
             chat = self.db.update_chat(chat_id, title=PLACEHOLDER_TITLE if agent.URL_RE.search(text) else text[:60])
             self.hub.publish(chat_id, {"type": "chat", "chat": chat})
+        url_verdict = safety.check_urls_in_text(text)
+        text_verdict = safety.check_text(text) if url_verdict.allowed else url_verdict
+        if not text_verdict.allowed:
+            assistant = self._say(chat_id, "assistant", i18n.t(text_verdict.reason_key),
+                                  data={"actions": [], "t": {"key": text_verdict.reason_key, "params": {}}})
+            return {"user": user_msg, "assistant": assistant, "actions": []}
+        has_media = bool(attached or index.assets)
+        has_context = bool(chat.get("source") or (chat.get("options") or {}).get("promo_plan")
+                           or self.db.current_clips(chat_id))
+        scope_verdict = safety.check_scope(text, has_media=has_media, has_url=bool(agent.URL_RE.search(text)),
+                                           has_active_context=has_context)
+        if not scope_verdict.allowed:
+            assistant = self._say(chat_id, "assistant", i18n.t(scope_verdict.reason_key),
+                                  data={"actions": [], "t": {"key": scope_verdict.reason_key, "params": {}}})
+            return {"user": user_msg, "assistant": assistant, "actions": []}
         project = self.runner.projects.get(chat_id)
         excerpt = project.transcript_text if project is not None and project.transcript is not None else None
         self.hub.publish(chat_id, {"type": "thinking", "on": True})

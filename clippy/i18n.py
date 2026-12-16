@@ -460,6 +460,9 @@ CATALOG: dict[str, str] = {
     "done.promo_saved": "Narrated promo plan saved.",
     "promo.no_takes": "Upload at least one voice recording (WAV, M4A or MP3) to build a narrated promo.",
     "promo.report_ready": "Narrated promo check finished ({count} platform{s}).",
+    "error.safety_pornography": "Clippy cannot process pornographic or sexually explicit content.",
+    "error.safety_abuse": "Clippy cannot process content depicting abuse, violence, exploitation or self-harm.",
+    "error.off_topic": "Clippy only helps with video editing, clipping, narrated promos, audio/music mixing, and image or cover creation. Tell me what video, promo or image you want to make.",
 }
 
 

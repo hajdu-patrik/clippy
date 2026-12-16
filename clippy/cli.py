@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, evaluation, i18n, modes, promo, remote_job, stills
+from . import __version__, evaluation, i18n, modes, promo, remote_job, safety, stills
 from .captions import COLORS
 from .concurrency import GuardedLLM
 from .content import AVOIDABLE
@@ -273,6 +273,10 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args) -> int:
     t0 = time.time()
+    if getattr(args, "prompt", None):
+        safety.require_safe_text(args.prompt)
+    if getattr(args, "source", None) and str(args.source).strip().lower().startswith(("http://", "https://")):
+        safety.require_safe_url(args.source)
     if args.plan:
         plan_path = Path(args.plan).expanduser().resolve()
         if not plan_path.is_file():

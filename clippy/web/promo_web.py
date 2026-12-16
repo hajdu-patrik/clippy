@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .. import capture, music, promo
+from .. import capture, music, promo, safety
 from ..editing.assets import Asset, AssetIndex, AssetKind, AssetService
 from ..storage import Storage
 from ..tools import ClippyError, safe_name
@@ -230,6 +230,7 @@ def _resolve_ref(raw: str, chat_id: int, index: AssetIndex, storage: Storage, *,
 
 def resolve_plan_assets(raw_plan: dict[str, Any], chat_id: int, assets: AssetService, storage: Storage) -> promo.PromoPlan:
     """Resolves chat-scoped asset/capture/kit references into concrete paths and validates a `PromoPlan`."""
+    safety.require_safe_promo_plan(raw_plan)
     data = json.loads(json.dumps(raw_plan))
     index = assets.index(chat_id)
 
@@ -376,6 +377,7 @@ def apply_quick_edits(plan: dict[str, Any], message: str, assets: list[Asset],
 def plan_promo_via_chat(llm, current_plan: dict[str, Any] | None, chat: dict, request: str, assets: list[Asset],
                         storage: Storage, attached_ids: tuple[str, ...] = ()) -> tuple[dict[str, Any], str, bool]:
     """Uses the LLM (with deterministic fallback) to create or update a chat's narrated promo plan."""
+    safety.require_safe_text(request)
     base = current_plan if isinstance(current_plan, dict) and current_plan.get("scenes") else default_plan(chat, assets, storage)
     captures = list_chat_captures(chat["id"], storage)
     asset_lines = [
@@ -404,6 +406,7 @@ def plan_promo_via_chat(llm, current_plan: dict[str, Any] | None, chat: dict, re
         except Exception:
             pass
     updated = apply_quick_edits(updated, request, assets, attached_ids)
+    safety.require_safe_promo_plan(updated)
     return updated, reply, should_render
 
 

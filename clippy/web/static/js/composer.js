@@ -5,13 +5,7 @@ import { openChat, showEmpty } from "./chat.js";
 import { clearPending, scrollBottom, showPending, upsertMessage } from "./messages.js";
 import { loadChats } from "./sidebar.js";
 import { state } from "./state.js";
-import { $, lazy, toast } from "./util.js";
-
-const promoStudio = lazy(async () => {
-  const mod = await import("./promo_studio.js");
-  mod.bindPromoDialog();
-  return mod;
-});
+import { $, toast } from "./util.js";
 
 const MAX_HEIGHT = 220;
 
@@ -26,18 +20,6 @@ function prefill(text, append = false) {
   input.value = append && input.value ? `${input.value.trim()} ${text}` : text;
   input.focus();
   autoGrow();
-}
-
-const PROMPT_START = /^\s*(🎙|🎮|📣|⚡|🤣|✂)/u;
-const LINK = /https?:\/\/\S+/g;
-
-function usePrompt(template) {
-  const input = $("#input");
-  const current = input.value.trim();
-  const keep = PROMPT_START.test(current) ? (current.match(LINK) || []).join(" ") : current;
-  prefill(template + keep);
-  input.setSelectionRange(input.value.length, input.value.length);
-  input.scrollTop = input.scrollHeight;
 }
 
 async function ensureChat() {
@@ -107,26 +89,5 @@ export function bindComposer() {
       send();
     }
   });
-  $("#chips").addEventListener("click", (e) => {
-    const chip = e.target.closest(".chip");
-    if (!chip) return;
-    if (chip.dataset.promoOpen) {
-      openPromoStudio();
-      return;
-    }
-    usePrompt(t(`prompt.${chip.dataset.prompt}`));
-  });
-  $("#promoBtn")?.addEventListener("click", openPromoStudio);
-  document.addEventListener("clippy:promo-open", openPromoStudio);
   document.addEventListener("clippy:compose", (e) => prefill(e.detail));
-}
-
-async function openPromoStudio() {
-  try {
-    const chatId = await ensureChat();
-    const mod = await promoStudio();
-    await mod.openPromoDialog(chatId);
-  } catch (err) {
-    toast(t("composer.error", { error: tx(err.t, err.message) }));
-  }
 }

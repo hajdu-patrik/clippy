@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import align, audio, audio_events, content, covers, feedback, fusion, i18n, separation, signals, speakers, stills, vision
+from . import align, audio, audio_events, content, covers, feedback, fusion, i18n, safety, separation, signals, speakers, stills, vision
 from .boundaries import MAX_LANDING, SPEECH_WINDOW, Boundaries, landing
 from .analysis import ClipAnalysis
 from .analysis_cache import cached_analysis, keep, prepare
@@ -250,6 +250,8 @@ class Project:
         and clip picking run while the (much larger) video keeps downloading."""
         if self.transcript is not None:
             return self
+        if is_url(self.source):
+            safety.require_safe_url(self.source)
         o, st = self.opts, self.storage
         downloads = st.cache("downloads")
         if (still := stills.resolve(self.source, st.cache("stills"), o.still_seconds)) is not None:
@@ -299,6 +301,7 @@ class Project:
                 else:
                     key = self.video
         self._stem = key.stem
+        safety.require_safe_metadata(self.title)
         self.sound = sound or key
         require_sound(sound or key, self.source)
         with SOURCE.hold(key.stem):
@@ -335,6 +338,7 @@ class Project:
                 heard = read_json(path) if path.exists() else {**tr, "refined": []}
                 self._second["done"] = heard["refined"]
         self.stems, self.transcript, self.words = stems, tr, all_words(heard)
+        safety.require_safe_transcript(" ".join(str(w.get("word") or "") for w in self.words))
         return self
 
     def _kept_without_its_page(self, downloads: Path) -> Path | None:

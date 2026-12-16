@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import safety
 from .concurrency import SOURCE
 from .tools import ROOT, ClippyError, ffmpeg_path, log, move_atomic, read_json, report, slugify, write_json
 
@@ -32,7 +33,8 @@ def is_url(source: str) -> bool:
 
 
 def require_public_url(url: str) -> str:
-    """Reject anything but http(s) to a public address, so a chat message cannot reach local services (SSRF)."""
+    """Reject anything but http(s) to a public address, and block adult/abuse URLs before any network request."""
+    safety.require_safe_url(url)
     parts = urlsplit(url.strip())
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ClippyError(key="error.only_http")

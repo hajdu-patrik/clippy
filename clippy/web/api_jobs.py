@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from .. import modes
+from .. import modes, safety
 from ..download import require_public_url
 from ..tools import ClippyError
 from . import agent
@@ -32,6 +32,8 @@ def payload_of(body: NewJob) -> dict:
         raise ClippyError(key="error.job_needs_source")
     if len(sources) > MAX_SOURCES:
         raise ClippyError(key="error.too_many_sources", limit=MAX_SOURCES)
+    if body.prompt.strip():
+        safety.require_safe_text(body.prompt)
     for source in sources:
         require_public_url(source)
     mode = modes.get(body.mode)

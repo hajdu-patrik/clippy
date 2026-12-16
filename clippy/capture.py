@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import safety
 from .download import require_public_url
 from .tools import ClippyError, read_json, write_json
 
@@ -58,7 +59,7 @@ def available() -> bool:
 
 def validate_capture_url(url: str, *, allow_local: bool = False) -> str:
     """Allows public http(s) URLs, and loopback http(s) only when `allow_local=True` (never LAN/metadata/file)."""
-    cleaned = (url or "").strip()
+    cleaned = safety.require_safe_url((url or "").strip())
     parts = urlsplit(cleaned)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ClippyError(key="error.only_http")

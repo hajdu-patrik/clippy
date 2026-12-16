@@ -107,7 +107,6 @@ function promoReportHtml(m) {
     <div class="promo-report-head">
       <b>${esc(t("promo.reportTitle", { title: d.title || "Promo" }))}</b>
       <div class="promo-report-btns">
-        <button type="button" class="btn sm promo-open">${esc(t("promo.openStudio"))}</button>
         <button type="button" class="btn sm primary promo-chat">${esc(t("promo.editInChat"))}</button>
       </div>
     </div>
@@ -204,9 +203,7 @@ export function upsertMessage(m) {
   if (m.kind === "promo_report" && !el.dataset.promoBound) {
     el.dataset.promoBound = "1";
     el.addEventListener("click", (e) => {
-      if (e.target.closest("button.promo-open")) {
-        document.dispatchEvent(new CustomEvent("clippy:promo-open"));
-      } else if (e.target.closest("button.promo-chat")) {
+      if (e.target.closest("button.promo-chat")) {
         document.dispatchEvent(new CustomEvent("clippy:compose", { detail: t("promo.editPrefix") }));
       }
     });

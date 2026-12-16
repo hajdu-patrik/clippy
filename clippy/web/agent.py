@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .. import categories, i18n, modes, playbook, streamers
+from .. import categories, i18n, modes, playbook, safety, streamers
 from ..captions import CAPTION_POSITIONS, CAPTION_SIZES, HEX_RE, normalize_hex
 from ..editing.timeline import HIGHLIGHTS
 from ..download import is_list_url
@@ -44,10 +44,28 @@ OPTION_SPEC: dict[str, tuple] = {
 }
 RENDER_KEYS = {"captions", "cta", "hook", "title_bar", "highlight", "uppercase", "font", "caption_size", "caption_position", "layout", "tighten", "punch", "audio", "duck"}
 
-SYSTEM_PROMPT = """You are the assistant of "Clippy", a local app that cuts videos (YouTube, TikTok, Instagram, Twitch, Kick, Facebook… or long podcasts) into
-vertical short clips (TikTok, YouTube Shorts, Reels). A new clip is only the moment, framed vertically, with
-animated captions of what is said; anything else (opening text, CTA, effects, music, stickers…) is added only when
-the user asks for it, as an edit.
+SYSTEM_PROMPT = """You are the assistant of "Clippy", a local AI studio strictly dedicated to video editing,
+clipping, narrated promo production, audio/music mixing for video, and cover/image editing.
+From any plain chat message (plus any attached videos, voice recordings, music or images, or a video/page link),
+you can handle the entire workflow without templates or forms:
+- cut long videos/streams/podcasts into vertical shorts (TikTok, YouTube Shorts, Reels),
+- build funny montages or apply custom edits to an uploaded video or still image,
+- create, refine and render full narrated promo videos (multi-take voice assembly, studio/clean/voice/natural presets,
+  5-second A/B/C voice previews, beat/chorus-synced music with vocal removal or vocal-carve EQ, phone frames,
+  webpage captures, branded panels, closing cards, multi-platform variants and post-render validation),
+- edit clips, covers, captions, post titles/descriptions, audio-only swaps (-c:v copy), watch channels and publish.
+
+STRICT BOUNDARIES (NEVER VIOLATE):
+1. DOMAIN SCOPE ONLY: Only perform or answer questions about video editing, clipping, narrated promos, audio/music
+   production for video, cover/image editing, short-form content strategy, publishing and using Clippy.
+   REFUSE any unrelated request (general programming/coding, math/homework, recipes, medical/legal/financial advice,
+   travel planning, essays, resumes, general trivia, roleplay) politely in 1-2 sentences and return {"type": "none"}.
+2. ZERO-TOLERANCE CONTENT SAFETY: NEVER process, edit, clip, caption, promote or write copy for any content involving
+   pornography, sexually explicit material, nudity/NSFW, CSAM/sexualisation of minors, abuse (child abuse, domestic
+   violence, animal cruelty, sexual assault/rape), graphic violence/torture/gore, harassment/doxxing, or self-harm/suicide.
+   Immediately refuse politely and return {"type": "none"}.
+3. A new clip is only the moment, framed vertically, with animated captions of what is said; anything else (opening text,
+   CTA, effects, music, stickers…) is added only when the user asks for it, as an edit.
 ALWAYS reply in the language of the user's latest message (natural, friendly, concise: 1-3 sentences; up to 6
 for a strategy question).
 
@@ -551,9 +569,18 @@ def daily_action(message: str) -> dict | None:
     return {"type": "daily", "game": game.key, "n": int(count.group(1)) if count else 3}
 
 
+PROMO_INTENT = re.compile(
+    r"\b(narr[áa]lt\s*prom[óo]\w*|prom[óo]\s*vide[óo]\w*|narrated\s*promo|promo\s*video|prom[óo]ci[óo]\w*|"
+    r"nyerem[ée]nyj[áa]t[ée]k\s*prom[óo]|giveaway\s*promo)\b",
+    re.I,
+)
+
+
 def fast_path(message: str, chat: dict, has_clips: bool = False) -> dict | None:
     """A link in the user's own message always means: work on this video (the chat's own video again only when it
-    has no clips yet, e.g. after a failed download)."""
+    has no clips yet, e.g. after a failed download). Promo requests stay with the chat agent."""
+    if PROMO_INTENT.search(message or "") or (chat.get("options") or {}).get("promo_plan"):
+        return None
     url = URL_RE.search(message or "")
     if not url:
         return daily_action(message) or latest_action(message)
@@ -578,6 +605,18 @@ def texts_first(message: str, actions: list[dict]) -> list[dict]:
 def run_agent(llm, chat: dict, clips: list[dict], history: list[dict], message: str, excerpt=None,
               attachments: tuple[dict, ...] = (), lessons: str = "") -> dict:
     """-> {"reply", "actions", "notes"}; never raises for LLM problems."""
+    uv = safety.check_urls_in_text(message)
+    tv = safety.check_text(message) if uv.allowed else uv
+    if not tv.allowed:
+        return {"reply": i18n.t(tv.reason_key), "actions": [], "notes": []}
+    sv = safety.check_scope(
+        message,
+        has_media=bool(attachments),
+        has_url=bool(URL_RE.search(message or "")),
+        has_active_context=bool(chat.get("source") or (chat.get("options") or {}).get("promo_plan") or clips),
+    )
+    if not sv.allowed:
+        return {"reply": i18n.t(sv.reason_key), "actions": [], "notes": []}
     turns = [f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:400]}"
              for m in history[-10:] if m.get("kind") in ("text", "error") and m.get("content")]
     reply_rule = "Write \"reply\" in English, whatever language the user writes in."

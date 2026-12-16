@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from .. import playbook
+from .. import playbook, safety
 from ..captions import CAPTION_SIZES
 from ..facetracks import FaceTrack
 from ..text import ends_sentence, no_dashes
@@ -77,6 +77,9 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
   state (pick it by where it is), or box = x, y, w, h as fractions of the frame when no track fits (a logo, a screen,
   a number plate; add follow true when the thing moves, with the box where it is at the span's start). Never use the effect blur for it: that blurs the whole picture.
 - Texts you write on the video use the captions' language unless the user asks otherwise; keep them short.
+- STRICT SAFETY & SCOPE: Only perform video, audio, caption, cover and image editing operations. Refuse any request
+  involving pornography, sexually explicit content, abuse, violence, exploitation or self-harm (return empty operations
+  and a short refusal in "reply").
 - Unclear or impossible request -> one {"kind": "ask", "question": "..."} operation and a reply that asks.
 - Change only what was asked: usually 1-4 operations, never repeat the same operation, and never add an effect,
   sound, sticker, text or music the user did not ask for "for emphasis".
@@ -294,6 +297,7 @@ class EditPlanner:
         }, "required": ["reply", "operations"]}
 
     def plan(self, req: EditRequest, ctx: EditContext) -> PlanResult:
+        safety.require_safe_text(req.text)
         system = (SYSTEM_PROMPT.replace("{operations}", self.catalogue.describe()) + "\n\n" + playbook.editor_rules()
                   + "\n" + playbook.DASH_RULE
                   + "\n\n" + EXAMPLES)
