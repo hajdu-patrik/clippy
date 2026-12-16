@@ -100,6 +100,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify(messageId ? { preset, message_id: messageId } : { preset }),
     }),
+  promo: (id) => request(`/api/chats/${id}/promo`),
+  savePromo: (id, plan) => request(`/api/chats/${id}/promo`, { method: "PUT", body: JSON.stringify({ plan }) }),
+  renderPromo: (id, plan = null, platforms = null) =>
+    request(`/api/chats/${id}/promo/render`, { method: "POST", body: JSON.stringify({ plan, platforms }) }),
+  analyzePromoMusic: (id, assetId) =>
+    request(`/api/chats/${id}/promo/analyze-music`, { method: "POST", body: JSON.stringify({ asset_id: assetId }) }),
+  capturePromoPage: (id, body) =>
+    request(`/api/chats/${id}/promo/capture`, { method: "POST", body: JSON.stringify(body) }),
   cancelScheduled: (id) => request(`/api/scheduled/${id}`, { method: "DELETE" }),
   reschedule: (id, at) => request(`/api/scheduled/${id}`, { method: "PATCH", body: JSON.stringify({ at }) }),
   schedule: () => request("/api/schedule"),

@@ -13,6 +13,11 @@ change, what changed rather than how; dates are ISO 8601.
   (70-181 BPM), bar-aligned chorus detection (>= 8 bars), 20 ms beat-grid stitching and cached Demucs vocal removal.
 - Caption exclusion zones and dedicated bands (`clippy/captions.py`, `CaptionLayer`): avoids arbitrary timed rectangles
   (device frames, buttons, headers), supports named bands (`above_device`), short groups and panel suppression spans.
+- Narrated Promo Studio and chat-driven promo editing in the web app (`clippy/web/promo_web.py`, `PromoJob`,
+  `/api/chats/{id}/promo*`, `promo_studio.js`): create and refine narrated promos directly via chat or the tabbed
+  Promo Studio modal (voice takes, `clean`/`studio`/`voice`/`natural` presets, music BPM/chorus analysis, vocal carve,
+  scenes, live mobile webpage capture, JSON import/export), inline validation report cards with 40-frame contact sheets,
+  and one-click Voice test buttons on clip cards.
 - Narrated promo scene compositor, optional Playwright capture (`[capture]` extra) and `narrated_promo` mode
   (`clippy/editing/render/scenes.py`, `clippy/editing/render/promo_gfx.py`, `clippy/capture.py`, `clippy/promo.py`,
   `--plan`): supersampled titanium phone rig with browser chrome and social-app mockups, beat-synced footage reels,

@@ -13,8 +13,9 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .. import audio, covers, modes, recovery
+from .. import audio, covers, modes, promo, recovery
 from ..concurrency import RENDER, GuardedLLM
+from ..editing.assets import AssetService
 from ..editing.operations.audio import SetSound
 from ..editing.operations.text import EditText, StyleCaptions
 from ..editing.render.base import BaseRender, BaseStore
@@ -29,8 +30,8 @@ from ..publish import PostText, Upload, unconfirmed
 from ..publish.registry import LABELS, POSTING
 from ..render import prepare_fonts
 from ..settings import Settings
-from ..tools import ClippyError, SharedProgress, atomic_write_text, log, report_span
-from . import cover_retry, montage, results, schedule
+from ..tools import ClippyError, SharedProgress, atomic_write_text, log, read_json, report_span
+from . import cover_retry, montage, promo_web, results, schedule
 from .agent import RENDER_KEYS
 from .clips import caption_of, slim_info
 from .kit import StyleKit
@@ -687,23 +688,29 @@ class AudioPreviewJob(JobHandler):
 
     def run(self, ctx: JobContext) -> dict:
         p, chat = ctx.job.payload, ctx.chat
-        if not chat.get("source"):
-            raise ClippyError(key="error.no_video")
         number = int(p.get("clip") or 0)
         row = ctx.db.current_clip(chat["id"], number)
         if row is None:
             raise ClippyError(key="error.no_clip", clip=number)
-        proj = ctx.project(chat["source"], ctx.options()).prepare()
-        tl = TimelineRepository(ctx.db).of(row, chat.get("options") or {})
-        store = BaseStore(ctx.runner.storage.chat_base(chat["id"]))
-        base, _ = TimelineRenderer(proj, store).base(tl)
-        audio_src = proj.audio_source(tl.audio.source_music_duck_db) or proj.video
-        intervals = base.intervals if audio_src is not None and base.intervals else ((0.0, base.duration),)
-        src = audio_src if audio_src is not None and base.intervals else base.video
+        if chat.get("source"):
+            proj = ctx.project(chat["source"], ctx.options()).prepare()
+            tl = TimelineRepository(ctx.db).of(row, chat.get("options") or {})
+            store = BaseStore(ctx.runner.storage.chat_base(chat["id"]))
+            base, _ = TimelineRenderer(proj, store).base(tl)
+            audio_src = proj.audio_source(tl.audio.source_music_duck_db) or proj.video
+            intervals = base.intervals if audio_src is not None and base.intervals else ((0.0, base.duration),)
+            src = audio_src if audio_src is not None and base.intervals else base.video
+            words, dur = base.words, base.duration
+        else:
+            mp4 = Path(row.get("mp4") or "")
+            if not mp4.is_file():
+                raise ClippyError(key="error.no_video")
+            dur = float((row.get("info") or {}).get("duration_out") or 10.0)
+            src, intervals, words = mp4, ((0.0, dur),), []
         presets = tuple(x for x in (p.get("presets") or audio.PREVIEW_PRESETS) if x in audio.AUDIO_MODES) or audio.PREVIEW_PRESETS
         prefix = f"clip_{number:02d}_v{row['version']}_{uuid.uuid4().hex[:8]}"
         out_dir = ctx.runner.storage.chat_previews(chat["id"])
-        built = audio.render_ab_samples(src, intervals, base.words, base.duration, out_dir, prefix, presets=presets)
+        built = audio.render_ab_samples(src, intervals, words, dur, out_dir, prefix, presets=presets)
         samples = [{"id": s["id"], "preset": s["preset"], "lufs": s["lufs"],
                     "url": ctx.runner.presenter.media.preview_url_for(chat["id"], s["file"])}
                    for s in built["samples"]]
@@ -744,5 +751,105 @@ class AudioPresetJob(JobHandler):
         return tx("done.audio_preset", clip=number, preset=preset) if applied else tx("done.nothing")
 
 
+class PromoJob(JobHandler):
+    """Creates, updates via chat or renders a narrated promo plan and saves each platform output as a clip."""
+
+    kind = "promo"
+    stages = ("transcribe", "render")
+
+    def run(self, ctx: JobContext) -> dict:
+        import shutil
+        p, chat = ctx.job.payload, ctx.chat
+        chat_id = chat["id"]
+        assets = AssetService(ctx.runner.storage)
+        chat_assets = assets.list(chat_id)
+        opts = dict(chat.get("options") or {})
+        raw_plan = p.get("plan") if isinstance(p.get("plan"), dict) else opts.get("promo_plan")
+
+        should_render = bool(p.get("render", True))
+        if p.get("request"):
+            llm = GuardedLLM(create_llm(storage=ctx.runner.storage))
+            raw_plan, reply, should_render = promo_web.plan_promo_via_chat(
+                llm, raw_plan, chat, str(p["request"]), chat_assets, ctx.runner.storage,
+                tuple(p.get("attachments") or ()),
+            )
+            if reply:
+                ctx.say(reply)
+
+        if not isinstance(raw_plan, dict) or not raw_plan.get("scenes"):
+            raw_plan = promo_web.default_plan(chat, chat_assets, ctx.runner.storage)
+
+        if p.get("platforms"):
+            raw_plan = {**raw_plan, "platforms": list(p["platforms"])}
+
+        opts["promo_plan"] = raw_plan
+        title = str(raw_plan.get("title") or chat.get("title") or "Promo")[:80]
+        updates: dict = {"options": opts}
+        if chat["title"] in (NEW_TITLE, "", PLACEHOLDER_TITLE):
+            updates["title"] = title
+        ctx.runner.hub.publish(chat_id, {"type": "chat", "chat": ctx.db.update_chat(chat_id, **updates)})
+
+        if not should_render:
+            return tx("done.promo_saved")
+
+        resolved = promo_web.resolve_plan_assets(raw_plan, chat_id, assets, ctx.runner.storage)
+        staging = ctx.runner.storage.scratch()
+        clips_dir = ctx.runner.storage.chat_clips(chat_id)
+        try:
+            outputs = promo.render_promo(resolved, staging, storage=ctx.runner.storage)
+            report_items: list[dict] = []
+            warnings_out: list[dict] = []
+            for platform, item in outputs.items():
+                number = ctx.db.next_number(chat_id)
+                stem = f"clip_{number:02d}_v1"
+                mp4_dest = clips_dir / f"{stem}.mp4"
+                jpg_dest = clips_dir / f"{stem}.jpg"
+                txt_dest = clips_dir / f"{stem}.txt"
+                shutil.move(str(item.mp4), str(mp4_dest))
+                if item.jpg.is_file():
+                    shutil.move(str(item.jpg), str(jpg_dest))
+                if item.txt.is_file():
+                    shutil.move(str(item.txt), str(txt_dest))
+                timings = read_json(item.timings) if item.timings.is_file() else {}
+                val = timings.get("validation") or {}
+                sheet_url = None
+                sheet_src = Path(val["contact_sheet"]) if val.get("contact_sheet") else (staging / f"promo_{platform}_sheet.jpg")
+                if sheet_src.is_file():
+                    sheet_dest = clips_dir / f"{stem}_sheet.jpg"
+                    shutil.move(str(sheet_src), str(sheet_dest))
+                    sheet_url = ctx.runner.presenter.media.url_for(chat_id, str(sheet_dest))
+                clip_meta = {
+                    "start": 0.0,
+                    "end": round(item.duration, 2),
+                    "score": 95,
+                    "title": f"{resolved.title} ({platform.title()})",
+                    "description": resolved.description,
+                    "hashtags": list(resolved.hashtags),
+                    "hook": resolved.scenes[0].say if resolved.scenes else "",
+                }
+                info = {"duration_out": round(item.duration, 2), "format": "9:16",
+                        "promo_platform": platform, "validation": val}
+                ctx.store(number, 1, clip_meta, {"mode": "narrated_promo", "platform": platform},
+                          info, str(mp4_dest), str(jpg_dest), str(txt_dest))
+                report_items.append({
+                    "platform": platform,
+                    "clip": number,
+                    "duration": round(item.duration, 2),
+                    "bpm": timings.get("bpm"),
+                    "validation": val,
+                    "sheet_url": sheet_url,
+                })
+                warnings_out = list(item.warnings)
+            ctx.say(
+                t("promo.report_ready", count=len(report_items)),
+                kind="promo_report",
+                data={"title": resolved.title, "items": report_items, "warnings": warnings_out},
+            )
+            return tx("done.promo", count=len(report_items))
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+
+
 HANDLERS: dict[str, JobHandler] = {h.kind: h for h in (GenerateJob(), MoreJob(), EditJob(), StyleJob(), UndoJob(),
-                                                       TextsJob(), AudioPreviewJob(), AudioPresetJob(), PublishJob())}
+                                                       TextsJob(), AudioPreviewJob(), AudioPresetJob(), PromoJob(),
+                                                       PublishJob())}

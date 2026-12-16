@@ -30,7 +30,7 @@ OPTION_SPEC: dict[str, tuple] = {
     "layout": ("enum", tuple(LAYOUTS)),
     "tighten": ("bool",),
     "punch": ("bool",),
-    "audio": ("enum", ("voice", "clean", "natural")),
+    "audio": ("enum", ("voice", "clean", "studio", "natural")),
     "duck": ("float", 0, 15),
     "lang": ("lang",),
     "captions": ("lang",),
@@ -79,6 +79,12 @@ Actions:
     render three short (5 s) A/B/C voice samples (clean, voice, natural) for an existing clip so the user can listen
     and pick one before changing the clip's sound (e.g. "próbáljuk ki a hangot az 1. klipen", "test audio presets on
     clip 2", "hangpróba").
+- {"type": "promo"}
+    create, edit or render a NARRATED PROMO video built from uploaded voice recordings, music, footage/images/webpage
+    captures and a script (for TikTok, Instagram and/or YouTube). Use when the chat already has an active narrated
+    promo plan and the user asks to change its music, voice preset (clean/studio/voice/natural), loudness, captions,
+    scenes, panels, closing card or platforms, OR when the user asks for a narrated promo ("narrált promó",
+    "promóvideó", "nyereményjáték promó") with uploaded audio/media rather than clipping a URL.
 - {"type": "delete", "clip": <clip number>}
 - {"type": "publish", "clips": [<clip numbers>] or "all", "platforms": ["youtube", "instagram", "facebook", "tiktok", "x"]}
     POST finished clips to the user's own connected accounts, only when the user asks to post / upload them
@@ -100,7 +106,7 @@ options (all optional, for generate / more):
   hook (true/false: burn the suggested opening text over the first 3 s; default false, only when asked),
   title_bar (true/false: the clip's title in a black box at the top for the whole clip; only when asked), highlight ("yellow","orange","red","green","cyan","blue","purple","white" or #RRGGBB), uppercase (true/false),
   layout ("auto","face","center","blur","stream","split"), tighten (true/false: cut dead air), punch (true/false: zoom on cuts; default false),
-  audio ("voice","clean","natural"), duck (0-15 dB music lowering under speech), lang (SPOKEN language of the video: "hu" or "en"; "auto" = detect),
+  audio ("voice","clean","studio","natural"), duck (0-15 dB music lowering under speech), lang (SPOKEN language of the video: "hu" or "en"; "auto" = detect),
   captions (language of the captions + hook on the video: "hu" or "en"; "auto" = same as spoken; a different one is
   translated automatically, e.g. an English video with Hungarian captions), vocab (names to spell right),
   quality_gate (true/false: keep only clips that pass the quality check, and stop with the reasons when none does;
@@ -160,7 +166,7 @@ AGENT_SCHEMA = {
         "actions": {"type": "array", "items": {
             "type": "object",
             "properties": {
-                "type": {"type": "string", "enum": ["generate", "more", "edit", "delete", "texts", "audio_preview", "publish", "watch", "latest_stream", "none"]},
+                "type": {"type": "string", "enum": ["generate", "more", "edit", "delete", "texts", "audio_preview", "promo", "publish", "watch", "latest_stream", "none"]},
                 "platforms": {"type": "array", "items": {"type": "string"}},
                 "url": {"type": "string"}, "streamer": {"type": "string"}, "n": {"type": "integer"}, "instructions": {"type": "string"},
                 "clip": {"type": "integer"}, "clips": {}, "hook": {"type": "string"}, "title": {"type": "string"}, "mode": {"type": "string"},
@@ -452,8 +458,15 @@ class ActionValidator:
             number = next(iter(self.numbers))
         return {"type": "audio_preview", "clip": number} if number is not None else None
 
+    def _promo(self, raw: dict, opts: dict) -> dict | None:
+        action: dict = {"type": "promo", "request": self.message}
+        if self.attachments:
+            action["attachments"] = list(self.attachments)
+        return action
+
     HANDLERS = {"generate": _generate, "more": _more, "edit": _edit, "delete": _delete, "texts": _texts,
-                "audio_preview": _audio_preview, "publish": _publish, "watch": _watch, "latest_stream": _latest_stream}
+                "audio_preview": _audio_preview, "promo": _promo, "publish": _publish, "watch": _watch,
+                "latest_stream": _latest_stream}
 
 
 def wants_watch(message: str) -> bool:
@@ -502,6 +515,15 @@ def latest_action(message: str, n=None) -> dict | None:
 def build_state(chat: dict, clips: list[dict], excerpt, lessons: str = "") -> str:
     lines = [f"Current video: {chat.get('video_title') or '(processing)'} | {chat['source']}" if chat.get("source")
              else "Current video: none yet", "Existing clips:" if clips else "Existing clips: none"]
+    promo_plan = (chat.get("options") or {}).get("promo_plan")
+    if isinstance(promo_plan, dict) and promo_plan.get("scenes"):
+        plats = ", ".join(promo_plan.get("platforms") or ())
+        v_preset = (promo_plan.get("voice") or {}).get("preset", "clean")
+        m_info = (promo_plan.get("music") or {}).get("credit") or (promo_plan.get("music") or {}).get("asset") or "none"
+        lines.append(
+            f"Active narrated promo plan: title={promo_plan.get('title', 'Promo')}, platforms=[{plats}], "
+            f"scenes={len(promo_plan.get('scenes') or ())}, voice={v_preset}, music={m_info}"
+        )
     for c in clips:
         d, style = c["clip"], c.get("overrides") or {}
         length = (c.get("info") or {}).get("duration_out", d.get("end", 0) - d.get("start", 0))

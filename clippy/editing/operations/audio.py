@@ -48,10 +48,11 @@ class AddMusic(Operation):
 @operation
 class SetSound(Operation):
     """How the speech is processed: "voice" (podcast EQ + compressor), "clean" (natural speech with gentle denoise and
-    adaptive limiter) or "natural" (loudness only), and how much the source's own music is lowered under the speech."""
+    adaptive limiter), "studio" (warmer close-mic studio EQ + de-esser) or "natural" (loudness only), and how much
+    the source's own music is lowered under the speech."""
 
     kind: Literal["set_sound"] = "set_sound"
-    mode: Literal["voice", "clean", "natural"] | None = None
+    mode: Literal["voice", "clean", "studio", "natural"] | None = None
     music_duck_db: float | None = Field(None, ge=0, le=15)
     touches_base: ClassVar[bool] = True
 

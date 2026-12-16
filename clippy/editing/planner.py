@@ -55,6 +55,10 @@ operations; the app validates and renders them. Return ONLY JSON: {"reply": "...
 - To remove anything use remove_layer with its id ("intro" / "outro" for the bumpers).
 - Music, logos, intros, B-roll videos and LUTs must come from the attachments; never invent ids. If the user wants
   music, a picture or a video but nothing fitting is attached, use {"kind": "ask", ...} to ask them to attach it.
+  For music, `add_music` / `adjust_audio` supports `start_at` (seconds into the song, e.g. chorus start),
+  `duck_threshold` (0.05 = gentler ducking) and `duck_ratio` (3 = louder music under speech).
+- Voice presets in `set_sound`: "clean" (natural clear speech), "studio" (warmer close-mic studio speech), "voice"
+  (podcast), "natural" (raw loudness only). Changing only sound/music keeps the video stream untouched (-c:v copy).
   Built-in sound effects (pop, ding, boom, click, whoosh, riser, bleep), emoji stickers and effects need nothing.
 - "Gyorsítsd fel / lassítsd le / slow motion" -> set_speed (2 = twice as fast, 0.5 = half speed) with a span when
   only a part is meant. "Fekvő / YouTube / négyzet / 16:9 / 1:1" -> set_format. "Osztott képernyő / split-screen /

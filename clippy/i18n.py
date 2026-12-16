@@ -455,6 +455,11 @@ CATALOG: dict[str, str] = {
     "cli.job_result": "  #{number} v{version}  {title}  {url}",
     "error.job_needs_source": "A job needs a source: a link in \"source\", or a list of links in \"sources\".",
     "error.too_many_sources": "A job takes at most {limit} sources.",
+    "job.promo": "Building narrated promo",
+    "done.promo": "Narrated promo ready ({count} platform{s}).",
+    "done.promo_saved": "Narrated promo plan saved.",
+    "promo.no_takes": "Upload at least one voice recording (WAV, M4A or MP3) to build a narrated promo.",
+    "promo.report_ready": "Narrated promo check finished ({count} platform{s}).",
 }
 
 

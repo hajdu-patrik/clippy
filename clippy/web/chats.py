@@ -21,7 +21,7 @@ from ..publish.registry import LABELS, POSTING
 from ..publish.stats import post_of_link
 from ..storage import Storage
 from ..tools import ClippyError, atomic_path, ffmpeg_path
-from . import agent
+from . import agent, promo_web
 from . import results, schedule
 from .clips import ClipLibrary, ClipPresenter
 from .hub import Hub
@@ -198,6 +198,48 @@ class ChatService:
         job = self.runner.submit(chat_id, "style", {"clips": [number], "captions": captions or {},
                                                     "texts": texts or []})
         return {"job": job.id}
+
+    def get_promo(self, chat_id: int) -> dict:
+        chat = self.get(chat_id)
+        assets = self.assets.list(chat_id)
+        saved = (chat.get("options") or {}).get("promo_plan")
+        plan = saved if isinstance(saved, dict) and saved.get("scenes") else promo_web.default_plan(chat, assets, self.storage)
+        from .. import audio as aud, capture as cap
+        return {
+            "plan": plan,
+            "assets": [self.present_asset(chat_id, a) for a in assets],
+            "captures": promo_web.list_chat_captures(chat_id, self.storage),
+            "presets": list(aud.AUDIO_MODES),
+            "capture_available": cap.available(),
+        }
+
+    def save_promo(self, chat_id: int, plan: dict) -> dict:
+        chat = self.get(chat_id)
+        opts = {**(chat.get("options") or {}), "promo_plan": plan}
+        self.db.update_chat(chat_id, options=opts)
+        return self.get_promo(chat_id)
+
+    def render_promo(self, chat_id: int, plan: dict | None = None, platforms: list[str] | None = None) -> dict:
+        self.get(chat_id)
+        if plan is not None:
+            self.save_promo(chat_id, plan)
+        payload: dict = {"render": True}
+        if plan is not None:
+            payload["plan"] = plan
+        if platforms:
+            payload["platforms"] = list(platforms)
+        job = self.runner.submit(chat_id, "promo", payload)
+        return {"job": job.id}
+
+    def analyze_promo_music(self, chat_id: int, asset_id: str) -> dict:
+        self.get(chat_id)
+        return promo_web.analyze_chat_music(chat_id, asset_id, self.assets)
+
+    def capture_promo_page(self, chat_id: int, url: str, name: str = "", fixed_time: str | None = None,
+                           selectors: dict[str, str] | None = None, allow_local: bool = False) -> dict:
+        self.get(chat_id)
+        return promo_web.capture_chat_webpage(chat_id, url, self.storage, name=name, fixed_time=fixed_time,
+                                              selectors=selectors, allow_local=allow_local)
 
     def audio_preview(self, chat_id: int, number: int) -> dict:
         self.get(chat_id)

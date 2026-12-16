@@ -77,6 +77,44 @@ function audioPreviewHtml(m) {
   </div>`;
 }
 
+function promoReportHtml(m) {
+  const d = m.data || {};
+  const rows = (d.items || []).map((item) => {
+    const val = item.validation || {};
+    const ok = val.passed !== false;
+    const badge = `<span class="promo-badge ${ok ? "ok" : "warn"}">${esc(t(ok ? "promo.pass" : "promo.warn"))}</span>`;
+    const stats = [
+      item.duration != null ? `${Number(item.duration).toFixed(1)} s` : "",
+      item.bpm ? `${Math.round(Number(item.bpm))} BPM` : "",
+      val.lufs != null ? `${Number(val.lufs).toFixed(1)} LUFS` : "",
+      val.peak_db != null ? `peak ${Number(val.peak_db).toFixed(1)} dB` : "",
+      val.clipped_samples != null ? `${val.clipped_samples} clipped` : "",
+    ].filter(Boolean).join(" · ");
+    const issues = (val.issues || []).length
+      ? `<div class="promo-issues">${esc(val.issues.join(", "))}</div>` : "";
+    const sheet = item.sheet_url
+      ? `<a class="promo-sheet-link" href="${esc(item.sheet_url)}" target="_blank" rel="noopener">
+           <img class="promo-sheet" src="${esc(item.sheet_url)}" alt="Contact sheet"></a>` : "";
+    return `<li class="promo-item">
+      <div class="promo-item-head"><b>#${Number(item.clip)} · ${esc(String(item.platform || "").toUpperCase())}</b>${badge}</div>
+      <div class="promo-item-stats">${esc(stats)}</div>
+      ${issues}${sheet}
+    </li>`;
+  }).join("");
+  const warns = (d.warnings || []).length
+    ? `<ul class="promo-warns">${d.warnings.map((w) => `<li>${esc(w.message || w.code || "")}</li>`).join("")}</ul>` : "";
+  return `<div class="promo-report">
+    <div class="promo-report-head">
+      <b>${esc(t("promo.reportTitle", { title: d.title || "Promo" }))}</b>
+      <div class="promo-report-btns">
+        <button type="button" class="btn sm promo-open">${esc(t("promo.openStudio"))}</button>
+        <button type="button" class="btn sm primary promo-chat">${esc(t("promo.editInChat"))}</button>
+      </div>
+    </div>
+    <ul>${rows}</ul>${warns}
+  </div>`;
+}
+
 function renderMessage(m) {
   if (m.role === "user") return `<div class="bubble">${esc(m.content)}</div>${attachmentsHtml(m.data?.attachments)}`;
   let body;
@@ -84,6 +122,7 @@ function renderMessage(m) {
   else if (m.kind === "clips") body = `<div class="clips">${(m.data?.clip_ids || []).map(cardHtml).join("")}</div>`;
   else if (m.kind === "changes") body = changesHtml(m);
   else if (m.kind === "audio_preview") body = audioPreviewHtml(m);
+  else if (m.kind === "promo_report") body = promoReportHtml(m);
   else body = `<div class="text">${md(m.data?.t ? tx(m.data.t, m.content) : m.content)}</div>`;
   return `${AVATAR}<div class="body">${body}</div>`;
 }
@@ -161,6 +200,16 @@ export function upsertMessage(m) {
   if (m.kind === "audio_preview" && !el.dataset.audioBound) {
     el.dataset.audioBound = "1";
     el.addEventListener("click", onAudioPreset);
+  }
+  if (m.kind === "promo_report" && !el.dataset.promoBound) {
+    el.dataset.promoBound = "1";
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("button.promo-open")) {
+        document.dispatchEvent(new CustomEvent("clippy:promo-open"));
+      } else if (e.target.closest("button.promo-chat")) {
+        document.dispatchEvent(new CustomEvent("clippy:compose", { detail: t("promo.editPrefix") }));
+      }
+    });
   }
   if (isProgress) {
     announceFinish(previous, m);

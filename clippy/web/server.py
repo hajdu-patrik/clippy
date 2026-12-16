@@ -74,7 +74,7 @@ DICTATION_BYTES = 8 * 1024 * 1024
 
 class NewMessage(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
-    attachments: list[AssetId] = Field(default_factory=list, max_length=10)
+    attachments: list[AssetId] = Field(default_factory=list, max_length=30)
 
 
 def error_detail(exc: ClippyError) -> dict:
@@ -218,8 +218,30 @@ class ClipAppearanceBody(BaseModel):
 
 
 class AudioPresetBody(BaseModel):
-    preset: Literal["voice", "clean", "natural"]
+    preset: Literal["voice", "clean", "studio", "natural"]
     message_id: int | None = Field(default=None, ge=1)
+
+
+class PromoPlanBody(BaseModel):
+    plan: dict
+    platforms: list[Literal["tiktok", "instagram", "youtube"]] | None = None
+
+
+class PromoRenderBody(BaseModel):
+    plan: dict | None = None
+    platforms: list[Literal["tiktok", "instagram", "youtube"]] | None = None
+
+
+class PromoAnalyzeMusicBody(BaseModel):
+    asset_id: AssetId
+
+
+class PromoCaptureBody(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+    name: str = Field(default="", max_length=60)
+    fixed_time: str | None = Field(default=None, max_length=40)
+    selectors: dict[str, str] = Field(default_factory=dict)
+    allow_local: bool = False
 
 
 class CampaignPost(BaseModel):
@@ -605,6 +627,27 @@ def create_app(storage: Storage | None = None, db_path: Path | None = None, runn
         if not chats.remove_asset(chat_id, asset_id):
             raise HTTPException(404, "No such attachment")
         return {"ok": True}
+
+    @app.get("/api/chats/{chat_id}/promo")
+    def get_promo(chat_id: int):
+        return chats.get_promo(chat_id)
+
+    @app.put("/api/chats/{chat_id}/promo")
+    def save_promo(chat_id: int, body: PromoPlanBody):
+        return chats.save_promo(chat_id, body.plan)
+
+    @app.post("/api/chats/{chat_id}/promo/render")
+    def render_promo_endpoint(chat_id: int, body: PromoRenderBody):
+        return chats.render_promo(chat_id, body.plan, body.platforms)
+
+    @app.post("/api/chats/{chat_id}/promo/analyze-music")
+    async def analyze_promo_music(chat_id: int, body: PromoAnalyzeMusicBody):
+        return await run_in_threadpool(chats.analyze_promo_music, chat_id, body.asset_id)
+
+    @app.post("/api/chats/{chat_id}/promo/capture")
+    async def capture_promo_page(chat_id: int, body: PromoCaptureBody):
+        return await run_in_threadpool(chats.capture_promo_page, chat_id, body.url, body.name, body.fixed_time,
+                                       body.selectors, body.allow_local)
 
     @app.get("/api/chats/{chat_id}/clips/{number}/timeline")
     def clip_timeline(chat_id: int, number: int):

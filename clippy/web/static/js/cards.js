@@ -1,4 +1,5 @@
-import { t } from "./i18n.js";
+import { api } from "./api.js";
+import { t, tx } from "./i18n.js";
 import { postsHtml } from "./posts.js";
 import { state } from "./state.js";
 import { $, copyText, esc, fmtTs, lazy, toast } from "./util.js";
@@ -71,6 +72,7 @@ export function cardHtml(id) {
         ${c.jpg_b ? `<a class="btn sm" href="${esc(c.jpg_b)}" download>${esc(t("card.coverB"))}</a>` : ""}
         <button type="button" class="btn sm" data-act="copy">${esc(t("card.copy"))}</button>
         ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="style">${esc(t("card.style"))}</button>`}
+        ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="audio">${esc(t("card.audio"))}</button>`}
         <button type="button" class="btn sm" data-act="edit">${esc(t("card.edit"))}</button>
         ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="link">${esc(t("card.link"))}</button>`}
         ${old || c.deleted ? "" : `<button type="button" class="btn sm primary post-btn" data-act="post">${esc(t("card.post"))}</button>`}
@@ -127,6 +129,17 @@ async function onCardClick(event) {
       mod.openStyleDialog(clip);
     } catch {
       toast(t("view.failed"));
+    }
+  } else if (act === "audio") {
+    if (!state.current) return;
+    pressed.disabled = true;
+    try {
+      await api.audioPreview(state.current, clip.number);
+      toast(t("card.audioStarting"));
+    } catch (err) {
+      toast(t("composer.error", { error: tx(err.t, err.message) }));
+    } finally {
+      pressed.disabled = false;
     }
   } else if (act === "edit") {
     document.dispatchEvent(new CustomEvent("clippy:compose", { detail: t("card.editPrefix", { n: clip.number }) }));

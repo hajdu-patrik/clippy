@@ -175,6 +175,7 @@
             <button class="chip" type="button" data-prompt="quick"><svg aria-hidden="true"><use href="#i-bolt"/></svg><span data-i18n="chip.quick">Quick shorts</span></button>
             <button class="chip" type="button" data-prompt="montage"><svg aria-hidden="true"><use href="#i-spark"/></svg><span data-i18n="chip.montage">Funny montage</span></button>
             <button class="chip" type="button" data-prompt="edit"><svg aria-hidden="true"><use href="#i-scissors"/></svg><span data-i18n="chip.edit">Edit my video</span></button>
+            <button class="chip" type="button" data-promo-open="1"><svg aria-hidden="true"><use href="#i-film"/></svg><span data-i18n="chip.narratedPromo">Narrated promo</span></button>
           </div>
         </div>
         <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
@@ -703,6 +704,10 @@
             data-i18n-attr="aria-label:composer.attach;title:composer.attach">
             <svg aria-hidden="true"><use href="#i-clip"/></svg>
           </button>
+          <button type="button" class="icon-btn promo-btn" id="promoBtn" aria-label="Narrated promo studio" title="Narrated promo studio"
+            data-i18n-attr="aria-label:composer.promo;title:composer.promo">
+            <svg aria-hidden="true"><use href="#i-film"/></svg>
+          </button>
           <input type="file" id="fileInput" multiple accept="image/*,audio/*,video/*,.cube" hidden>
           <label class="sr-only" for="input" data-i18n="composer.label">Message</label>
           <textarea id="input" rows="1" placeholder="Paste a video link (YouTube, TikTok, Twitch…), or describe what you want…" autocomplete="off" enterkeyhint="send"></textarea>
@@ -879,6 +884,122 @@
         <button type="button" class="btn ghost" id="styleSaveKit" data-i18n="style.saveKit">Save to Brand kit</button>
         <button type="button" class="btn ghost" id="styleCancel" data-i18n="settings.cancel">Cancel</button>
         <button type="submit" class="btn primary" id="styleApply" data-i18n="style.apply">Apply look</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="settings-dialog promo-dialog sheet" id="promoDialog" aria-labelledby="promoTitle">
+    <form method="dialog" id="promoForm">
+      <h2 id="promoTitle" data-i18n="promo.title">Narrated Promo Studio</h2>
+      <p class="hint" data-i18n="promo.hint">Combine voice recordings, music, footage and webpage captures into platform-ready promos — or keep refining via chat.</p>
+      <div class="promo-tabs" id="promoTabs" role="tablist">
+        <button type="button" class="active" role="tab" aria-selected="true" data-ptab="basics" data-i18n="promo.tabBasics">Basics &amp; Brand</button>
+        <button type="button" role="tab" aria-selected="false" data-ptab="voice" data-i18n="promo.tabVoice">Voice &amp; Takes</button>
+        <button type="button" role="tab" aria-selected="false" data-ptab="music" data-i18n="promo.tabMusic">Music &amp; Beat</button>
+        <button type="button" role="tab" aria-selected="false" data-ptab="scenes" data-i18n="promo.tabScenes">Scenes &amp; Capture</button>
+        <button type="button" role="tab" aria-selected="false" data-ptab="json" data-i18n="promo.tabJson">JSON</button>
+      </div>
+      <div class="promo-panel" data-ppanel="basics">
+        <div class="promo-grid">
+          <div><label for="promoPlanTitle" data-i18n="promo.planTitle">Title</label><input class="field" id="promoPlanTitle" type="text" maxlength="120"></div>
+          <div><label for="promoPlanDesc" data-i18n="promo.planDesc">Description</label><input class="field" id="promoPlanDesc" type="text" maxlength="300"></div>
+        </div>
+        <fieldset class="promo-box"><legend data-i18n="promo.platforms">Platforms</legend>
+          <div class="promo-inline" id="promoPlatforms">
+            <label class="check inline"><input type="checkbox" value="tiktok"><span>TikTok</span></label>
+            <label class="check inline"><input type="checkbox" value="instagram"><span>Instagram</span></label>
+            <label class="check inline"><input type="checkbox" value="youtube" checked><span>YouTube</span></label>
+          </div>
+        </fieldset>
+        <div class="promo-grid3">
+          <div><label for="promoFps" data-i18n="promo.fps">FPS</label><select id="promoFps"><option value="50">50</option><option value="30">30</option><option value="25">25</option></select></div>
+          <div><label for="promoCrf" data-i18n="promo.crf">Video quality (CRF)</label><input class="field" id="promoCrf" type="number" min="10" max="28" value="14"></div>
+          <div><label data-i18n="promo.brandColors">Brand palette</label>
+            <div class="promo-colors"><input class="color-input" id="promoColorInk" type="color" value="#151313"><input class="color-input" id="promoColorAccent" type="color" value="#f2c14e"><input class="color-input" id="promoColorPaper" type="color" value="#f3ede2"></div>
+          </div>
+        </div>
+        <div class="promo-inline">
+          <label class="check inline"><input type="checkbox" id="promoVignette" checked><span data-i18n="promo.vignette">Subtle vignette</span></label>
+          <label class="check inline"><input type="checkbox" id="promoProgressBar" checked><span data-i18n="promo.progressBar">Top progress bar</span></label>
+          <label class="check inline"><input type="checkbox" id="promoValidate" checked><span data-i18n="promo.validate">Self-check &amp; 40-frame sheet</span></label>
+        </div>
+        <fieldset class="promo-box"><legend data-i18n="promo.disclosures">Giveaway &amp; legal disclosures</legend>
+          <div class="promo-grid">
+            <div><label for="promoDeadline" data-i18n="promo.deadline">Deadline</label><input class="field" id="promoDeadline" type="text"></div>
+            <div><label for="promoMinAge" data-i18n="promo.minAge">Min age</label><input class="field" id="promoMinAge" type="number" min="13" max="25" placeholder="18"></div>
+            <div><label for="promoRulesUrl" data-i18n="promo.rulesUrl">Rules URL</label><input class="field" id="promoRulesUrl" type="url" placeholder="https://…"></div>
+            <div><label for="promoNotAffiliated" data-i18n="promo.notAffiliated">Non-affiliation note</label><input class="field" id="promoNotAffiliated" type="text"></div>
+          </div>
+        </fieldset>
+      </div>
+      <div class="promo-panel" data-ppanel="voice" hidden>
+        <div class="promo-upload-row">
+          <label class="btn sm"><span data-i18n="promo.uploadTakes">Upload voice takes</span><input type="file" id="promoUploadTakes" multiple accept="audio/*" hidden></label>
+        </div>
+        <div class="promo-takes" id="promoTakesList"></div>
+        <div class="promo-grid3">
+          <div><label for="promoVoicePreset" data-i18n="promo.voicePreset">Voice preset</label>
+            <select id="promoVoicePreset">
+              <option value="clean">Clean natural</option>
+              <option value="studio">Studio warm</option>
+              <option value="voice">Broadcast voice</option>
+              <option value="natural">Raw natural</option>
+            </select>
+          </div>
+          <div><label for="promoVoiceLufs" data-i18n="promo.voiceLufs">Target LUFS</label><input class="field" id="promoVoiceLufs" type="number" step="0.5" min="-24" max="-10" value="-16"></div>
+          <div><label for="promoMaxPause" data-i18n="promo.maxPause">Max pause (s)</label><input class="field" id="promoMaxPause" type="number" step="0.05" min="0.05" max="1" value="0.2"></div>
+        </div>
+        <div class="promo-inline">
+          <label class="check inline"><input type="checkbox" id="promoMatchTone" checked><span data-i18n="promo.matchTone">Match 5-band tone across takes</span></label>
+          <label class="check inline"><input type="checkbox" id="promoIsolateVocals"><span data-i18n="promo.isolateVocals">Isolate speech (Demucs)</span></label>
+        </div>
+      </div>
+      <div class="promo-panel" data-ppanel="music" hidden>
+        <div class="promo-upload-row">
+          <select id="promoMusicAsset"></select>
+          <label class="btn sm"><span data-i18n="promo.uploadMusic">Upload music</span><input type="file" id="promoUploadMusic" accept="audio/*,video/*" hidden></label>
+          <button type="button" class="btn sm" id="promoAnalyzeBtn" data-i18n="promo.analyzeMusic">Detect BPM &amp; chorus</button>
+        </div>
+        <p class="hint" id="promoMusicAnalysis" role="status"></p>
+        <div class="promo-grid3">
+          <div><label for="promoMusicStart" data-i18n="promo.musicStart">Start</label><input class="field" id="promoMusicStart" type="text" value="chorus"></div>
+          <div><label for="promoMusicLufs" data-i18n="promo.musicLufs">Music LUFS</label><input class="field" id="promoMusicLufs" type="number" step="0.5" min="-30" max="-6" value="-14"></div>
+          <div><label for="promoVoiceCarve" data-i18n="promo.voiceCarve">Vocal carve (dB)</label><input class="field" id="promoVoiceCarve" type="number" step="0.5" min="-12" max="0" value="0"></div>
+          <div><label for="promoDuckThr" data-i18n="promo.duckThr">Duck threshold</label><input class="field" id="promoDuckThr" type="number" step="0.01" min="0.001" max="1" value="0.05"></div>
+          <div><label for="promoDuckRatio" data-i18n="promo.duckRatio">Duck ratio</label><input class="field" id="promoDuckRatio" type="number" step="0.5" min="1" max="20" value="3"></div>
+          <div><label for="promoMusicCredit" data-i18n="promo.musicCredit">Music credit</label><input class="field" id="promoMusicCredit" type="text"></div>
+        </div>
+        <label class="check inline"><input type="checkbox" id="promoInstrumental" checked><span data-i18n="promo.instrumental">Remove vocals (instrumental)</span></label>
+      </div>
+      <div class="promo-panel" data-ppanel="scenes" hidden>
+        <div class="promo-scenes-head">
+          <b data-i18n="promo.scenes">Scenes</b>
+          <button type="button" class="btn sm" id="promoAddScene" data-i18n="promo.addScene">Add scene</button>
+        </div>
+        <div class="promo-scenes" id="promoScenesList"></div>
+        <fieldset class="promo-box"><legend data-i18n="promo.captureTitle">Live mobile webpage capture</legend>
+          <div class="promo-grid">
+            <div><label for="promoCaptureUrl" data-i18n="promo.captureUrl">Page URL</label><input class="field" id="promoCaptureUrl" type="url" placeholder="https://example.com"></div>
+            <div><label for="promoCaptureClock" data-i18n="promo.captureClock">Fixed clock</label><input class="field" id="promoCaptureClock" type="text" placeholder="2027-01-01T19:00:00"></div>
+          </div>
+          <div class="promo-upload-row">
+            <button type="button" class="btn sm" id="promoCaptureBtn" data-i18n="promo.captureBtn">Capture page</button>
+            <span class="hint" id="promoCaptureStatus" role="status"></span>
+          </div>
+          <p class="hint warn" id="promoCaptureMissing" hidden data-i18n="promo.captureMissing">Install Playwright to capture live webpages.</p>
+          <div id="promoCapturesList"></div>
+        </fieldset>
+      </div>
+      <div class="promo-panel" data-ppanel="json" hidden>
+        <div class="promo-upload-row">
+          <label class="btn sm"><span data-i18n="promo.importJson">Load JSON</span><input type="file" id="promoImportFile" accept=".json,application/json" hidden></label>
+          <button type="button" class="btn sm" id="promoExportBtn" data-i18n="promo.exportJson">Download JSON</button>
+        </div>
+        <textarea class="field promo-json" id="promoJson" rows="16" spellcheck="false"></textarea>
+      </div>
+      <div class="dialog-btns">
+        <button type="button" class="btn ghost" id="promoSaveBtn" data-i18n="promo.save">Save to chat</button>
+        <button type="button" class="btn ghost" id="promoCancel" data-i18n="settings.cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="promoRenderBtn" data-i18n="promo.render">Render promo</button>
       </div>
     </form>
   </dialog>

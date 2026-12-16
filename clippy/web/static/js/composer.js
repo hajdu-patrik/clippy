@@ -5,7 +5,13 @@ import { openChat, showEmpty } from "./chat.js";
 import { clearPending, scrollBottom, showPending, upsertMessage } from "./messages.js";
 import { loadChats } from "./sidebar.js";
 import { state } from "./state.js";
-import { $, toast } from "./util.js";
+import { $, lazy, toast } from "./util.js";
+
+const promoStudio = lazy(async () => {
+  const mod = await import("./promo_studio.js");
+  mod.bindPromoDialog();
+  return mod;
+});
 
 const MAX_HEIGHT = 220;
 
@@ -103,7 +109,24 @@ export function bindComposer() {
   });
   $("#chips").addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
-    if (chip) usePrompt(t(`prompt.${chip.dataset.prompt}`));
+    if (!chip) return;
+    if (chip.dataset.promoOpen) {
+      openPromoStudio();
+      return;
+    }
+    usePrompt(t(`prompt.${chip.dataset.prompt}`));
   });
+  $("#promoBtn")?.addEventListener("click", openPromoStudio);
+  document.addEventListener("clippy:promo-open", openPromoStudio);
   document.addEventListener("clippy:compose", (e) => prefill(e.detail));
+}
+
+async function openPromoStudio() {
+  try {
+    const chatId = await ensureChat();
+    const mod = await promoStudio();
+    await mod.openPromoDialog(chatId);
+  } catch (err) {
+    toast(t("composer.error", { error: tx(err.t, err.message) }));
+  }
 }

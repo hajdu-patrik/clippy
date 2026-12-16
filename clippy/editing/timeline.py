@@ -307,7 +307,7 @@ class SpeedRange(Frozen):
 
 
 class AudioMaster(Frozen):
-    mode: Literal["voice", "clean", "natural"] = "voice"
+    mode: Literal["voice", "clean", "studio", "natural"] = "voice"
     speech_gain_db: float = Field(0.0, ge=-20, le=12)
     source_music_duck_db: float = Field(0.0, ge=0, le=15)
 
