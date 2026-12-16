@@ -182,7 +182,8 @@ def prepare_instrumental(path: Path, cache_dir: Path) -> Path:
 
 
 def render_music_bed(audio_path: Path, spans: Sequence[tuple[float, float]], target_duration: float, out_file: Path, *,
-                     crossfade: float = STITCH_CROSSFADE, target_lufs: float = audio.TARGET_I) -> Path:
+                     crossfade: float = STITCH_CROSSFADE, target_lufs: float = audio.TARGET_I,
+                     fade_out: float = 0.0) -> Path:
     """Stitches bar-aligned chorus spans with short crossfades to cover `target_duration`, normalised to `target_lufs`."""
     clean_spans = [(float(a), float(b)) for a, b in spans if float(b) - float(a) > 0.1]
     if not clean_spans:
@@ -214,7 +215,10 @@ def render_music_bed(audio_path: Path, spans: Sequence[tuple[float, float]], tar
     measured = audio.parse_loudnorm(m_proc.stderr if m_proc.returncode == 0 else "")
 
     ln = f"loudnorm={audio.loudnorm_filter(measured, target_i=target_lufs)}"
-    fin_graph = f"{base_graph};[bed]{ln},aresample=48000,asetnsamples=n=4096:p=0[out]"
+    fade_f = ""
+    if fade_out > 0.05 and target_duration > fade_out + 0.1:
+        fade_f = f",afade=t=out:st={max(0.0, target_duration - fade_out):.4f}:d={fade_out:.4f}:curve=qsin"
+    fin_graph = f"{base_graph};[bed]{ln}{fade_f},aresample=48000,asetnsamples=n=4096:p=0[out]"
     out_file.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(out_file) as tmp:
         cmd = [ffmpeg_path(), "-hide_banner", "-y", "-loglevel", "error", "-i", str(audio_path),

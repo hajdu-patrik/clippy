@@ -14,9 +14,11 @@ change, what changed rather than how; dates are ISO 8601.
 - Caption exclusion zones and dedicated bands (`clippy/captions.py`, `CaptionLayer`): avoids arbitrary timed rectangles
   (device frames, buttons, headers), supports named bands (`above_device`), short groups and panel suppression spans.
 - Narrated promo scene compositor, optional Playwright capture (`[capture]` extra) and `narrated_promo` mode
-  (`clippy/editing/render/scenes.py`, `clippy/capture.py`, `clippy/promo.py`, `--plan`): rounded phone frame,
-  word-triggered tap indicators, smooth keyframed camera (<= 1.18x, 0.9 s ramp), confetti, diagonal wipe, weak-shot
-  filter, mobile webpage capture with fixed clock and version checks, multi-platform variants and compliance warnings.
+  (`clippy/editing/render/scenes.py`, `clippy/editing/render/promo_gfx.py`, `clippy/capture.py`, `clippy/promo.py`,
+  `--plan`): supersampled titanium phone rig with browser chrome and social-app mockups, beat-synced footage reels,
+  branded Neo-brutalist panels, diagonal stripe wipes, animated closing cards, word-highlighted Pillow captions,
+  procedural UI SFX, 5-band multi-take tone matching, mobile webpage capture with fixed clock and version checks,
+  multi-platform variants, branded covers and compliance warnings.
 - Post-render self-check (`clippy/validation.py`): contact sheet and tap close-up generation, audio LUFS/peak/clipping
   and pre-mix per-track balance checks, plus back-transcription verification against the script.
 - Music layers can start at a given second inside the track (`start_at`) and tune their sidechain ducking

@@ -25,6 +25,17 @@ MIN_MATCH_SCORE = 0.40
 EDGE_PAD = 0.04
 ATTACH_PREFIX = (".", ",", ";", ":", "!", "?", "…", "-", "–", ")")
 ATTACH_SUFFIX = ("(", "-", "–", "/")
+TONE_BANDS = ((90.0, 250.0), (250.0, 700.0), (700.0, 2000.0), (2000.0, 4500.0), (4500.0, 9000.0))
+TONE_MAX_DB = 4.0
+TONE_TARGET_SPEECH_DB = -33.0
+
+
+@dataclass(frozen=True)
+class TakeSlice:
+    take: str
+    cut: tuple[float, float] | None = None
+    insert_silence: float = 0.0
+    gap_before: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -33,6 +44,8 @@ class ScriptLine:
     text: str
     pad_before: float = 0.0
     pad_after: float = 0.0
+    duration: float | None = None
+    slices: tuple[TakeSlice, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -325,19 +338,160 @@ def trim_take_intervals(wav: Path, words: Sequence[dict], duration: float,
     return intervals, shifted_words
 
 
-def _fade_segment(src_idx: int, a: float, b: float, out_label: str, fade: float = FADE_SECONDS) -> str:
-    length = max(0.02, b - a)
-    d = min(fade, length / 3.0)
-    fout_st = max(0.0, length - d)
-    return (f"[{src_idx}:a]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS,"
-            f"afade=t=in:st=0:d={d:.4f},afade=t=out:st={fout_st:.4f}:d={d:.4f}[{out_label}]")
+def _band_profile_db(samples: np.ndarray, sr: int = TAKE_SR) -> np.ndarray:
+    if len(samples) < 64:
+        return np.zeros(len(TONE_BANDS), dtype=np.float64)
+    power = np.abs(np.fft.rfft(samples.astype(np.float64))) ** 2
+    freqs = np.fft.rfftfreq(len(samples), 1.0 / sr)
+    vals = np.array([10.0 * np.log10(float(power[(freqs >= a) & (freqs < b)].sum()) + 1e-9) for a, b in TONE_BANDS])
+    return vals - vals.mean()
+
+
+def match_take_tones(waves: Sequence[np.ndarray], sr: int = TAKE_SR, max_db: float = TONE_MAX_DB,
+                     target_speech_db: float = TONE_TARGET_SPEECH_DB) -> list[np.ndarray]:
+    """Matches 5-band spectral tilt (clamped to +-`max_db`) and speech RMS across takes so splices sound seamless."""
+    if not waves:
+        return []
+    profiles = [_band_profile_db(w, sr) for w in waves]
+    median_profile = np.median(np.stack(profiles, axis=0), axis=0)
+    centers = np.array([np.sqrt(a * b) for a, b in TONE_BANDS], dtype=np.float64)
+    log_centers = np.log(centers)
+    hop = max(1, int(round(0.01 * sr)))
+    matched: list[np.ndarray] = []
+    for wav, prof in zip(waves, profiles):
+        x = wav.astype(np.float32, copy=True)
+        if len(x) >= 64:
+            gain_db = np.clip(median_profile - prof, -max_db, max_db)
+            spec = np.fft.rfft(x)
+            freqs = np.fft.rfftfreq(len(x), 1.0 / sr)
+            curve = np.interp(np.log(np.maximum(freqs, 20.0)), log_centers, gain_db)
+            x = np.fft.irfft(spec * (10.0 ** (curve / 20.0)), len(x)).astype(np.float32)
+            n_frames = len(x) // hop
+            if n_frames > 4:
+                frames = x[:n_frames * hop].reshape(n_frames, hop)
+                env_db = 20.0 * np.log10(np.sqrt(np.mean(frames * frames, axis=1)) + 1e-7)
+                active = env_db[env_db > float(np.percentile(env_db, 90)) - 15.0]
+                if len(active) > 0:
+                    speech_db = 10.0 * np.log10(float(np.mean(10.0 ** (active / 10.0))) + 1e-12)
+                    x *= float(10.0 ** (np.clip(target_speech_db - speech_db, -18.0, 18.0) / 20.0))
+        matched.append(np.clip(x, -0.99, 0.99).astype(np.float32))
+    return matched
+
+
+def _read_wav_f32(path: Path) -> np.ndarray:
+    import wave
+    with wave.open(str(path), "rb") as wf:
+        raw = wf.readframes(wf.getnframes())
+    return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+
+
+def _write_wav_f32(path: Path, samples: np.ndarray, sr: int = TAKE_SR) -> None:
+    import wave
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_path(path) as tmp:
+        with wave.open(str(tmp), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes((np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())
+
+
+def _split_intervals_for_cut(intervals: Sequence[tuple[float, float]], cut: tuple[float, float],
+                             insert_silence: float) -> list[tuple[float, float, float]]:
+    """Removes `[cut[0], cut[1]]` from trimmed intervals, tagging the gap after `cut[0]` with `insert_silence`."""
+    c0, c1 = float(cut[0]), float(cut[1])
+    parts: list[tuple[float, float, float]] = []
+    pending_silence = 0.0
+    for a, b in intervals:
+        if b <= c0 or a >= c1:
+            parts.append((a, b, pending_silence))
+            pending_silence = 0.0
+            continue
+        if c0 - a > 0.04:
+            parts.append((a, c0, pending_silence))
+            pending_silence = 0.0
+        pending_silence = max(0.0, float(insert_silence))
+        if b - c1 > 0.04:
+            parts.append((c1, b, pending_silence))
+            pending_silence = 0.0
+    return parts
+
+
+def _render_slice_audio(samples: np.ndarray, words: Sequence[dict], duration: float, *,
+                        cut: tuple[float, float] | None = None, insert_silence: float = 0.0,
+                        max_pause: float = MAX_PAUSE_SECONDS, wav_path: Path | None = None) -> tuple[np.ndarray, list[dict]]:
+    """Trims outer/internal silence, applies an optional mid-take cut + inserted silence, and remaps word times."""
+    if wav_path is not None:
+        raw_intervals, _ = trim_take_intervals(wav_path, words, duration, max_pause=max_pause)
+    else:
+        raw_intervals = [(0.0, max(0.05, duration))]
+
+    if cut is not None:
+        parts = _split_intervals_for_cut(raw_intervals, cut, insert_silence)
+    else:
+        parts = [(a, b, -1.0) for a, b in raw_intervals]
+
+    if not parts:
+        return np.zeros(0, dtype=np.float32), []
+
+    fade_n = int(round(FADE_SECONDS * TAKE_SR))
+    chunks: list[np.ndarray] = []
+    mapping: list[tuple[float, float, float]] = []
+    cursor = 0.0
+    for idx, (a, b, gap_override) in enumerate(parts):
+        if idx > 0 and gap_override > 0.002:
+            sil = np.zeros(int(round(gap_override * TAKE_SR)), dtype=np.float32)
+            chunks.append(sil)
+            cursor += len(sil) / TAKE_SR
+        i0 = max(0, int(round(a * TAKE_SR)))
+        i1 = min(len(samples), int(round(b * TAKE_SR)))
+        seg = samples[i0:i1].copy()
+        if len(seg) == 0:
+            continue
+        fn = min(fade_n, len(seg) // 4)
+        if fn > 1:
+            ramp = np.linspace(0.0, 1.0, fn, dtype=np.float32)
+            seg[:fn] *= ramp
+            seg[-fn:] *= ramp[::-1]
+        mapping.append((a, b, cursor))
+        chunks.append(seg)
+        cursor += len(seg) / TAKE_SR
+
+    def remap(ts: float) -> float:
+        for a, b, off in mapping:
+            if ts <= b + 1e-4:
+                return off + max(0.0, ts - a)
+        return cursor
+
+    remapped: list[dict] = []
+    for w in words:
+        ws, we = float(w["start"]), float(w["end"])
+        mid = 0.5 * (ws + we)
+        if cut is not None and cut[0] <= mid <= cut[1]:
+            continue
+        ns, ne = remap(ws), remap(we)
+        if remapped and ns < remapped[-1]["start"]:
+            ns = remapped[-1]["start"]
+        if ne <= ns:
+            ne = ns + 0.04
+        remapped.append({"word": w["word"], "start": round(ns, 3), "end": round(ne, 3)})
+    audio_out = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+    return audio_out, remapped
+
+
+def _find_take(ref: str, takes_list: Sequence[TakeMetrics]) -> TakeMetrics:
+    target = Path(ref)
+    for t in takes_list:
+        if t.path == target or t.path.name == ref or t.path.stem == ref:
+            return t
+    raise ClippyError(key="error.plain", error=f"Voice take '{ref}' not found in takes list.")
 
 
 def assemble_takes(lines: Sequence[ScriptLine], take_paths: Sequence[Path], work_dir: Path, out_wav: Path, *,
-                   language: str | None = None, max_pause: float = MAX_PAUSE_SECONDS,
+                   language: str | None = None, max_pause: float = MAX_PAUSE_SECONDS, match_tone: bool = True,
                    transcriber: Callable[[Path, Path, str, str | None], list[dict]] | None = None) -> AssemblyResult:
-    """Full multi-take assembly: normalise, filter silent takes, rank per script line, trim pauses, add intentional
-    silences, and render one 48 kHz mono narration WAV with script-accurate word timestamps."""
+    """Full multi-take assembly: normalise, filter silent takes, rank per script line, match spectral tilt, trim
+    pauses, add intentional silences, and render one 48 kHz mono narration WAV with script-accurate word timestamps."""
     work_dir.mkdir(parents=True, exist_ok=True)
     vocab = script_vocab(lines)
     asr = transcriber or _default_transcribe
@@ -348,66 +502,108 @@ def assemble_takes(lines: Sequence[ScriptLine], take_paths: Sequence[Path], work
         words = () if m.silent else tuple(asr(wav, work_dir / f"asr_{i:02d}", vocab, language))
         takes.append(TakeMetrics(m.index, m.path, m.wav, m.duration, m.noise_db, m.speech_db, m.peak_db, m.silent, words))
 
-    choices, dropped = select_takes(lines, takes)
-    inputs: list[str] = []
-    input_count = 0
-    chains: list[str] = []
-    concat_labels: list[str] = []
+    auto_lines = [ln for ln in lines if ln.text.strip() and not ln.slices]
+    auto_choices, dropped = select_takes(auto_lines, takes) if auto_lines else ([], [])
+    auto_by_id = {c.line.id: c for c in auto_choices}
+
+    used_take_indices: set[int] = {c.take.index for c in auto_choices}
+    for ln in lines:
+        for sl in ln.slices:
+            used_take_indices.add(_find_take(sl.take, takes).index)
+    if not auto_lines:
+        dropped = [{"index": t.index, "path": str(t.path), "reason": "silent" if t.silent else "superseded"}
+                   for t in takes if t.index not in used_take_indices]
+
+    used_ordered = sorted(used_take_indices)
+    raw_waves = {idx: _read_wav_f32(takes[idx].wav) for idx in used_ordered}
+    if match_tone and len(used_ordered) >= 2:
+        balanced = match_take_tones([raw_waves[idx] for idx in used_ordered])
+        take_waves = {idx: wav for idx, wav in zip(used_ordered, balanced)}
+    else:
+        take_waves = raw_waves
+
+    chunks: list[np.ndarray] = []
     assembled_lines: list[AssembledLine] = []
     all_words: list[dict] = []
     cursor = 0.0
-    seg_id = 0
 
-    def add_silence(seconds: float) -> None:
-        nonlocal cursor, seg_id, input_count
-        if seconds <= 0.005:
+    def push_silence(seconds: float) -> None:
+        nonlocal cursor
+        if seconds <= 0.002:
             return
-        idx = input_count
-        input_count += 1
-        inputs.extend(["-f", "lavfi", "-t", f"{seconds:.4f}", "-i", f"anullsrc=r={TAKE_SR}:cl=mono"])
-        lbl = f"s{seg_id}"
-        seg_id += 1
-        chains.append(f"[{idx}:a]asetpts=PTS-STARTPTS[{lbl}]")
-        concat_labels.append(f"[{lbl}]")
-        cursor += seconds
+        sil = np.zeros(int(round(seconds * TAKE_SR)), dtype=np.float32)
+        chunks.append(sil)
+        cursor += len(sil) / TAKE_SR
 
-    for choice in choices:
+    for line in lines:
         line_start = cursor
-        add_silence(max(0.0, choice.line.pad_before))
+        if not line.text.strip() and not line.slices:
+            dur = max(0.05, float(line.duration or (line.pad_before + line.pad_after) or 0.5))
+            push_silence(dur)
+            assembled_lines.append(AssembledLine(
+                id=line.id, text="", take_index=-1, take_path=Path(""),
+                start=round(line_start, 3), end=round(cursor, 3),
+                speech_start=round(line_start, 3), speech_end=round(line_start, 3), words=(),
+            ))
+            continue
+
+        push_silence(max(0.0, line.pad_before))
         speech_start = cursor
-        intervals, rel_words = trim_take_intervals(choice.take.wav, choice.words, choice.take.duration, max_pause=max_pause)
-        src_idx = input_count
-        input_count += 1
-        inputs.extend(["-i", str(choice.take.wav)])
-        for a, b in intervals:
-            lbl = f"s{seg_id}"
-            seg_id += 1
-            chains.append(_fade_segment(src_idx, a, b, lbl))
-            concat_labels.append(f"[{lbl}]")
-        line_words = tuple({"word": w["word"], "start": round(speech_start + w["start"], 3),
-                            "end": round(speech_start + w["end"], 3)} for w in rel_words)
-        all_words.extend(line_words)
-        cursor += sum(b - a for a, b in intervals)
+        line_words_raw: list[dict] = []
+        primary_take_index = -1
+        primary_take_path = Path("")
+
+        if line.slices:
+            slice_words_all: list[dict] = []
+            slice_rel_cursor = 0.0
+            for sl in line.slices:
+                tk = _find_take(sl.take, takes)
+                if primary_take_index < 0:
+                    primary_take_index, primary_take_path = tk.index, tk.path
+                if sl.gap_before > 0.002:
+                    push_silence(sl.gap_before)
+                    slice_rel_cursor += sl.gap_before
+                seg_audio, seg_words = _render_slice_audio(
+                    take_waves[tk.index], tk.words, tk.duration,
+                    cut=sl.cut, insert_silence=sl.insert_silence, max_pause=max_pause, wav_path=tk.wav,
+                )
+                chunks.append(seg_audio)
+                for w in seg_words:
+                    slice_words_all.append({"word": w["word"], "start": round(slice_rel_cursor + w["start"], 3),
+                                            "end": round(slice_rel_cursor + w["end"], 3)})
+                seg_dur = len(seg_audio) / TAKE_SR
+                slice_rel_cursor += seg_dur
+                cursor += seg_dur
+            mapped = map_script_words(line.text, slice_words_all, max(0.05, slice_rel_cursor))
+            line_words_raw = [{"word": w["word"], "start": round(speech_start + w["start"], 3),
+                               "end": round(speech_start + w["end"], 3)} for w in mapped]
+        else:
+            choice = auto_by_id[line.id]
+            primary_take_index, primary_take_path = choice.take.index, choice.take.path
+            seg_audio, rel_words = _render_slice_audio(
+                take_waves[choice.take.index], choice.words, choice.take.duration,
+                max_pause=max_pause, wav_path=choice.take.wav,
+            )
+            chunks.append(seg_audio)
+            line_words_raw = [{"word": w["word"], "start": round(speech_start + w["start"], 3),
+                               "end": round(speech_start + w["end"], 3)} for w in rel_words]
+            cursor += len(seg_audio) / TAKE_SR
+
         speech_end = cursor
-        add_silence(max(0.0, choice.line.pad_after))
+        all_words.extend(line_words_raw)
+        push_silence(max(0.0, line.pad_after))
         assembled_lines.append(AssembledLine(
-            id=choice.line.id, text=choice.line.text, take_index=choice.take.index, take_path=choice.take.path,
+            id=line.id, text=line.text, take_index=primary_take_index, take_path=primary_take_path,
             start=round(line_start, 3), end=round(cursor, 3),
-            speech_start=round(speech_start, 3), speech_end=round(speech_end, 3), words=line_words,
+            speech_start=round(speech_start, 3), speech_end=round(speech_end, 3), words=tuple(line_words_raw),
         ))
 
-    if not concat_labels:
+    if not chunks:
         raise ClippyError(key="error.plain", error="No audio segments to assemble.")
-    graph = ";".join(chains) + f";{''.join(concat_labels)}concat=n={len(concat_labels)}:v=0:a=1[out]"
-    out_wav.parent.mkdir(parents=True, exist_ok=True)
-    with atomic_path(out_wav) as tmp:
-        cmd = [ffmpeg_path(), "-hide_banner", "-y", "-loglevel", "error", *inputs,
-               "-filter_complex", graph, "-map", "[out]", "-ac", "1", "-ar", str(TAKE_SR),
-               "-c:a", "pcm_s16le", "-f", "wav", str(tmp)]
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if proc.returncode != 0:
-            raise ffmpeg_failed("assembling the voice takes", proc.stderr)
-    return AssemblyResult(out_wav, round(cursor, 3), tuple(assembled_lines), tuple(all_words), tuple(dropped))
+    full_audio = np.concatenate(chunks)
+    _write_wav_f32(out_wav, full_audio, TAKE_SR)
+    return AssemblyResult(out_wav, round(len(full_audio) / TAKE_SR, 3), tuple(assembled_lines),
+                          tuple(all_words), tuple(dropped))
 
 
 def platform_varying_lines(scenes: Sequence[dict], variants: dict[str, dict]) -> dict[str, dict[str, str]]:
