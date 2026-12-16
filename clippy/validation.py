@@ -353,10 +353,16 @@ def measure_audio_stats(path: Path) -> AudioStats:
     info = probe_media(path)
     if not info.get("audio"):
         return AudioStats(0.0, None, -90.0, 0, False)
-    samples = decode_audio(path, sr=48000)
-    duration = round(len(samples) / 48000.0, 3)
+    raw = subprocess.run(
+        [ffmpeg_path(), "-hide_banner", "-v", "error", "-i", str(path), "-vn",
+         "-ar", "48000", "-f", "f32le", "-"],
+        capture_output=True,
+    )
+    samples = np.frombuffer(raw.stdout, dtype=np.float32) if raw.returncode == 0 else decode_audio(path, sr=48000)
     if len(samples) == 0:
         return AudioStats(0.0, None, -90.0, 0, False)
+    ch = max(1, int(info.get("channels") or (2 if len(samples) > int((info.get("duration") or 0) * 60000) else 1)))
+    duration = round(len(samples) / (48000.0 * ch), 3)
     abs_s = np.abs(samples)
     peak_db = round(float(20.0 * np.log10(float(np.max(abs_s)) + 1e-9)), 2)
     clipped = int(np.sum(abs_s >= 0.999))
@@ -365,6 +371,13 @@ def measure_audio_stats(path: Path) -> AudioStats:
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     parsed = aud.parse_loudnorm(proc.stderr if proc.returncode == 0 else "")
     lufs = round(float(parsed["input_i"]), 2) if parsed is not None else None
+    if parsed is not None and "input_tp" in parsed:
+        try:
+            tp = float(parsed["input_tp"])
+            if math.isfinite(tp):
+                peak_db = round(tp, 2)
+        except (TypeError, ValueError):
+            pass
     return AudioStats(duration, lufs, peak_db, clipped, True)
 
 
