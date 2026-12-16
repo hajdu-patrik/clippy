@@ -27,6 +27,7 @@ def separate(video: Path, cache_dir: Path, chunk_sec: float = 600.0, pad_sec: fl
              gpu=nullcontext, sound: Path | None = None) -> dict[str, Path]:
     """-> {"vocals": flac, "music": flac} (44.1 kHz stereo), cached by the video's name; both stems appear together
     or not at all. `sound`: decode this file instead (the audio-only download while the video is still coming)."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
     vocals_p = cache_dir / f"{video.stem}.vocals.flac"
     music_p = cache_dir / f"{video.stem}.music.flac"
     if vocals_p.exists() and music_p.exists():
