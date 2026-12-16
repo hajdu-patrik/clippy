@@ -283,11 +283,11 @@ class PromoCanvas:
     def draw_step_header(self, frame: Image.Image, badge: str, label: str, t_badge: float, t_label: float,
                          slide_label: bool = True) -> None:
         self.draw_header_scrim(frame)
+        kind = "slide" if slide_label else "slam"
+        self.place_panel(frame, self.panel([label], 96, max_width=700), 652, 185, t_label, 0.0, kind)
         badge_size = 112 if len(badge) < 2 else 92
         self.place_panel(frame, self.panel([badge], badge_size, fill=self.palette.accent, pad=(36, 30)),
                          150, 185, max(t_badge, 0.3))
-        kind = "slide" if slide_label else "slam"
-        self.place_panel(frame, self.panel([label], 96, max_width=700), 652, 185, t_label, 0.0, kind)
 
     def draw_caption_pill(self, frame: Image.Image, groups: Sequence[Sequence[dict]], t: float,
                           y: int = 330, max_hold: float = 0.35, font_size: int = 58) -> None:

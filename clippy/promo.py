@@ -65,7 +65,7 @@ class PromoMusic(_Strict):
     duck: PromoDuck = PromoDuck()
     credit: str = ""
     fade_out: float = Field(1.5, ge=0.0, le=5.0)
-    limiter: float = Field(0.80, ge=0.5, le=0.95)
+    limiter: float = Field(0.76, ge=0.5, le=0.95)
 
 
 class PromoCaptions(_Strict):
@@ -494,7 +494,7 @@ def _mix_promo_audio(voice_wav: Path, duration: float, plan: PromoPlan, work_dir
     if bed is None and sfx_wav is None:
         return voice_processed, voice_processed, None
 
-    limiter = plan.music.limiter if plan.music is not None else 0.80
+    limiter = plan.music.limiter if plan.music is not None else 0.76
     inputs = ["-i", str(voice_processed)]
     chains = [f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur={duration:.4f},"
               f"atrim=duration={duration:.4f},asetpts=PTS-STARTPTS,asplit=2[v_mix][v_sc]"]
@@ -513,7 +513,7 @@ def _mix_promo_audio(voice_wav: Path, duration: float, plan: PromoPlan, work_dir
         chains.append(f"[{idx}:a]volume=0.8,aformat=sample_rates=48000:channel_layouts=stereo[sfx_s]")
         mix_labels.append("[sfx_s]")
     graph = (";".join(chains) + f";{''.join(mix_labels)}amix=inputs={len(mix_labels)}:normalize=0:duration=first,"
-             f"alimiter=limit={limiter:g}:attack=8:release=120:level=false,"
+             f"alimiter=limit={limiter:g}:attack=2:release=80:level=false:asc=false,"
              f"aresample=48000,asetnsamples=n=4096:p=0[out]")
     with atomic_path(out_wav) as tmp:
         cmd = [ffmpeg_path(), "-hide_banner", "-y", "-loglevel", "error", *inputs,
