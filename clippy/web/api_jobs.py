@@ -67,7 +67,7 @@ def view(db, presenter, card: dict) -> dict:
     if data.get("done"):
         out["message"] = card["content"]
     follow = db.get_message(payload["edit_card"]) if out["state"] == JobState.DONE.value and payload.get("edit_card") else None
-    if follow is not None:  # the edit a job asked for is part of it: the job is done when its clips carry the edit
+    if follow is not None:
         after = follow.get("data") or {}
         if not after.get("done"):
             out.update(state=JobState.RUNNING.value, done=False, percent=after.get("percent"), stage=after.get("stage"))

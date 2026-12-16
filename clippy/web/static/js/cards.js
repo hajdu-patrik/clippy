@@ -71,7 +71,7 @@ export function cardHtml(id) {
         ${c.jpg ? `<a class="btn sm" href="${esc(c.jpg)}" download>${esc(t("card.cover"))}</a>` : ""}
         ${c.jpg_b ? `<a class="btn sm" href="${esc(c.jpg_b)}" download>${esc(t("card.coverB"))}</a>` : ""}
         <button type="button" class="btn sm" data-act="copy">${esc(t("card.copy"))}</button>
-        ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="style">${esc(t("card.style"))}</button>`}
+        ${old || c.deleted || (c.options && c.options.mode === "narrated_promo") ? "" : `<button type="button" class="btn sm" data-act="style">${esc(t("card.style"))}</button>`}
         ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="audio">${esc(t("card.audio"))}</button>`}
         <button type="button" class="btn sm" data-act="edit">${esc(t("card.edit"))}</button>
         ${old || c.deleted ? "" : `<button type="button" class="btn sm" data-act="link">${esc(t("card.link"))}</button>`}

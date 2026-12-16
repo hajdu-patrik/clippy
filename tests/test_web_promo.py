@@ -176,3 +176,46 @@ def test_web_promo_studio_endpoints_chat_edit_and_render(tmp_path, monkeypatch):
     assert promo.PromoPlan.model_validate(
         promo_web.resolve_plan_assets(updated_promo, cid, AssetService(storage), storage).model_dump()
     )
+
+
+def test_plan_promo_via_chat_ignores_invalid_llm_extra_keys(tmp_path):
+    from clippy.editing.assets import Asset, AssetKind
+    storage = Storage(data=tmp_path / "data", library=tmp_path / "lib")
+    take = Asset(id="take001", kind=AssetKind.AUDIO, name="take1.wav", path=tmp_path / "take1.wav",
+                 duration=3.0)
+
+    class BadSchemaLLM:
+        backend = "fake"
+
+        def chat_json(self, system, prompt, **kwargs):
+            return {"reply": "bad", "plan": {"voice": {"takes": ["asset:take001"]},
+                                             "scenes": [{"id": "s1", "say": "Hi", "bogus_key": 123}]}}
+
+    plan, _reply, _render = promo_web.plan_promo_via_chat(
+        BadSchemaLLM(), None, {"id": 1, "title": "Promo"}, "studio hang legyen", [take], storage,
+    )
+    assert plan["voice"]["preset"] == "studio"
+    assert "bogus_key" not in plan["scenes"][0]
+    assert promo.PromoPlan.model_validate(plan)
+
+
+def test_capture_chat_webpage_calls_capture_page_with_mark_steps(monkeypatch, tmp_path):
+    from clippy import capture
+    storage = Storage(data=tmp_path / "data", library=tmp_path / "lib")
+    seen = {}
+
+    monkeypatch.setattr(capture, "available", lambda: True)
+
+    def fake_capture_page(url, out_dir, steps=(), **kwargs):
+        seen["url"] = url
+        seen["steps"] = list(steps)
+        seen["kwargs"] = kwargs
+        return capture.CaptureManifest(url=url, viewport=(440, 810), device_scale=2.5, fixed_time=None,
+                                       version="v1", frames=("frame_00000.png",), targets={"cta": (0.5, 0.8)})
+
+    monkeypatch.setattr(capture, "capture_page", fake_capture_page)
+    out = promo_web.capture_chat_webpage(7, "https://example.com/offer", storage, selectors={"cta": "#go"})
+    assert out["ref"] == "capture:example.com"
+    assert seen["steps"] == [{"do": "mark", "name": "cta", "selector": "#go"}]
+    assert out["targets"] == {"cta": (0.5, 0.8)}
+    assert out["version"] == "v1"

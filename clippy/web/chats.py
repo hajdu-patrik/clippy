@@ -384,7 +384,7 @@ class ChatService:
             assistant = self._say(chat_id, "assistant", i18n.t(text_verdict.reason_key),
                                   data={"actions": [], "t": {"key": text_verdict.reason_key, "params": {}}})
             return {"user": user_msg, "assistant": assistant, "actions": []}
-        has_media = bool(attached or index.assets)
+        has_media = bool(attached)
         has_context = bool(chat.get("source") or (chat.get("options") or {}).get("promo_plan")
                            or self.db.current_clips(chat_id))
         scope_verdict = safety.check_scope(text, has_media=has_media, has_url=bool(agent.URL_RE.search(text)),
@@ -456,10 +456,10 @@ class ChatService:
         return [(kind, action)]
 
     def _attached_source(self, chat_id: int, action: dict) -> None:
-        """A video the user attached to this chat becomes the source: its file in the chat's own folder, found here by
-        its id, so no message or model reply can point a job at any other file."""
+        """A video or still image the user attached to this chat becomes the source: its file in the chat's own folder,
+        found here by its id, so no message or model reply can point a job at any other file."""
         asset = self.assets.index(chat_id).find(action.pop("asset"))
-        if asset is None or asset.kind != AssetKind.VIDEO or not asset.path.is_file():
+        if asset is None or asset.kind not in (AssetKind.VIDEO, AssetKind.IMAGE) or not asset.path.is_file():
             raise ClippyError(key="note.no_link")
         action["url"], action["title"] = str(asset.path), Path(asset.name).stem[:80]
 

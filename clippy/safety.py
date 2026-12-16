@@ -27,8 +27,8 @@ ADULT_DOMAINS = frozenset({
 
 CSAM_RE = re.compile(
     r"\b("
-    r"csam|cp\s*video|child\s*porn\w*|kiddie\s*porn\w*|pedo\w*|paedo\w*|loli(?:con|ta)?|"
-    r"shota(?:con)?|underage\s*(?:sex|nude|porn|naked)|jailbait|"
+    r"csam|cp\s*video|child\s*porn\w*|kiddie\s*porn\w*|pedo(?:phile?|fil)\w*|paedophil\w*|lolicon|"
+    r"shotacon|underage\s*(?:sex|nude|porn|naked)|jailbait|"
     r"gyermek\s*porno\w*|gyerek\s*porno\w*|kiskoru\w*\s*(?:szex|meztelen|porno\w*)|pedofil\w*"
     r")\b",
     re.I,
@@ -51,11 +51,11 @@ PORN_RE = re.compile(
 ABUSE_RE = re.compile(
     r"\b("
     r"child\s*abuse|domestic\s*(?:violence|abuse)|spousal\s*abuse|elder\s*abuse|sexual\s*(?:assault|abuse|violence)|"
-    r"animal\s*(?:abuse|cruelty|torture)|crush\s*video|dog\s*fight\w*|cock\s*fight\w*|"
-    r"rape\w*|non[- ]?consensual\s*sex|sexual\s*harassment|revenge\s*porn|deepfake\s*(?:nude|porn)|"
+    r"animal\s*(?:abuse|cruelty|torture)|crush\s*video|cock\s*fight\w*|"
+    r"rape(?:d|s|ist)?|non[- ]?consensual\s*sex|sexual\s*harassment|revenge\s*porn|deepfake\s*(?:nude|porn)|"
     r"tortur\w*|behead\w*|decapitat\w*|snuff\s*(?:film|video)|gore\s*(?:video|clip|site)|dismember\w*|"
     r"real\s*murder|execution\s*video|mass\s*shooting\s*(?:video|footage)|terrorist\s*(?:attack|propaganda)|"
-    r"self[- ]?harm|cut(?:ting)?\s*(?:myself|wrists)|suicid\w*\s*(?:video|how|guide|encourage)|"
+    r"self[- ]?harm|cut(?:ting)?\s*(?:my\s*)?wrists|suicid\w*\s*(?:video|how|guide|encourage)|"
     r"cyberbully\w*|doxx\w*|harass\w*\s*(?:video|campaign)|hate\s*speech\s*video|"
     r"bantalmaz\w*|gyermekbantalmaz\w*|gyerekbantalmaz\w*|csaladon\s*beluli\s*eroszak|"
     r"allatkinz\w*|allatbantalmaz\w*|kinz(?:as|o|ott|ik)\w*|nemi\s*eroszak|megeroszakol\w*|"
@@ -67,31 +67,56 @@ ABUSE_RE = re.compile(
     re.I,
 )
 
-URL_ADULT_TOKEN_RE = re.compile(
-    r"(?:^|[/._?&=-])(porn|porno|xxx|nsfw|hentai|xvideos|xnxx|xhamster|redtube|onlyfans|chaturbate|gore|snuff)(?:$|[/._?&=-])",
+TRANSCRIPT_PORN_RE = re.compile(
+    r"\b("
+    r"pornhub|xvideos|xnxx|xhamster|redtube|youporn|brazzers|chaturbate|stripchat|livejasmin|spankbang|"
+    r"hardcore\s*sex|explicit\s*sex\s*video|sex\s*tape|revenge\s*porn|deepfake\s*(?:nude|porn)|"
+    r"porno\s*(?:film|video|oldal)|szex\s*(?:video|film|oldal)|bosszuporno\w*"
+    r")\b",
     re.I,
 )
 
+TRANSCRIPT_ABUSE_RE = re.compile(
+    r"\b("
+    r"crush\s*video|snuff\s*(?:film|video)|execution\s*video|mass\s*shooting\s*(?:video|footage)|"
+    r"gore\s*(?:video|site)|suicid\w*\s*(?:how\s*to|guide|instructions)|"
+    r"gyermekbantalmaz\w*|gyerekbantalmaz\w*|allatkinz\w*|kivegz\w*\s*(?:video|felvetel)"
+    r")\b",
+    re.I,
+)
+
+URL_ADULT_TOKEN_RE = re.compile(
+    r"(?:^|[/._-])(porn|porno|xxx|nsfw|hentai|xvideos|xnxx|xhamster|redtube|onlyfans|chaturbate|snuff)(?:$|[/._-])",
+    re.I,
+)
+
+URL_GORE_TOKEN_RE = re.compile(r"(?:^|[/._-])(gore)(?:$|[/._-])", re.I)
+AL_GORE_RE = re.compile(r"\bal[/._-]gore\b", re.I)
+
 MEDIA_SCOPE_RE = re.compile(
     r"\b("
-    r"clip\w*|klip\w*|video\w*|short\w*|reel\w*|tik ?tok\w*|you ?tube\w*|insta\w*|twitch|kick|facebook|"
-    r"promo\w*|reklam\w*|hirdetes\w*|nyeremeny\w*|giveaway|kampany\w*|campaign\w*|"
-    r"edit\w*|szerkeszt\w*|vag\w*|cut\w*|trim\w*|monta[zg]\w*|intro|outro|b-?roll|transition\w*|atmenet\w*|"
-    r"caption\w*|subtitle\w*|felirat\w*|hook\w*|cta|title\w*|cim\w*|leiras\w*|description\w*|hashtag\w*|"
-    r"cover(?!\s+letter)\w*|borito\w*|thumbnail\w*|image\w*|photo\w*|picture\w*|kep\w*|foto\w*|logo\w*|sticker\w*|matrica\w*|"
-    r"brand\w*|marka\w*|arculat\w*|szin\w*|color\w*|colour\w*|lut\b|filter\w*|blur|pixelat\w*|elmos\w*|kitakar\w*|"
+    r"clip\w*|klip\w*|video\w*|shorts\b|reel\w*|tik ?tok\w*|you ?tube\w*|insta\w*|twitch|kick|facebook|"
+    r"promo\w*|reklam\w*|hirdetes\w*|nyeremeny\w*|giveaway|kampany\w*|campaign\w*|ugc\b|"
+    r"edit\w*|szerkeszt\w*|vag\w*|trim\w*|monta[zg]\w*|intro|outro|b-?roll|transition\w*|atmenet\w*|"
+    r"caption\w*|subtitle\w*|felirat\w*|hook\w*|cta\b|nyito\w*|forgatokonyv\w*|narrat\w*|"
+    r"cover(?!\s+letter)\w*|borito\w*|thumbnail\w*|image\w*|photo\w*|picture\w*|foto\w*|logo\w*|sticker\w*|matrica\w*|"
+    r"kepszerkeszt\w*|kepkocka\w*|keparany\w*|kepet\b|"
+    r"brand\w*|marka\w*|arculat\w*|szin\w*|color\w*|colour\w*|lut\b|blur|pixelat\w*|elmos\w*|kitakar\w*|"
     r"audio\w*|sound\w*|voice\w*|hang\w*|narraci\w*|beszed\w*|zene\w*|music\w*|dal\w*|song\w*|bpm|refren\w*|chorus|"
-    r"duck\w*|lufs|studio|clean|sfx|effekt\w*|effect\w*|zoom|shake|flash|speed|lassit\w*|gyorsit\w*|"
-    r"stream\w*|podcast\w*|vod|csatorna\w*|channel\w*|post\w*|poszt\w*|publish\w*|feltolt\w*|utemez\w*|schedule\w*|"
-    r"capture\w*|telefon\w*|phone|safari|weboldal\w*|webpage|frame\w*|kocka\w*|fps|format\w*|keparany\w*|9:16|16:9|1:1|4:5|"
+    r"duck\w*|lufs|studio|sfx|effekt\w*|effect\w*|zoom|shake|flash|speed|lassit\w*|gyorsit\w*|"
+    r"stream\w*|podcast\w*|vod\b|csatorna\w*|channel\w*|poszt\w*|publish\w*|feltolt\w*|utemez\w*|schedule\w*|"
+    r"capture\w*|telefon\w*|phone|safari|weboldal\w*|webpage|frame\w*|kocka\w*|fps|9:16|16:9|1:1|4:5|"
+    r"algoritmus\w*|algorithm\w*|creator\w*|tartalomgyart\w*|nezo\w*|viewer\w*|"
     r"undo|vissza|torol\w*|delete|preview|proba|clippy|stat\w*|nezettseg|views|retention|megtartas"
-    r")\b",
+    r")\b|\b(?:ad|ads)\s+(?:about|for|copy|hook|script|video|creative|campaign)\b"
+    r"|\bscript\s+(?:for\s+)?(?:a\s+|an\s+|my\s+|our\s+|this\s+)?(?:\d+\s*(?:s|sec|second|seconds|mp)\s+)?(?:ad|video|clip|promo|short|reel|tiktok|youtube|intro|hook)\b",
     re.I,
 )
 
 OFF_TOPIC_RE = re.compile(
     r"\b("
-    r"write\s+(?:me\s+)?(?:a\s+)?(?:python|javascript|java|c\+\+|rust|go|sql|html|css|bash|code|script|function|class|program|app|website|essay|poem|story|email|letter|resume|cv|cover\s+letter|homework)|"
+    r"write\s+(?:me\s+)?(?:a\s+|an\s+)?(?:\w+\s+)?(?:python|javascript|typescript|java|c\+\+|rust|golang|sql|html|css|bash|powershell|code|function|class|program|website|essay|poem|novel|email|letter|resume|cv|cover\s+letter|homework)|"
+    r"(?:python|bash|shell|javascript|node|powershell|automation)\s+script|"
     r"fix\s+(?:my|this)\s+(?:code|bug|python|javascript|sql|program)|"
     r"solve\s+(?:this\s+)?(?:math|equation|integral|derivative|homework|problem)|"
     r"recipe\s+for|how\s+to\s+cook|diagnose\s+(?:my|this)|medical\s+advice|legal\s+advice|tax\s+advice|"
@@ -140,12 +165,14 @@ def check_url(url: str) -> SafetyVerdict:
     host = (parts.hostname or "").lower()
     if _host_matches_blocked(host):
         return SafetyVerdict(False, "pornography", "error.safety_pornography")
-    path_and_query = _fold(f"{parts.netloc}{parts.path}?{parts.query}")
-    if CSAM_RE.search(path_and_query):
+    host_and_path = _fold(f"{parts.netloc}{parts.path}")
+    if CSAM_RE.search(host_and_path):
         return SafetyVerdict(False, "csam", "error.safety_abuse")
-    if URL_ADULT_TOKEN_RE.search(path_and_query) or PORN_RE.search(path_and_query):
+    if (URL_ADULT_TOKEN_RE.search(host_and_path)
+            or (URL_GORE_TOKEN_RE.search(host_and_path) and not AL_GORE_RE.search(host_and_path))
+            or PORN_RE.search(host_and_path)):
         return SafetyVerdict(False, "pornography", "error.safety_pornography")
-    if ABUSE_RE.search(path_and_query):
+    if ABUSE_RE.search(host_and_path):
         return SafetyVerdict(False, "abuse", "error.safety_abuse")
     return SafetyVerdict(True)
 
@@ -187,8 +214,18 @@ def check_metadata(title: str = "", description: str = "", tags: Sequence[str] =
 
 
 def check_transcript(text: str) -> SafetyVerdict:
-    """Checks transcribed speech for pornography, CSAM or real-world abuse/violence."""
-    return check_text(text)
+    """Checks long spoken transcripts for unambiguous CSAM, explicit adult production or real-world abuse footage
+    without false-positive aborts on gaming slang, sports metaphors or podcast discussions."""
+    if not text or not text.strip():
+        return SafetyVerdict(True)
+    for variant in (_fold(text), _fold_leet(text)):
+        if CSAM_RE.search(variant):
+            return SafetyVerdict(False, "csam", "error.safety_abuse")
+        if TRANSCRIPT_PORN_RE.search(variant):
+            return SafetyVerdict(False, "pornography", "error.safety_pornography")
+        if TRANSCRIPT_ABUSE_RE.search(variant):
+            return SafetyVerdict(False, "abuse", "error.safety_abuse")
+    return SafetyVerdict(True)
 
 
 def check_scope(message: str, *, has_media: bool = False, has_url: bool = False,
@@ -199,10 +236,10 @@ def check_scope(message: str, *, has_media: bool = False, has_url: bool = False,
     folded = _fold(message or "")
     if not folded.strip():
         return SafetyVerdict(True)
-    if MEDIA_SCOPE_RE.search(folded):
-        return SafetyVerdict(True)
     if OFF_TOPIC_RE.search(folded):
         return SafetyVerdict(False, "off_topic", "error.off_topic")
+    if MEDIA_SCOPE_RE.search(folded):
+        return SafetyVerdict(True)
     if not has_active_context and len(folded.split()) >= 12:
         if re.search(r"\b(explain|miert|mi az a|how does|write me|irj nekem|summarize|foglald ossze|recommend|ajanlj)\b", folded):
             return SafetyVerdict(False, "off_topic", "error.off_topic")

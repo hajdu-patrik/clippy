@@ -571,7 +571,7 @@ def daily_action(message: str) -> dict | None:
 
 PROMO_INTENT = re.compile(
     r"\b(narr[áa]lt\s*prom[óo]\w*|prom[óo]\s*vide[óo]\w*|narrated\s*promo|promo\s*video|prom[óo]ci[óo]\w*|"
-    r"nyerem[ée]nyj[áa]t[ée]k\s*prom[óo]|giveaway\s*promo)\b",
+    r"nyerem[ée]nyj[áa]t[ée]k\s*prom[óo]|giveaway\s*promo|make\s+(?:a\s+)?promo\b|k[ée]sz[íi]ts\s+(?:egy\s+)?prom[óo]\w*)\b",
     re.I,
 )
 
@@ -619,7 +619,7 @@ def run_agent(llm, chat: dict, clips: list[dict], history: list[dict], message: 
         return {"reply": i18n.t(sv.reason_key), "actions": [], "notes": []}
     turns = [f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content'][:400]}"
              for m in history[-10:] if m.get("kind") in ("text", "error") and m.get("content")]
-    reply_rule = "Write \"reply\" in English, whatever language the user writes in."
+    reply_rule = 'Write "reply" in the same language as the user\'s latest message.'
     attached = ("\nATTACHED TO THIS MESSAGE: " + ", ".join(f"{a['name']} ({a['kind']})" for a in attachments)
                 + ", usable in edits (music, logo, intro / outro, LUT); with no link, the longest attached video is "
                   "the source of a generate") if attachments else ""
@@ -634,8 +634,8 @@ def run_agent(llm, chat: dict, clips: list[dict], history: list[dict], message: 
     except Exception as exc:
         if not fast:
             return {"reply": i18n.t("error.llm_unreachable", error=exc), "actions": [], "notes": []}
-    videos = tuple(a["id"] for a in sorted((a for a in attachments if a.get("kind") == "video"),
-                                           key=lambda a: -float(a.get("duration") or 0)))
+    videos = tuple(a["id"] for a in sorted((a for a in attachments if a.get("kind") in ("video", "image")),
+                                           key=lambda a: (0 if a.get("kind") == "video" else 1, -float(a.get("duration") or 0))))
     validator = ActionValidator({c["number"] for c in clips}, chat, message, tuple(a["id"] for a in attachments),
                                 videos)
     actions = validator.validate(raw_actions)

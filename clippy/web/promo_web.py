@@ -303,7 +303,10 @@ def resolve_plan_assets(raw_plan: dict[str, Any], chat_id: int, assets: AssetSer
             if st.get("frames"):
                 st["frames"] = [_resolve_ref(p, chat_id, index, storage) for p in st["frames"]]
 
-    return promo.PromoPlan.model_validate(data)
+    try:
+        return promo.PromoPlan.model_validate(data)
+    except Exception as exc:
+        raise ClippyError(key="error.plain", error=f"Invalid promo plan: {exc}") from exc
 
 
 def apply_quick_edits(plan: dict[str, Any], message: str, assets: list[Asset],
@@ -399,13 +402,19 @@ def plan_promo_via_chat(llm, current_plan: dict[str, Any] | None, chat: dict, re
         try:
             out = llm.chat_json(PROMO_EDITOR_PROMPT, prompt, think=False)
             if isinstance(out, dict) and isinstance(out.get("plan"), dict) and out["plan"].get("scenes"):
-                updated = out["plan"]
+                candidate = out["plan"]
+                promo.PromoPlan.model_validate(candidate)
+                updated = candidate
                 reply = str(out.get("reply") or "").strip()
                 if "render" in out:
                     should_render = bool(out["render"])
         except Exception:
             pass
     updated = apply_quick_edits(updated, request, assets, attached_ids)
+    try:
+        promo.PromoPlan.model_validate(updated)
+    except Exception:
+        updated = apply_quick_edits(base, request, assets, attached_ids)
     safety.require_safe_promo_plan(updated)
     return updated, reply, should_render
 
@@ -437,7 +446,7 @@ def list_chat_captures(chat_id: int, storage: Storage) -> list[dict[str, Any]]:
         try:
             m = capture.CaptureManifest.load(manifest_path)
             out.append({"name": folder.name, "ref": f"capture:{folder.name}", "url": m.url,
-                        "frame_count": len(m.frames), "targets": m.targets, "captured_at": m.captured_at})
+                        "frame_count": len(m.frames), "targets": m.targets, "version": m.version})
         except Exception:
             continue
     return out
@@ -447,11 +456,12 @@ def capture_chat_webpage(chat_id: int, url: str, storage: Storage, *, name: str 
                          selectors: dict[str, str] | None = None, allow_local: bool = False) -> dict[str, Any]:
     """Captures a live mobile webpage (440x810 @ 2.5x) into the chat's captures directory."""
     if not capture.available():
-        raise ClippyError(key="error.capture_extras")
+        raise ClippyError(key="error.capture_extra")
     slug = safe_name(name or re.sub(r"^https?://", "", url).split("/")[0] or "page")[:40]
     out_dir = storage.chat_captures(chat_id) / slug
-    manifest = capture.capture_webpage(
-        url, out_dir, fixed_time=fixed_time, selectors=selectors or {}, allow_local=allow_local,
+    steps = [{"do": "mark", "name": str(k), "selector": str(v)} for k, v in (selectors or {}).items() if k and v]
+    manifest = capture.capture_page(
+        url, out_dir, steps=steps, fixed_time=fixed_time, allow_local=allow_local,
     )
     return {"name": slug, "ref": f"capture:{slug}", "url": manifest.url, "frame_count": len(manifest.frames),
-            "targets": manifest.targets, "captured_at": manifest.captured_at}
+            "targets": manifest.targets, "version": manifest.version}

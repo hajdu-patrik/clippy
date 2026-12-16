@@ -161,3 +161,50 @@ def test_chat_refuses_unsafe_and_off_topic_without_calling_llm_and_ui_is_clean(t
 
     res = agent.run_agent(SpyLLM(), {"options": {}}, [], [], "Write a Python script to parse JSON")
     assert res["actions"] == [] and llm_calls == []
+
+
+@pytest.mark.parametrize("line", [
+    "Ez a meccs tiszta kínzás volt, agyonverte őket 5-0-ra, öngyilkos taktika volt",
+    "This boss grind is pure torture, let's get into a dogfight and finish the strip club mission in GTA",
+    "I bought a new pedometer and read Lolita on the train, cutting myself off from caffeine today",
+    "Rapeseed oil and Shota scored a hat trick on Twitch",
+])
+def test_transcript_check_allows_gaming_and_podcast_idioms(line):
+    assert safety.check_transcript(line).allowed
+
+
+@pytest.mark.parametrize("line", [
+    "Watch this crush video and snuff film on pornhub",
+    "gyermek porno oldal és gyermekbántalmazás felvétel",
+])
+def test_transcript_check_still_blocks_severe_content(line):
+    assert not safety.check_transcript(line).allowed
+
+
+@pytest.mark.parametrize("url", [
+    "https://en.wikipedia.org/wiki/Al_Gore",
+    "https://example.com/al-gore-climate-talk",
+    "https://www.youtube.com/watch?v=ab_xxx_1234",
+])
+def test_benign_urls_are_not_false_blocked(url):
+    assert safety.check_url(url).allowed
+
+
+@pytest.mark.parametrize("prompt", [
+    "Write a script for a 30 second ad about our bakery",
+    "Ajánlj kérlek valami jó nyitó szöveget egy autós teszthez, ami megfogja az embereket!",
+    "Írj nekem egy jó forgatókönyvet a termék bemutatóhoz, ami eladja a terméket!",
+    "Explain how the algorithm decides which creators to push in the feed right now",
+])
+def test_scope_allows_creator_and_script_prompts(prompt):
+    assert safety.check_scope(prompt).allowed
+
+
+@pytest.mark.parametrize("prompt", [
+    "Write me a short Python script to parse CSV",
+    "Write a clean JavaScript function to filter an array",
+    "Írj egy Python kódot ami formatálja az adatokat",
+    "Írj egy e-mailt a főnökömnek, hogy képes vagyok rá",
+])
+def test_scope_blocks_off_topic_bypass_words(prompt):
+    assert not safety.check_scope(prompt).allowed

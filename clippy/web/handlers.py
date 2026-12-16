@@ -63,7 +63,7 @@ class Job:
     chat_id: int
     kind: str
     payload: dict
-    card: int = field(default=0, compare=False)  # the id of its progress card, once it is queued
+    card: int = field(default=0, compare=False)
 
     @property
     def label_t(self) -> dict:
@@ -523,6 +523,8 @@ class UndoJob(JobHandler):
 
     def run(self, ctx: JobContext) -> dict:
         chat, number = ctx.chat, ctx.job.payload["clips"][0]
+        if not chat.get("source"):
+            raise ClippyError(key="error.no_video")
         row = ctx.db.current_clip(chat["id"], number)
         if row is None:
             raise ClippyError(key="error.no_clip", clip=number)
@@ -728,8 +730,6 @@ class AudioPresetJob(JobHandler):
 
     def run(self, ctx: JobContext) -> dict:
         p, chat = ctx.job.payload, ctx.chat
-        if not chat.get("source"):
-            raise ClippyError(key="error.no_video")
         number = int(p.get("clip") or 0)
         row = ctx.db.current_clip(chat["id"], number)
         if row is None:
@@ -737,10 +737,13 @@ class AudioPresetJob(JobHandler):
         preset = str(p.get("preset") or "")
         if preset not in audio.AUDIO_MODES:
             raise ClippyError(key="error.plain", error=f"Unknown audio preset: {preset}")
-        proj = ctx.project(chat["source"], ctx.options()).prepare()
-        outcome = ctx.runner.edit_service(proj).apply(proj, chat, row, [SetSound(mode=preset)],
-                                                      t("audio.applied", preset=preset))
-        applied = EditJob.report(ctx, row, outcome)
+        if chat.get("source"):
+            proj = ctx.project(chat["source"], ctx.options()).prepare()
+            outcome = ctx.runner.edit_service(proj).apply(proj, chat, row, [SetSound(mode=preset)],
+                                                          t("audio.applied", preset=preset))
+            applied = EditJob.report(ctx, row, outcome)
+        else:
+            applied = self._swap_standalone_audio(ctx, row, preset)
         msg_id = p.get("message_id")
         if applied and msg_id:
             msg = ctx.db.get_message(int(msg_id))
@@ -749,6 +752,49 @@ class AudioPresetJob(JobHandler):
                 if updated is not None:
                     ctx.runner.hub.publish(chat["id"], {"type": "message", "message": updated})
         return tx("done.audio_preset", clip=number, preset=preset) if applied else tx("done.nothing")
+
+    @staticmethod
+    def _swap_standalone_audio(ctx: JobContext, row: dict, preset: str) -> bool:
+        """Applies an audio preset to a source-less clip (such as a narrated promo) via -c:v copy."""
+        import shutil
+        import subprocess
+        from ..tools import ffmpeg_failed, ffmpeg_path
+        src_mp4 = Path(row.get("mp4") or "")
+        if not src_mp4.is_file():
+            raise ClippyError(key="error.no_video")
+        chat_id = ctx.chat["id"]
+        number = int(row["number"])
+        next_ver = int(row["version"]) + 1
+        clips_dir = ctx.runner.storage.chat_clips(chat_id)
+        stem = f"clip_{number:02d}_v{next_ver}"
+        mp4_dest = clips_dir / f"{stem}.mp4"
+        jpg_dest = clips_dir / f"{stem}.jpg"
+        txt_dest = clips_dir / f"{stem}.txt"
+        chain = audio.processing_chain(preset)
+        af = f"{chain},loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.79:attack=2:release=80:level=false"
+        cmd = [ffmpeg_path(), "-hide_banner", "-y", "-i", str(src_mp4), "-map", "0:v:0", "-map", "0:a:0",
+               "-c:v", "copy", "-af", af, "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+               "-movflags", "+faststart", str(mp4_dest)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode != 0:
+            raise ffmpeg_failed(f"audio preset swap ({preset})", proc.stderr)
+        if row.get("jpg") and Path(row["jpg"]).is_file():
+            shutil.copy2(row["jpg"], jpg_dest)
+        if row.get("txt") and Path(row["txt"]).is_file():
+            shutil.copy2(row["txt"], txt_dest)
+        opts = dict(ctx.chat.get("options") or {})
+        if isinstance(opts.get("promo_plan"), dict):
+            plan_copy = dict(opts["promo_plan"])
+            voice = dict(plan_copy.get("voice") or {})
+            voice["preset"] = preset
+            plan_copy["voice"] = voice
+            opts["promo_plan"] = plan_copy
+            ctx.runner.hub.publish(chat_id, {"type": "chat", "chat": ctx.db.update_chat(chat_id, options=opts)})
+        ctx.store(number, next_ver, dict(row.get("clip") or {}),
+                  {**(row.get("options") or {}), "audio": preset},
+                  dict(row.get("info") or {}), str(mp4_dest), str(jpg_dest), str(txt_dest))
+        ctx.say(t("audio.applied", preset=preset))
+        return True
 
 
 class PromoJob(JobHandler):
@@ -782,6 +828,13 @@ class PromoJob(JobHandler):
         if p.get("platforms"):
             raw_plan = {**raw_plan, "platforms": list(p["platforms"])}
 
+        resolved = promo_web.resolve_plan_assets(raw_plan, chat_id, assets, ctx.runner.storage) if should_render else None
+        if resolved is None:
+            try:
+                promo.PromoPlan.model_validate(raw_plan)
+            except Exception as exc:
+                raise ClippyError(key="error.plain", error=f"Invalid promo plan: {exc}") from exc
+
         opts["promo_plan"] = raw_plan
         title = str(raw_plan.get("title") or chat.get("title") or "Promo")[:80]
         updates: dict = {"options": opts}
@@ -792,7 +845,6 @@ class PromoJob(JobHandler):
         if not should_render:
             return tx("done.promo_saved")
 
-        resolved = promo_web.resolve_plan_assets(raw_plan, chat_id, assets, ctx.runner.storage)
         staging = ctx.runner.storage.scratch()
         clips_dir = ctx.runner.storage.chat_clips(chat_id)
         try:

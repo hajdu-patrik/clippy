@@ -41,8 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="follow the face whose mouth moves with the voice, and show an exchange between two people "
                         "as a split screen in the auto layout (default: off)")
     p.add_argument("--mode", default=None, choices=list(modes.MODES),
-                   help="a mode of the app's job runner instead of the plain run here: podcast_clip, funny_montage or "
-                        "custom_edit (the clip of a --span edited as --prompt says); the running app carries it out")
+                   help="a mode of the app's job runner instead of the plain run here: podcast_clip, funny_montage, "
+                        "custom_edit (the clip of a --span edited as --prompt says) or narrated_promo (use with --plan)")
     p.add_argument("--prompt", default="",
                    help="with --mode: what custom_edit changes in the span, or the wish of the other modes")
     p.add_argument("--span", nargs=2, type=float, default=None, metavar=("START", "END"),
@@ -52,8 +52,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="how long a still image as the source plays, in seconds (default: 5)")
     p.add_argument("--wish", default="", help='what kind of moments to pick, e.g. "the funniest parts"')
     p.add_argument("--avoid", nargs="+", default=[], choices=list(AVOIDABLE), metavar="TOPIC",
-                   help="topics no clip may contain: profanity, politics, sensitive (addiction, suicide, illness…); a "
-                        '--wish such as "no politics" or "trágár rész nélkül" does the same')
+                   help="topics no clip may contain: profanity, politics, sensitive (addiction, suicide, illness...); a "
+                        '--wish such as "no politics" or "no profanity" does the same')
     p.add_argument("--lang", default=None, choices=CAPTION_LANGUAGES,
                    help="spoken language of the video (default: detected; hu or en forces it)")
     p.add_argument("--captions", default=None, choices=CAPTION_LANGUAGES,
@@ -81,9 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-tighten", action="store_true",
                    help="keep dead air and filler words inside clips (e.g. music or mood pieces)")
     p.add_argument("--punch", action="store_true", help="punch-in zoom on cuts")
-    p.add_argument("--audio", default="voice", choices=["voice", "clean", "natural"],
+    p.add_argument("--audio", default="voice", choices=["voice", "clean", "studio", "natural"],
                    help="voice: speech EQ + compressor (default) | clean: natural speech with light denoise + limiter | "
-                        "natural: loudness normalisation only")
+                        "studio: warm broadcast voice chain | natural: loudness normalisation only")
     p.add_argument("--isolate", default="auto", choices=["auto", "on", "off"],
                    help="isolate the voice from music/noise for transcription (Demucs; auto: when installed)")
     p.add_argument("--no-align", action="store_true", help="no forced word alignment")
@@ -273,8 +273,10 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args) -> int:
     t0 = time.time()
-    if getattr(args, "prompt", None):
-        safety.require_safe_text(args.prompt)
+    for field_name in ("prompt", "wish", "cta"):
+        val = getattr(args, field_name, None)
+        if val:
+            safety.require_safe_text(val)
     if getattr(args, "source", None) and str(args.source).strip().lower().startswith(("http://", "https://")):
         safety.require_safe_url(args.source)
     if args.plan:

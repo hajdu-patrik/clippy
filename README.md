@@ -112,14 +112,11 @@ changes that. Ask for another language only when you want it (*"magyar feliratta
 5"*, `--captions hu`): captions are then translated into Hungarian or English line by line and kept in sync with
 the speech. The app, the chat replies and the command line are in English.
 
-## Ready-made prompts
+## Clip styles & chat workflows
 
-The start screen has six buttons. Each one puts a tested prompt into the message box; add the video link after
-"Video:" (and anything else after "Extra wishes:") and send it. The same button always gives the same kind of clips:
-the count, the lengths and the CTA come from the text, everything else from the preset. Each prompt ends with what
-you get; you can also write your own prompt from scratch.
+Just open a chat, paste a link or drop your files (videos, voice takes, music, images), and tell Clippy in plain language what you want. Clippy automatically picks the right layout, pacing, audio chain, and mode — or you can specify exact counts, lengths, presets, and edits.
 
-| Button | Clips | Look and sound | Picks |
+| Style | Clips | Look and sound | Picks |
 | --- | --- | --- | --- |
 | 🎙️ Podcast | 4 × 20-45 s | follows the speaker with zooms on cuts, opening text in a black box on the first 3 s, captions with the key word in yellow, speech tuned, dead air out, no watermark | standalone opinions, surprising facts, stories with a payoff, banter, confessions; the first sentence is the hook |
 | 🎮 Facecam stream | 5 × 15-60 s | camera on the top two fifths, game on the three fifths below, a thin black line between them, English captions on the line, the biggest reactions cut to the camera full screen, scene switches followed, a blurred full frame without a facecam, captions already in the video not doubled, a title bar on request, natural sound, quiet parts kept | clutch plays, wins, fails, twists, loud reactions, jokes with chat; the reaction is on screen in the first second |

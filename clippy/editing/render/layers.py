@@ -463,8 +463,6 @@ class SequenceStage:
             offset = (segment.length - d) if slot == "before" else (total - d)
             if video is not None:
                 if slot == "after":
-                    # A J-cut or an L-cut moves the picture cut only: the sound is the plain join's, so no clip loses
-                    # its lip sync. The picture that has to wait is a held frame.
                     hold, early = (round(x * ctx.base.fps) / ctx.base.fps for x in picture_shift(
                         total, d, segment.audio_lead, segment.audio_lag, segment.length))
                     if hold:
