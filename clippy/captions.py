@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,35 @@ from .text import clean_text, ends_clause
 PLAY_W, PLAY_H = 1080, 1920
 CAPTION_SIZES = (56, 100)
 CAPTION_POSITIONS = (0.40, 0.78)
+CAPTION_BANDS: dict[str, tuple[float, float]] = {
+    "above_device": (0.14, 0.25),
+    "top": (0.12, 0.24),
+    "middle": (0.44, 0.56),
+    "lower": (0.66, 0.78),
+    "bottom": (0.74, 0.84),
+}
+
+
+@dataclass(frozen=True)
+class ForbiddenZone:
+    """A normalised [0..1] rectangle (top-left x, y, w, h) that captions must never overlap during [start, end]."""
+
+    x: float
+    y: float
+    w: float
+    h: float
+    start: float = 0.0
+    end: float | None = None
+    label: str = ""
+
+    def active(self, t0: float, t1: float) -> bool:
+        if self.end is not None and t0 >= self.end:
+            return False
+        return t1 > self.start
+
+    def pixels(self, frame: tuple[int, int]) -> tuple[float, float, float, float]:
+        fw, fh = frame
+        return (self.x * fw, self.y * fh, (self.x + self.w) * fw, (self.y + self.h) * fh)
 
 
 @dataclass
@@ -33,6 +63,11 @@ class CaptionStyle:
     cta_seconds: float = 3.0
     lead: float = 0.05
     speaker_colors: bool = True
+    gap: float = 0.5
+    max_hold: float | None = None
+    band: str | tuple[float, float] | None = None
+    forbidden_zones: tuple[ForbiddenZone, ...] = ()
+    suppress_spans: tuple[tuple[float, float], ...] = ()
 
     @property
     def font_name(self) -> str:
@@ -165,6 +200,82 @@ def face_safe_margin(an, base_margin: int) -> int:
     if med_bottom > caption_top_ratio:
         return max(400, int((1.0 - min(0.79, med_bottom + 0.02)) * PLAY_H) - 100)
     return base_margin
+
+
+def resolve_band(band: str | tuple[float, float] | None) -> tuple[float, float] | None:
+    if band is None:
+        return None
+    if isinstance(band, str):
+        return CAPTION_BANDS.get(band.strip().lower())
+    lo, hi = float(band[0]), float(band[1])
+    return (min(lo, hi), max(lo, hi))
+
+
+def rects_intersect(a: tuple[float, float, float, float], b: tuple[float, float, float, float], pad: float = 0.0) -> bool:
+    return (a[0] - pad) < b[2] and (a[2] + pad) > b[0] and (a[1] - pad) < b[3] and (a[3] + pad) > b[1]
+
+
+def caption_bbox(text: str, size: int, margin_v: int, style: CaptionStyle,
+                 frame: tuple[int, int] = (PLAY_W, PLAY_H)) -> tuple[float, float, float, float]:
+    """Conservative pixel bounding box (x0, y0, x1, y1) for an Alignment=2 caption anchored at `margin_v`."""
+    fw, fh = frame
+    usable_w = max(120.0, fw - 2 * style.side_margin)
+    char_w = size * 0.66
+    est_w = max(char_w * 2, len(text) * char_w)
+    lines = max(1, int(est_w // usable_w) + (1 if est_w > usable_w else 0))
+    box_w = min(usable_w, est_w)
+    pad = (20 if style.box else max(6, style.outline_width)) + 6
+    box_h = lines * size * 1.15 + 2 * pad
+    y1 = fh - margin_v
+    y0 = y1 - box_h
+    cx = fw / 2.0
+    x0 = max(0.0, cx - box_w / 2.0 - pad)
+    x1 = min(float(fw), cx + box_w / 2.0 + pad)
+    return (x0, y0, x1, y1)
+
+
+def safe_placement(text: str, start: float, end: float, style: CaptionStyle,
+                   zones: Sequence[ForbiddenZone], frame: tuple[int, int] = (PLAY_W, PLAY_H),
+                   band: str | tuple[float, float] | None = None) -> tuple[int, int]:
+    """Returns `(margin_v, font_size)` whose caption box intersects no active forbidden zone."""
+    fw, fh = frame
+    active = [z.pixels(frame) for z in zones if z.active(start, end)]
+    band_span = resolve_band(band)
+    size = style.size
+
+    if band_span is not None:
+        lo_y, hi_y = band_span[0] * fh, band_span[1] * fh
+        preferred_mv = round(fh - hi_y)
+        box = caption_bbox(text, size, preferred_mv, style, frame)
+        if box[1] < lo_y:
+            avail_h = max(32.0, hi_y - lo_y)
+            scale = avail_h / max(1.0, box[3] - box[1])
+            size = max(28, min(size, int(size * scale)))
+            box = caption_bbox(text, size, preferred_mv, style, frame)
+        if not any(rects_intersect(box, z, pad=4.0) for z in active):
+            return preferred_mv, size
+    else:
+        preferred_mv = style.margin_v
+        box = caption_bbox(text, size, preferred_mv, style, frame)
+        if not any(rects_intersect(box, z, pad=4.0) for z in active):
+            return preferred_mv, size
+
+    for candidate_size in (size, max(36, int(size * 0.8)), max(28, int(size * 0.62))):
+        best_mv: int | None = None
+        best_dist = float("inf")
+        min_mv = round(0.06 * fh)
+        max_mv = round(0.88 * fh)
+        for mv in range(min_mv, max_mv + 1, 12):
+            box = caption_bbox(text, candidate_size, mv, style, frame)
+            if box[1] < 0.02 * fh or box[3] > 0.98 * fh:
+                continue
+            if not any(rects_intersect(box, z, pad=4.0) for z in active):
+                dist = abs(mv - preferred_mv)
+                if dist < best_dist:
+                    best_dist, best_mv = dist, mv
+        if best_mv is not None:
+            return best_mv, candidate_size
+    return preferred_mv, max(28, int(size * 0.65))
 
 
 def _esc(text: str) -> str:
@@ -332,23 +443,38 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for w in words:
         if w["end"] <= clip_start or w["start"] >= clip_end:
             continue
+        mid = 0.5 * (w["start"] + w["end"]) - clip_start
+        if any(a <= mid <= b for a, b in style.suppress_spans):
+            continue
         s = max(0.0, w["start"] - clip_start - style.lead)
         if rel:
             s = max(s, rel[-1]["start"] + 0.02)
         rel.append({"start": s, "end": max(s + 0.05, w["end"] - clip_start), "word": w["word"],
                     "speaker": w.get("speaker", "")})
-    groups = group_words(rel, style.max_words, style.max_chars)
+    groups = group_words(rel, style.max_words, style.max_chars, gap=style.gap)
     seen_speakers = list(dict.fromkeys(w["speaker"] for w in rel if w.get("speaker")))
     multi_speaker = style.speaker_colors and len(seen_speakers) >= 2
     speaker_hl = {sp: (hl if i == 0 else COLORS[SPEAKER_PALETTE[i % len(SPEAKER_PALETTE)]])
                   for i, sp in enumerate(seen_speakers)}
+    place_aware = bool(style.forbidden_zones or style.band is not None)
     for gi, grp in enumerate(groups):
         next_start = groups[gi + 1][0]["start"] if gi + 1 < len(groups) else duration
         last_end = grp[-1]["end"]
-        group_end = next_start if next_start - last_end < 0.6 else last_end + 0.3
-        group_end = min(group_end, duration)
-        group_end = max(group_end, min(next_start, grp[0]["start"] + 0.35))
+        if style.max_hold is not None:
+            group_end = min(next_start, last_end + style.max_hold, duration)
+        else:
+            group_end = next_start if next_start - last_end < 0.6 else last_end + 0.3
+            group_end = min(group_end, duration)
+            group_end = max(group_end, min(next_start, grp[0]["start"] + 0.35))
         tokens = [_esc(w["word"].upper() if style.uppercase else w["word"]) for w in grp]
+        pos_tag = ""
+        fs_tag = ""
+        if place_aware:
+            mv, fs = safe_placement(" ".join(tokens), grp[0]["start"], group_end, style,
+                                    style.forbidden_zones, frame=frame, band=style.band)
+            y_pos = frame[1] - mv
+            fs_tag = rf"\fs{fs}" if fs != style.size else ""
+            pos_tag = rf"\an2\pos({frame[0] // 2},{y_pos}){fs_tag}"
         for k, w in enumerate(grp):
             start = w["start"] if k else grp[0]["start"]
             end = grp[k + 1]["start"] if k + 1 < len(grp) else group_end
@@ -359,10 +485,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             parts = []
             for j, tok in enumerate(tokens):
                 if j == k:
-                    parts.append(rf"{{\c{word_hl}\fscx{pop}\fscy{pop}\t(0,90,\fscx100\fscy100)}}{tok}{{\r\blur0.6}}")
+                    parts.append(rf"{{\c{word_hl}\fscx{pop}\fscy{pop}\t(0,90,\fscx100\fscy100)}}{tok}{{\r{fs_tag}\blur0.6}}")
                 else:
                     parts.append(tok)
-            events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{{\\blur0.6}}{' '.join(parts)}")
+            events.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Cap,,0,0,0,,{{{pos_tag}\\blur0.6}}{' '.join(parts)}")
 
     if hook:
         hook_end = min(style.hook_seconds, duration)

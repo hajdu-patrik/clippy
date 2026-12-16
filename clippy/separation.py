@@ -37,6 +37,13 @@ def separate(video: Path, cache_dir: Path, chunk_sec: float = 600.0, pad_sec: fl
     return {"vocals": vocals_p, "music": music_p}
 
 
+def instrumental(audio_path: Path, cache_dir: Path, gpu=nullcontext) -> Path:
+    """Returns the vocal-removed instrumental stem (sum of non-vocal htdemucs stems) for a music track."""
+    if not available():
+        raise ClippyError(key="error.isolation_extras")
+    return separate(audio_path, cache_dir, gpu=gpu)["music"]
+
+
 def _separate(video: Path, vocals_p: Path, music_p: Path, chunk_sec: float, pad_sec: float) -> None:
     import torch
     from demucs.apply import apply_model

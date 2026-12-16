@@ -6,6 +6,19 @@ change, what changed rather than how; dates are ISO 8601.
 ## [Unreleased]
 
 ### Added
+- Multi-take voice assembly (`clippy/takes.py`): normalises takes to 48 kHz mono WAV, drops silent recordings below
+  -50 dBFS before transcription, ranks complete takes per script line (preferring the latest take on ties), trims long
+  pauses to 0.20 s with 10 ms fades, inserts intentional silences and keeps exact script words for captions.
+- Music analysis and instrumental stems (`clippy/music.py`, `clippy/separation.py`): onset-based BPM estimation
+  (70-181 BPM), bar-aligned chorus detection (>= 8 bars), 20 ms beat-grid stitching and cached Demucs vocal removal.
+- Caption exclusion zones and dedicated bands (`clippy/captions.py`, `CaptionLayer`): avoids arbitrary timed rectangles
+  (device frames, buttons, headers), supports named bands (`above_device`), short groups and panel suppression spans.
+- Narrated promo scene compositor, optional Playwright capture (`[capture]` extra) and `narrated_promo` mode
+  (`clippy/editing/render/scenes.py`, `clippy/capture.py`, `clippy/promo.py`, `--plan`): rounded phone frame,
+  word-triggered tap indicators, smooth keyframed camera (<= 1.18x, 0.9 s ramp), confetti, diagonal wipe, weak-shot
+  filter, mobile webpage capture with fixed clock and version checks, multi-platform variants and compliance warnings.
+- Post-render self-check (`clippy/validation.py`): contact sheet and tap close-up generation, audio LUFS/peak/clipping
+  and pre-mix per-track balance checks, plus back-transcription verification against the script.
 - Music layers can start at a given second inside the track (`start_at`) and tune their sidechain ducking
   (`duck_threshold`, `duck_ratio`), with legacy defaults preserved.
 - Audio-only clip edits (music, sound effects, speech volume or sound preset changes when the picture is unchanged)

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from ...captions import CaptionStyle, TextEvent, write_ass
+from ...captions import CaptionStyle, ForbiddenZone, TextEvent, write_ass
 from ...cutting import guard_overlap, picture_shift, segment_sound_end
 from ...tools import ROOT, probe_media
 from ...tracking import Followed
@@ -299,11 +299,14 @@ class TextStage(VideoStage):
         style = CaptionStyle(max_chars=28 if w > h else 18)
         words: list[dict] = []
         if captions is not None and captions.visible:
+            zones = tuple(ForbiddenZone(b.x, b.y, b.w, b.h) for b in captions.forbidden)
             style = CaptionStyle(font=captions.font, size=captions.size, highlight=captions.highlight,
                                  text_color=captions.color, outline_color=captions.outline_color,
                                  outline_width=captions.outline_width, box=captions.box, box_color=captions.box_color,
                                  speaker_colors=captions.speaker_colors, uppercase=captions.uppercase,
-                                 margin_v=round((1 - captions.position) * h), max_chars=28 if w > h else 18)
+                                 margin_v=round((1 - captions.position) * h),
+                                 max_chars=captions.max_chars or (28 if w > h else 18),
+                                 band=captions.band, forbidden_zones=zones)
             words = ctx.words
         texts = tuple(self._event(ctx, layer) for layer in ctx.timeline.layers_of("text"))
         if not words and not texts:

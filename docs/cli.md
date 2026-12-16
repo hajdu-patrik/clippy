@@ -127,6 +127,7 @@ and `--span` with another mode than `custom_edit`, are refused. Without `--mode`
 | `-n 5` | number of clips |
 | `--min 20 --max 90` | clip length limits in seconds before the tight edit; inside them the topic sets the length (a clip ends where its story or rant is finished; TikTok Creator Rewards needs 60+) |
 | `--mode custom_edit`, `--prompt "..."`, `--span 120 175`, `--still-seconds 8` | a mode of the running app instead of the plain run, the edit it applies, the part of the source it applies to, the length of a still image as the source ([below](#modes-edits-and-still-images)) |
+| `--mode narrated_promo --plan promo.json` | renders a narrated promo plan (multi-take voice assembly, chorus-aligned music, mobile device capture, word-driven events and per-platform variants) |
 | `--wish "..."` | what kind of moments to pick, e.g. "the funniest parts" |
 | `--avoid TOPIC...` | topics no clip may contain: `profanity`, `politics`, `sensitive` (addiction, suicide, illness…). A wish such as "no politics" or "trágár rész nélkül" does the same |
 | `--lang hu` | spoken language (default: detected, the video's own language) |

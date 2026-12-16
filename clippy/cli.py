@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, evaluation, i18n, modes, remote_job, stills
+from . import __version__, evaluation, i18n, modes, promo, remote_job, stills
 from .captions import COLORS
 from .concurrency import GuardedLLM
 from .content import AVOIDABLE
@@ -98,6 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default=None, help="library folder for finished clips (default: CLIPPY_LIBRARY)")
     p.add_argument("--cookies-from-browser", default=None,
                    help="yt-dlp: browser cookies when the site asks for a sign-in (e.g. firefox; or CLIPPY_COOKIES_FROM_BROWSER)")
+    p.add_argument("--plan", default=None, metavar="JSON",
+                   help="with --mode narrated_promo: JSON promo plan (takes, scenes, music, platform variants)")
     p.add_argument("--only-select", action="store_true", help="only pick the clips (clips.json), edit it, then render")
     p.add_argument("--from-json", default=None, help="render from an (edited) clips.json")
     p.add_argument("--version", action="version", version=f"clippy {__version__}")
@@ -271,6 +273,17 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run(args) -> int:
     t0 = time.time()
+    if args.plan:
+        plan_path = Path(args.plan).expanduser().resolve()
+        if not plan_path.is_file():
+            raise ClippyError(key="error.no_file", path=str(plan_path))
+        loaded = promo.PromoPlan.load(plan_path)
+        storage = Storage(library=args.out)
+        dest = storage.library_dir(loaded.title)
+        outputs = promo.render_promo(loaded, dest, base_dir=plan_path.parent, storage=storage)
+        for plat, out in outputs.items():
+            log(f"  [{plat}] {out.mp4.name}  ({out.duration:.1f} s)")
+        return 0
     if remote_job.asked_for(args) or args.prompt or args.span:
         if not args.source or args.from_json:
             raise ClippyError(key="error.no_source")

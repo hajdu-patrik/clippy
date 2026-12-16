@@ -156,6 +156,8 @@ CATALOG: dict[str, str] = {
     "error.track_box": "The box to follow is too small (at least {min} pixels each way).",
     "error.track_no_face": "There is no face in the box to follow.",
     "error.tracker_extra": "The {tracker} tracker needs an optional package that is not installed ({name}): pip install {name}",
+    "error.capture_extra": "Webpage capture needs the optional playwright package: pip install \"clippy-clipper[capture]\" && playwright install chromium",
+    "error.capture_stale": "The recorded webpage capture ({recorded}) does not match the current page version ({current}). Re-record before rendering.",
     "error.tracker_model": "The {tracker} tracker needs a model file, given with --tracker-model: {path} is not a file.",
     "error.track_not_started": "The tracker has no box to follow yet.",
     "edit.track_stale": "{layer} follows a face of an earlier picture of this clip (it was cut or reframed since). Remove it and hide the face again.",

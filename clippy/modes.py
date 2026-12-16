@@ -129,7 +129,18 @@ class CustomEdit(Mode):
         return {"request": str(payload.get("prompt") or "").strip(), "attachments": list(payload.get("attachments") or [])}
 
 
-MODES: dict[str, Mode] = {m.name: m for m in (PodcastClip(), FunnyMontage(), CustomEdit())}
+class NarratedPromo(Mode):
+    name = "narrated_promo"
+
+    def check(self, payload: dict) -> None:
+        if not payload.get("plan"):
+            raise ClippyError(key="error.mode_prompt", mode=self.name)
+
+    def find(self, proj, brief: Brief) -> Found:
+        raise ClippyError(key="error.mode_prompt", mode=self.name)
+
+
+MODES: dict[str, Mode] = {m.name: m for m in (PodcastClip(), FunnyMontage(), CustomEdit(), NarratedPromo())}
 
 
 def span_of(raw) -> tuple[float, float] | None:

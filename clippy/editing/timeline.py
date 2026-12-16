@@ -111,6 +111,21 @@ class WordFix(Frozen):
     replace: str = Field(min_length=1, max_length=120)
 
 
+class Box(Frozen):
+    """A rectangle as fractions of the frame, from its top-left corner."""
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def _inside(self) -> "Box":
+        if self.x + self.w > 1 + 1e-6 or self.y + self.h > 1 + 1e-6:
+            raise ValueError("the box must lie inside the frame")
+        return self
+
+
 class CaptionLayer(BaseLayer):
     kind: Literal["captions"] = "captions"
     font: str = Field("Arial Black", max_length=40)
@@ -124,6 +139,9 @@ class CaptionLayer(BaseLayer):
     speaker_colors: bool = True
     uppercase: bool = True
     position: float = Field(0.71, ge=0.1, le=0.95)
+    band: str | None = Field(None, max_length=32)
+    max_chars: int | None = Field(None, ge=8, le=40)
+    forbidden: tuple[Box, ...] = Field((), max_length=16)
     visible: bool = True
     language: Literal["hu", "en"] | None = None
     fixes: tuple[WordFix, ...] = Field((), max_length=40)
@@ -200,21 +218,6 @@ class SoundLayer(BaseLayer):
     def _one_source(self) -> "SoundLayer":
         if (self.sound is None) == (self.asset is None):
             raise ValueError("give either a built-in sound or an attachment")
-        return self
-
-
-class Box(Frozen):
-    """A rectangle as fractions of the frame, from its top-left corner."""
-
-    x: float = Field(ge=0, le=1)
-    y: float = Field(ge=0, le=1)
-    w: float = Field(gt=0, le=1)
-    h: float = Field(gt=0, le=1)
-
-    @model_validator(mode="after")
-    def _inside(self) -> "Box":
-        if self.x + self.w > 1 + 1e-6 or self.y + self.h > 1 + 1e-6:
-            raise ValueError("the box must lie inside the frame")
         return self
 
 
