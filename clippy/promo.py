@@ -39,15 +39,17 @@ class TakeSliceSpec(_Strict):
     cut: tuple[float, float] | None = None
     insert_silence: float = Field(0.0, ge=0.0, le=5.0)
     gap_before: float = Field(0.0, ge=0.0, le=5.0)
+    cuts: tuple[tuple[float, float, float], ...] = ()
 
 
 class PromoVoice(_Strict):
     takes: tuple[str, ...] = Field(min_length=1)
-    preset: Literal["voice", "clean", "natural"] = "clean"
+    preset: Literal["voice", "clean", "studio", "natural"] = "clean"
     target_lufs: float = Field(-16.0, ge=-24.0, le=-10.0)
     language: str | None = None
     max_pause: float = Field(0.20, ge=0.05, le=1.0)
     match_tone: bool = True
+    isolate_vocals: bool = False
     words_cache: str = ""
 
 
@@ -63,6 +65,7 @@ class PromoMusic(_Strict):
     spans: tuple[tuple[float, float], ...] = ()
     lufs: float = Field(-14.0, ge=-30.0, le=-6.0)
     duck: PromoDuck = PromoDuck()
+    voice_carve_db: float = Field(0.0, ge=-12.0, le=0.0)
     credit: str = ""
     fade_out: float = Field(1.5, ge=0.0, le=5.0)
     limiter: float = Field(0.76, ge=0.5, le=0.95)
@@ -163,6 +166,7 @@ class SafariStepSpec(_Strict):
 class ClosingCardSpec(_Strict):
     headline_lines: tuple[str, ...] = ()
     url_text: str = ""
+    cta_panel: str = ""
     cta_lines: tuple[str, ...] = ()
     legal_lines: tuple[str, ...] = ()
 
@@ -181,6 +185,7 @@ class PromoVisual(_Strict):
     heart_color: RGB = (254, 44, 85)
     inner_badge: tuple[str, str] | None = None
     sub_apps: tuple[AppSubSceneSpec, ...] = ()
+    sub_app_split_word: str = ""
     entry_still: str = ""
     entry_url: str = ""
     safari_steps: tuple[SafariStepSpec, ...] = ()
@@ -484,8 +489,11 @@ def _mix_promo_audio(voice_wav: Path, duration: float, plan: PromoPlan, work_dir
                      base_dir: Path | None, *, sfx_wav: Path | None = None,
                      music_bed: Path | None = None) -> tuple[Path, Path, Path | None]:
     work_dir.mkdir(parents=True, exist_ok=True)
+    voice_in = voice_wav
+    if plan.voice.isolate_vocals and music.separation.available():
+        voice_in = music.separation.separate(voice_wav, work_dir / "voice_stems")["vocals"]
     voice_processed = work_dir / "voice_processed.flac"
-    audio.render_speech(voice_wav, [(0.0, duration)], plan.voice.preset, voice_processed,
+    audio.render_speech(voice_in, [(0.0, duration)], plan.voice.preset, voice_processed,
                         target_i=plan.voice.target_lufs)
     bed = music_bed
     if bed is None and plan.music is not None:
@@ -502,8 +510,11 @@ def _mix_promo_audio(voice_wav: Path, duration: float, plan: PromoPlan, work_dir
     idx = 1
     if bed is not None:
         duck = plan.music.duck if plan.music is not None else PromoDuck()
+        carve = ""
+        if plan.music is not None and plan.music.voice_carve_db < -0.1:
+            carve = f",equalizer=f=2200:t=q:w=1.2:g={plan.music.voice_carve_db:g}"
         inputs.extend(["-i", str(bed)])
-        chains.append(f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo[m_in]")
+        chains.append(f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo{carve}[m_in]")
         chains.append(f"[m_in][v_sc]sidechaincompress=threshold={duck.threshold:g}:ratio={duck.ratio:g}:"
                       f"attack=25:release=350[m_duck]")
         mix_labels.append("[m_duck]")
@@ -590,11 +601,19 @@ def _resolve_scene_plan(scene: PromoScene, line: takes.AssembledLine, base_dir: 
     if scene.visual.type == "app_mockup" and not scene.visual.sub_apps and not tap_times_by_key:
         for tt in app_tap_times:
             sfx_cues.append(gfx.SfxCue("tap", line.start + tt))
+    sub_app_splits: list[float] = []
     if scene.visual.type == "app_mockup" and scene.visual.sub_apps:
-        sub_dur = dur / len(scene.visual.sub_apps)
+        n_sub = len(scene.visual.sub_apps)
+        if n_sub == 2 and scene.visual.sub_app_split_word:
+            sp = _find_word_time(rel_words, scene.visual.sub_app_split_word, default=dur / 2.0) - 0.12
+            sp = max(0.8, min(dur - 0.8, sp))
+            sub_app_splits = [0.0, sp, dur]
+        else:
+            sub_app_splits = [dur * k / n_sub for k in range(n_sub + 1)]
         for j, sub in enumerate(scene.visual.sub_apps):
+            s0, s1 = sub_app_splits[j], sub_app_splits[j + 1]
             for r in sub.tap_ratios:
-                sfx_cues.append(gfx.SfxCue("tap", line.start + j * sub_dur + sub_dur * r))
+                sfx_cues.append(gfx.SfxCue("tap", line.start + s0 + (s1 - s0) * r))
 
     safari_spans: list[tuple[float, float, SafariStepSpec, list[Path]]] = []
     if scene.visual.type == "safari_flow" and scene.visual.safari_steps:
@@ -650,6 +669,7 @@ def _resolve_scene_plan(scene: PromoScene, line: takes.AssembledLine, base_dir: 
         "header_cues": header_cues,
         "events": events_resolved,
         "app_tap_times": app_tap_times,
+        "sub_app_splits": sub_app_splits,
         "safari_spans": safari_spans,
         "cam_windows": cam_windows,
         "sfx_cues": sfx_cues,
@@ -723,14 +743,14 @@ def _render_rich_video(plan: PromoPlan, assembly: takes.AssemblyResult, resolved
                     scene: PromoScene = sd["scene"]
                     line: takes.AssembledLine = sd["line"]
                     u = max(0.0, t - line.start)
-                    dur = sd["dur"]
                     bg_rgb = outer_reel.next_frame() if outer_reel is not None else solid_bg
                     inn_rgb = inner_reel.next_frame() if (inner_reel is not None and scene.visual.type == "app_mockup") else None
 
                     if scene.visual.type == "closing_card" and scene.visual.closing is not None:
                         cl = scene.visual.closing
                         fr = canvas.draw_closing_card(u, t, headline_lines=cl.headline_lines, url_text=cl.url_text,
-                                                      cta_lines=cl.cta_lines, legal_lines=cl.legal_lines)
+                                                      cta_panel=cl.cta_panel, cta_lines=cl.cta_lines,
+                                                      legal_lines=cl.legal_lines)
                         canvas.draw_progress_bar(fr, t / max(0.1, assembly.duration))
                         proc.stdin.write(fr.convert("RGB").tobytes())
                         continue
@@ -750,10 +770,11 @@ def _render_rich_video(plan: PromoPlan, assembly: takes.AssemblyResult, resolved
                         inner_src = inn_rgb if inn_rgb is not None else np.full((rig.sh, rig.sw, 3), palette.ink, dtype=np.uint8)
                         cam = rig.evaluate_camera(u, sd["cam_windows"])
                         if scene.visual.sub_apps:
+                            splits = sd["sub_app_splits"]
                             n_sub = len(scene.visual.sub_apps)
-                            sub_d = dur / n_sub
-                            j = min(n_sub - 1, int(u / max(0.05, sub_d)))
-                            v = u - j * sub_d
+                            j = next((k for k in range(n_sub) if u < splits[k + 1]), n_sub - 1)
+                            sub_d = max(0.05, splits[j + 1] - splits[j])
+                            v = u - splits[j]
                             sub = scene.visual.sub_apps[j]
                             e = gfx.ease_out(gfx.clamp(v / 0.36))
                             sub_taps = [sub_d * r for r in sub.tap_ratios]
@@ -768,11 +789,13 @@ def _render_rich_video(plan: PromoPlan, assembly: takes.AssemblyResult, resolved
                                     prev_scr = rig.safari_screen(_resolve_path(scene.visual.entry_still, base_dir),
                                                                  scene.visual.entry_url, palette.paper, s_dark, s_light)
                                 else:
-                                    prev_sub = scene.visual.sub_apps[max(0, j - 1)]
-                                    prev_taps = [sub_d * r for r in prev_sub.tap_ratios]
+                                    prev_j = max(0, j - 1)
+                                    prev_d = max(0.05, splits[prev_j + 1] - splits[prev_j])
+                                    prev_sub = scene.visual.sub_apps[prev_j]
+                                    prev_taps = [prev_d * r for r in prev_sub.tap_ratios]
                                     prev_ov = [_resolve_path(p, base_dir) for p in prev_sub.overlays]
                                     prev_scr = rig.app_screen(inner_src, prev_ov, prev_sub.tap_keys, prev_sub.tap_positions,
-                                                              prev_taps, sub_d, inner_badge=prev_sub.inner_badge,
+                                                              prev_taps, prev_d, inner_badge=prev_sub.inner_badge,
                                                               heart_color=prev_sub.heart_color)
                                 rig.composite(fr, prev_scr, dx=-1150.0 * e)
                             if scene.step_badge and sub.header_labels:
@@ -815,7 +838,7 @@ def _render_rich_video(plan: PromoPlan, assembly: takes.AssemblyResult, resolved
 
                     for t_ev, ev in sd["events"]:
                         if ev.do == "confetti" and u >= t_ev:
-                            canvas.draw_confetti(fr, u - t_ev)
+                            canvas.draw_confetti(fr, u - t_ev, count=140)
 
                     if sd["panel_beats"]:
                         active_pb = next((pb for pb in reversed(sd["panel_beats"]) if u >= pb[0]), sd["panel_beats"][0])
@@ -999,7 +1022,7 @@ def render_promo(plan: PromoPlan, out_dir: Path, work_root: Path | None = None, 
             lines = [
                 takes.ScriptLine(
                     s.id, s.say, s.pad_before, s.pad_after, s.duration,
-                    tuple(takes.TakeSlice(sl.take, sl.cut, sl.insert_silence, sl.gap_before) for sl in s.takes),
+                    tuple(takes.TakeSlice(sl.take, sl.cut, sl.insert_silence, sl.gap_before, sl.cuts) for sl in s.takes),
                 )
                 for s in p_plan.scenes
             ]

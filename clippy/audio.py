@@ -16,7 +16,7 @@ TARGET_I = -14.0
 TARGET_TP = -1.0
 TARGET_LRA = 11.0
 HOP = 0.01
-AUDIO_MODES = ("voice", "clean", "natural")
+AUDIO_MODES = ("voice", "clean", "studio", "natural")
 DENOISE_LEVELS = ("off", "light", "strong")
 PREVIEW_PRESETS = ("clean", "voice", "natural")
 PREVIEW_SECONDS = 5.0
@@ -92,6 +92,14 @@ def processing_chain(mode: str, *, threshold_db: float | None = None, denoise: s
             f"acompressor=threshold={thr:g}dB:ratio=2.2:attack=12:release=180:knee=6",
         ]
         return ",".join(parts)
+    if mode == "studio":
+        return ("lowshelf=f=200:g=3,highpass=f=85,afftdn=nr=10:nf=-60:tn=1,"
+                "agate=threshold=0.012:ratio=2:attack=5:release=250,"
+                "equalizer=f=120:t=q:w=1.0:g=2.5,equalizer=f=380:t=q:w=1.2:g=-3,"
+                "equalizer=f=900:t=q:w=1.4:g=-1,equalizer=f=4500:t=q:w=1.0:g=2.5,"
+                "highshelf=f=10000:g=3,deesser=i=0.4:m=0.5:f=0.5,"
+                "acompressor=threshold=-28dB:ratio=2.5:attack=8:release=150:knee=6,"
+                "acompressor=threshold=-18dB:ratio=3:attack=3:release=80:knee=4")
     return "highpass=f=30"
 
 
@@ -139,7 +147,7 @@ def loudnorm_filter(measured: dict | None, target_i: float = TARGET_I) -> str:
 def final_graph(intervals, mode: str, measured: dict | None, src: str = "1:a", *, threshold_db: float | None = None,
                 denoise: str = "light", target_i: float = TARGET_I) -> str:
     chain = processing_chain(mode, threshold_db=threshold_db, denoise=denoise)
-    if mode == "clean":
+    if mode in ("clean", "studio"):
         gain = 0.0
         if measured is not None:
             try:

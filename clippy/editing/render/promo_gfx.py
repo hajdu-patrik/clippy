@@ -410,7 +410,8 @@ class PromoCanvas:
         return self._cache[key]
 
     def draw_closing_card(self, t_local: float, t_global: float, *, headline_lines: Sequence[str], url_text: str,
-                          cta_lines: Sequence[str] = (), legal_lines: Sequence[str] = ()) -> Image.Image:
+                          cta_panel: str = "", cta_lines: Sequence[str] = (),
+                          legal_lines: Sequence[str] = ()) -> Image.Image:
         """Renders the animated diagonal-stripe closing card with pop-in logo, title panels, URL and legal copy."""
         p = self.palette
         stripes = self._stripe_bg_array()
@@ -427,13 +428,18 @@ class PromoCanvas:
             self.place_panel(fr, self.panel([url_text], 140, fill=p.ink, ink=p.accent), 540, 985, t_local - 0.18)
         draw = ImageDraw.Draw(fr)
         y = 1150
+        if cta_panel:
+            self.place_panel(fr, self.panel([cta_panel], 74, fill=p.paper, ink=p.ink, pad=(36, 26)),
+                             540, 1210, t_local - 0.32, -1.5)
+            y = 1360
         for line in cta_lines:
             draw.text((540, y), line, font=self.font(40), fill=p.ink, anchor="mm")
             y += 62
-        y += 40
-        for line in legal_lines:
-            draw.text((540, y), line, font=self.font(25), fill=p.ink, anchor="mm")
+        if cta_lines:
             y += 40
+        for line in legal_lines:
+            draw.text((540, y), line, font=self.font(30 if cta_panel else 25), fill=p.ink, anchor="mm")
+            y += 44 if cta_panel else 40
         return fr
 
 

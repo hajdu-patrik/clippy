@@ -66,10 +66,36 @@ def test_panels_captions_wipes_and_closing_card():
         1.0, 42.0,
         headline_lines=["WIN TICKETS"],
         url_text="EXAMPLE.COM",
-        cta_lines=["ENTER TODAY"],
+        cta_panel="UNTIL SUNDAY",
+        cta_lines=[],
         legal_lines=["Terms apply."],
     )
     assert closing.size == (gfx.OUT_W, gfx.OUT_H)
+
+
+def test_studio_preset_and_multi_cut_slice(tmp_path):
+    from clippy import audio
+    chain = audio.processing_chain("studio")
+    assert "lowshelf=f=200:g=3" in chain and "deesser" in chain
+
+    wav = _write_tone_wav(tmp_path / "m.wav", 2.4, 300.0, amp=0.25)
+
+    def fake_asr(w: Path, wd: Path, vocab: str, lang: str | None) -> list[dict]:
+        return [
+            {"word": "First", "start": 0.1, "end": 0.3},
+            {"word": "skip", "start": 0.45, "end": 0.75},
+            {"word": "middle", "start": 1.0, "end": 1.3},
+            {"word": "last", "start": 1.8, "end": 2.1},
+        ]
+
+    line = takes.ScriptLine(
+        "s", "First middle last", pad_before=0.05, pad_after=0.05,
+        slices=(takes.TakeSlice("m.wav", cuts=((0.40, 0.85, 0.15), (1.40, 1.50, 0.50))),),
+    )
+    res = takes.assemble_takes([line], [wav], tmp_path / "work", tmp_path / "out.wav", transcriber=fake_asr)
+    words = res.lines[0].words
+    assert [w["word"] for w in words] == ["First", "middle", "last"]
+    assert words[2]["start"] - words[1]["end"] >= 0.45
 
 
 def test_phone_rig_safari_app_and_camera(tmp_path):

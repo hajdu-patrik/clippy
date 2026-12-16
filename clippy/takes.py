@@ -36,6 +36,7 @@ class TakeSlice:
     cut: tuple[float, float] | None = None
     insert_silence: float = 0.0
     gap_before: float = 0.0
+    cuts: tuple[tuple[float, float, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -396,38 +397,51 @@ def _write_wav_f32(path: Path, samples: np.ndarray, sr: int = TAKE_SR) -> None:
             wf.writeframes((np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())
 
 
-def _split_intervals_for_cut(intervals: Sequence[tuple[float, float]], cut: tuple[float, float],
-                             insert_silence: float) -> list[tuple[float, float, float]]:
-    """Removes `[cut[0], cut[1]]` from trimmed intervals, tagging the gap after `cut[0]` with `insert_silence`."""
-    c0, c1 = float(cut[0]), float(cut[1])
-    parts: list[tuple[float, float, float]] = []
-    pending_silence = 0.0
-    for a, b in intervals:
-        if b <= c0 or a >= c1:
-            parts.append((a, b, pending_silence))
-            pending_silence = 0.0
-            continue
-        if c0 - a > 0.04:
-            parts.append((a, c0, pending_silence))
-            pending_silence = 0.0
-        pending_silence = max(0.0, float(insert_silence))
-        if b - c1 > 0.04:
-            parts.append((c1, b, pending_silence))
-            pending_silence = 0.0
+def _split_intervals_for_cuts(intervals: Sequence[tuple[float, float]],
+                              cuts: Sequence[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
+    """Removes each `(c0, c1, insert_silence)` span from `intervals`, tagging the gap after each cut."""
+    parts: list[tuple[float, float, float]] = [(a, b, -1.0) for a, b in intervals]
+    for c0_raw, c1_raw, sil_raw in sorted(cuts, key=lambda x: x[0]):
+        c0, c1, sil = float(c0_raw), float(c1_raw), max(0.0, float(sil_raw))
+        next_parts: list[tuple[float, float, float]] = []
+        pending = -1.0
+        applied = False
+        for a, b, gap in parts:
+            if not applied and a >= c1 and next_parts:
+                pending = sil
+                applied = True
+            eff_gap = pending if pending >= 0.0 else gap
+            pending = -1.0
+            if b <= c0 or a >= c1:
+                next_parts.append((a, b, eff_gap))
+                continue
+            applied = True
+            if c0 - a > 0.04:
+                next_parts.append((a, c0, eff_gap))
+            pending = sil
+            if b - c1 > 0.04:
+                next_parts.append((c1, b, pending))
+                pending = -1.0
+        parts = next_parts
     return parts
 
 
 def _render_slice_audio(samples: np.ndarray, words: Sequence[dict], duration: float, *,
                         cut: tuple[float, float] | None = None, insert_silence: float = 0.0,
+                        cuts: Sequence[tuple[float, float, float]] = (),
                         max_pause: float = MAX_PAUSE_SECONDS, wav_path: Path | None = None) -> tuple[np.ndarray, list[dict]]:
-    """Trims outer/internal silence, applies an optional mid-take cut + inserted silence, and remaps word times."""
+    """Trims outer/internal silence, applies optional mid-take cuts + inserted silences, and remaps word times."""
     if wav_path is not None:
         raw_intervals, _ = trim_take_intervals(wav_path, words, duration, max_pause=max_pause)
     else:
         raw_intervals = [(0.0, max(0.05, duration))]
 
+    all_cuts: list[tuple[float, float, float]] = list(cuts)
     if cut is not None:
-        parts = _split_intervals_for_cut(raw_intervals, cut, insert_silence)
+        all_cuts.append((float(cut[0]), float(cut[1]), float(insert_silence)))
+
+    if all_cuts:
+        parts = _split_intervals_for_cuts(raw_intervals, all_cuts)
     else:
         parts = [(a, b, -1.0) for a, b in raw_intervals]
 
@@ -467,7 +481,7 @@ def _render_slice_audio(samples: np.ndarray, words: Sequence[dict], duration: fl
     for w in words:
         ws, we = float(w["start"]), float(w["end"])
         mid = 0.5 * (ws + we)
-        if cut is not None and cut[0] <= mid <= cut[1]:
+        if any(c0 <= mid <= c1 for c0, c1, _ in all_cuts):
             continue
         ns, ne = remap(ws), remap(we)
         if remapped and ns < remapped[-1]["start"]:
@@ -565,7 +579,8 @@ def assemble_takes(lines: Sequence[ScriptLine], take_paths: Sequence[Path], work
                     slice_rel_cursor += sl.gap_before
                 seg_audio, seg_words = _render_slice_audio(
                     take_waves[tk.index], tk.words, tk.duration,
-                    cut=sl.cut, insert_silence=sl.insert_silence, max_pause=max_pause, wav_path=tk.wav,
+                    cut=sl.cut, insert_silence=sl.insert_silence, cuts=sl.cuts,
+                    max_pause=max_pause, wav_path=tk.wav,
                 )
                 chunks.append(seg_audio)
                 for w in seg_words:
